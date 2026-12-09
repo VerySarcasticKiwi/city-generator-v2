@@ -1,0 +1,33 @@
+import type { CityParams } from "../params";
+
+/** World coordinates are metres. x grows east, y grows north, origin at the south-west corner. */
+export interface Bounds {
+  widthM: number;
+  heightM: number;
+}
+
+/** Everything the generator produces. Grows a field per pipeline stage in later tasks. */
+export interface City {
+  params: CityParams;
+  bounds: Bounds;
+}
+
+export interface ProgressEvent {
+  stageId: string;
+  stageLabel: string;
+  /** 0 to 1 across the whole pipeline. */
+  fraction: number;
+}
+
+export interface GenerateOptions {
+  /** Test hook: busy-work for this many ms in a placeholder stage, to prove the UI stays responsive. */
+  slowMs?: number;
+}
+
+/** Messages between the main thread and the worker. */
+export type WorkerRequest = { type: "generate"; id: number; params: CityParams; options?: GenerateOptions };
+
+export type WorkerResponse =
+  | { type: "progress"; id: number; progress: ProgressEvent }
+  | { type: "done"; id: number; city: City; elapsedMs: number }
+  | { type: "error"; id: number; message: string };

@@ -1,0 +1,68 @@
+import "./style.css";
+import { DEFAULT_PARAMS, deriveInfo } from "./params";
+import { CancelledError, GeneratorClient } from "./gen/client";
+import { MapView } from "./render/MapView";
+import { buildParamForm } from "./ui/Sliders";
+import { pickScaleBar } from "./ui/scaleBar";
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+const map = new MapView($("map"));
+const client = new GeneratorClient();
+
+const derived = $<HTMLParagraphElement>("derived");
+const generateBtn = $<HTMLButtonElement>("generate");
+const cancelBtn = $<HTMLButtonElement>("cancel");
+const progress = $<HTMLDivElement>("progress");
+const progressBar = $<HTMLProgressElement>("progress-bar");
+const progressLabel = $<HTMLSpanElement>("progress-label");
+
+const form = buildParamForm($("params"), DEFAULT_PARAMS, (p) => {
+  const info = deriveInfo(p);
+  derived.textContent = `Density: ${Math.round(info.densityPerKm2).toLocaleString("en-US")} people/km².` + (info.warning ? ` ${info.warning}` : "");
+  derived.classList.toggle("warn", !!info.warning);
+});
+
+// Scale bar
+const scaleBar = $("scale-bar");
+const bar = scaleBar.querySelector<HTMLDivElement>(".bar")!;
+const barLabel = scaleBar.querySelector<HTMLSpanElement>(".label")!;
+map.onViewChange((v) => {
+  const s = pickScaleBar(v.mpp);
+  bar.style.width = `${s.px}px`;
+  barLabel.textContent = s.label;
+});
+
+// Test hook: ?slow=3000 adds a 3 s blocking stage in the worker.
+const slowMs = Number(new URLSearchParams(location.search).get("slow")) || undefined;
+
+function setBusy(busy: boolean) {
+  generateBtn.disabled = busy;
+  cancelBtn.disabled = !busy;
+  progress.hidden = !busy && progressLabel.textContent === "";
+}
+
+async function generate() {
+  setBusy(true);
+  progressBar.value = 0;
+  try {
+    const { city, elapsedMs } = await client.generate(
+      form.get(),
+      (p) => {
+        progressBar.value = p.fraction;
+        progressLabel.textContent = p.stageLabel;
+      },
+      { slowMs },
+    );
+    map.setCity(city);
+    progressLabel.textContent = `Generated in ${(elapsedMs / 1000).toFixed(2)} s`;
+  } catch (e) {
+    progressLabel.textContent = e instanceof CancelledError ? "Cancelled" : `Error: ${(e as Error).message}`;
+  } finally {
+    setBusy(false);
+  }
+}
+
+generateBtn.addEventListener("click", generate);
+cancelBtn.addEventListener("click", () => client.cancel());
+generate();
