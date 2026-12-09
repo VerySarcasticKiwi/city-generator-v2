@@ -4,6 +4,7 @@
 import * as THREE from "three";
 import type { City } from "../gen/types";
 import { shadeTerrain } from "./terrainShading";
+import { overlayImage, type OverlayImage, type OverlayKind } from "./overlays";
 
 export interface ViewState {
   /** Centre of the view in world metres. */
@@ -21,6 +22,8 @@ export class MapView {
   private scene = new THREE.Scene();
   private camera = new THREE.OrthographicCamera(-1, 1, 1, -1, -1000, 1000);
   private cityGroup = new THREE.Group();
+  private overlayMesh: THREE.Mesh | null = null;
+  private markers: HTMLElement[] = [];
   private state: ViewState = { cx: 0, cy: 0, mpp: 10 };
   private city: City | null = null;
   private listeners: ((s: ViewState) => void)[] = [];
@@ -74,7 +77,69 @@ export class MapView {
       new THREE.LineBasicMaterial({ color: 0x5b6472 }),
     );
     this.cityGroup.add(outline);
+    this.overlayMesh = null; // disposed with the group; the caller re-applies the overlay
+    this.buildMarkers();
     this.fit();
+  }
+
+  /** Shows a data overlay above the terrain. Returns legend info, or null for none. */
+  setOverlay(kind: OverlayKind): OverlayImage | null {
+    if (this.overlayMesh) {
+      this.cityGroup.remove(this.overlayMesh);
+      this.overlayMesh.geometry.dispose();
+      const m = this.overlayMesh.material as THREE.MeshBasicMaterial;
+      m.map?.dispose();
+      m.dispose();
+      this.overlayMesh = null;
+    }
+    if (!this.city || kind === "none") {
+      this.requestRender();
+      return null;
+    }
+    const t = this.city.terrain;
+    const img = overlayImage(this.city, kind);
+    const tex = new THREE.DataTexture(img.pixels, t.cols, t.rows, THREE.RGBAFormat);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearFilter;
+    tex.needsUpdate = true;
+    const gw = t.cols * t.cellM, gh = t.rows * t.cellM;
+    this.overlayMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(gw, gh),
+      new THREE.MeshBasicMaterial({ map: tex, transparent: true }),
+    );
+    this.overlayMesh.position.set(gw / 2, gh / 2, 0.1);
+    this.cityGroup.add(this.overlayMesh);
+    this.requestRender();
+    return img;
+  }
+
+  /** HTML markers for city centres, kept at a fixed screen size. */
+  private buildMarkers(): void {
+    for (const m of this.markers) m.remove();
+    this.markers = [];
+    if (!this.city) return;
+    for (const c of this.city.density.centres) {
+      const el = document.createElement("div");
+      el.className = `centre-marker ${c.kind}`;
+      el.title = c.kind === "main" ? "Main centre" : "Sub-centre";
+      el.setAttribute("role", "img");
+      el.setAttribute("aria-label", el.title);
+      this.container.append(el);
+      this.markers.push(el);
+    }
+    this.placeMarkers();
+  }
+
+  private placeMarkers(): void {
+    if (!this.city) return;
+    const { clientWidth: vw, clientHeight: vh } = this.container;
+    this.city.density.centres.forEach((c, n) => {
+      const el = this.markers[n];
+      if (!el) return;
+      el.style.left = `${vw / 2 + (c.x - this.state.cx) / this.state.mpp}px`;
+      el.style.top = `${vh / 2 - (c.y - this.state.cy) / this.state.mpp}px`;
+    });
   }
 
   /** Fits the whole city in view with a margin. */
@@ -119,6 +184,7 @@ export class MapView {
     this.camera.bottom = -halfH;
     this.camera.position.set(this.state.cx, this.state.cy, 100);
     this.camera.updateProjectionMatrix();
+    this.placeMarkers();
     this.requestRender();
   }
 

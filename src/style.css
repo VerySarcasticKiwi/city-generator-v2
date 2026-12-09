@@ -18,3 +18,9 @@ button:disabled { cursor: default; }
 #map canvas { display: block; }
 #scale-bar { position: absolute; left: 16px; bottom: 16px; font-size: 12px; background: rgba(255,255,255,.85); padding: 4px 6px; border-radius: 3px; }
 #scale-bar .bar { height: 6px; border: 2px solid #1d2430; border-top: none; margin-bottom: 2px; }
+#legend { position: absolute; right: 16px; bottom: 16px; width: 200px; font-size: 12px; background: rgba(255,255,255,.9); padding: 6px 8px; border-radius: 3px; }
+#legend .title { margin-bottom: 4px; color: #1d2430; }
+#legend .ramp { height: 10px; border-radius: 2px; }
+#legend .ticks { display: flex; justify-content: space-between; color: #4a5566; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.centre-marker { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; border: 2px solid #fff; background: #1d2430; box-shadow: 0 0 0 1px #1d2430; pointer-events: auto; }
+.centre-marker.sub { width: 10px; height: 10px; margin: -5px 0 0 -5px; background: #5b6472; }

@@ -122,7 +122,7 @@ Details, acceptance criteria and verification are in `tasks/todo.md`.
 ### Checkpoint 1: Foundation
 
 ### Phase 2: Road network (highest risk, done early)
-- [ ] Task 3: Population density field and city centres
+- [x] Task 3: Population density field and city centres
 - [ ] Task 4: Highways and arterials grown over terrain
 - [ ] Task 5: District and zoning map
 - [ ] Task 6: Local streets in district-specific styles

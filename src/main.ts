@@ -4,6 +4,7 @@ import { CancelledError, GeneratorClient } from "./gen/client";
 import { MapView } from "./render/MapView";
 import { buildParamForm } from "./ui/Sliders";
 import { pickScaleBar } from "./ui/scaleBar";
+import { RAMP_CSS, type OverlayKind } from "./render/overlays";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -33,6 +34,22 @@ map.onViewChange((v) => {
   barLabel.textContent = s.label;
 });
 
+// Overlay and legend
+const overlaySelect = $<HTMLSelectElement>("overlay");
+const legend = $<HTMLDivElement>("legend");
+legend.querySelector<HTMLDivElement>(".ramp")!.style.background = RAMP_CSS;
+function applyOverlay() {
+  const kind = overlaySelect.value as OverlayKind;
+  const img = map.setOverlay(kind);
+  legend.hidden = !img;
+  if (img) {
+    legend.querySelector(".title")!.textContent = kind === "density" ? "Population density (people/km²)" : "Land value (relative)";
+    legend.querySelector(".hi")!.textContent = kind === "density" ? img.max.toLocaleString("en-US") : "High";
+    legend.querySelector(".lo")!.textContent = kind === "density" ? "0" : "Low";
+  }
+}
+overlaySelect.addEventListener("change", applyOverlay);
+
 // Test hook: ?slow=3000 adds a 3 s blocking stage in the worker.
 const slowMs = Number(new URLSearchParams(location.search).get("slow")) || undefined;
 
@@ -55,6 +72,7 @@ async function generate() {
       { slowMs },
     );
     map.setCity(city);
+    applyOverlay();
     progressLabel.textContent = `Generated in ${(elapsedMs / 1000).toFixed(2)} s`;
   } catch (e) {
     progressLabel.textContent = e instanceof CancelledError ? "Cancelled" : `Error: ${(e as Error).message}`;
