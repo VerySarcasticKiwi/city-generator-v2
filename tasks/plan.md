@@ -131,7 +131,7 @@ Details, acceptance criteria and verification are in `tasks/todo.md`.
 ### Checkpoint 2: Road network realism review with K
 
 ### Phase 3: Blocks and buildings
-- [ ] Task 8: Blocks from the road graph and parcel subdivision
+- [x] Task 8: Blocks from the road graph and parcel subdivision
 - [ ] Task 9: Building footprints and heights by zone (2D)
 - [ ] Task 10: 2.5D extruded view and camera controls
 

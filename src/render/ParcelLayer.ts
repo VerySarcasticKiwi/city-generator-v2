@@ -1,0 +1,54 @@
+/** Draws lots as land-use fills, in muted map colours, with thin property lines that appear
+ * once the view is close enough to tell lots apart. */
+
+import * as THREE from "three";
+import type { Parcel } from "../gen/parcels";
+import { ZONE } from "../gen/zoning";
+
+export const PARCEL_FILL: Record<number, number> = {
+  [ZONE.cbd]: 0xdcd2ca,
+  [ZONE.mixed]: 0xe3d9cd,
+  [ZONE.resHigh]: 0xe6ddd0,
+  [ZONE.resLow]: 0xece5d8,
+  [ZONE.suburban]: 0xefeadf,
+  [ZONE.commercial]: 0xecd8d2,
+  [ZONE.industrial]: 0xdfd7e2,
+  [ZONE.park]: 0xc5e0ab,
+  [ZONE.rural]: 0xe6e8cc,
+};
+const LINE = 0xb9ae9c;
+/** Property lines show below this many metres per screen pixel. */
+export const LOT_LINES_MAX_MPP = 2.5;
+
+export function buildParcelLayer(parcels: Parcel[]): { group: THREE.Group; lines: THREE.LineSegments } {
+  const pos: number[] = [], col: number[] = [], line: number[] = [];
+  const c = new THREE.Color();
+  for (const p of parcels) {
+    c.setHex(PARCEL_FILL[p.zone] ?? 0xeeeeee, THREE.SRGBColorSpace);
+    const contour = p.outer.map(([x, y]) => new THREE.Vector2(x, y));
+    const holes = p.holes.map((h) => h.map(([x, y]) => new THREE.Vector2(x, y)));
+    const all = [...contour, ...holes.flat()];
+    for (const tri of THREE.ShapeUtils.triangulateShape(contour, holes)) {
+      for (const k of tri) {
+        pos.push(all[k].x, all[k].y, 0.05);
+        col.push(c.r, c.g, c.b);
+      }
+    }
+    for (const ring of [p.outer, ...p.holes]) {
+      for (let i = 0; i < ring.length; i++) {
+        const a = ring[i], b = ring[(i + 1) % ring.length];
+        line.push(a[0], a[1], 0.06, b[0], b[1], 0.06);
+      }
+    }
+  }
+  const fillGeo = new THREE.BufferGeometry();
+  fillGeo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  fillGeo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  const fill = new THREE.Mesh(fillGeo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.8, depthWrite: false }));
+  const lineGeo = new THREE.BufferGeometry();
+  lineGeo.setAttribute("position", new THREE.Float32BufferAttribute(line, 3));
+  const lines = new THREE.LineSegments(lineGeo, new THREE.LineBasicMaterial({ color: LINE }));
+  const group = new THREE.Group();
+  group.add(fill, lines);
+  return { group, lines };
+}

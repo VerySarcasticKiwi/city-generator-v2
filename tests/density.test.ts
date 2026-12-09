@@ -5,7 +5,7 @@ import { WATER } from "../src/gen/terrain";
 import { distanceToWater, slopeSuitability, slopes } from "../src/gen/density";
 import { niceCeil, overlayImage } from "../src/render/overlays";
 
-const city = (extra: Partial<CityParams> = {}) => generateCity({ ...DEFAULT_PARAMS, areaKm2: 9, population: 30_000, ...extra });
+const city = (extra: Partial<CityParams> = {}) => generateCity({ ...DEFAULT_PARAMS, areaKm2: 9, population: 30_000, ...extra }, { until: "density" });
 const sum = (a: Float32Array) => a.reduce((s, v) => s + v, 0);
 const cellOf = (c: ReturnType<typeof city>, x: number, y: number) =>
   Math.floor(y / c.terrain.cellM) * c.terrain.cols + Math.floor(x / c.terrain.cellM);

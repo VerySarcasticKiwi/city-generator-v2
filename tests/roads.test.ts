@@ -20,7 +20,7 @@ const CASES: Partial<CityParams>[] = Array.from({ length: 50 }, (_, i) => ({
   centres: 1 + (i % 3),
 }));
 
-const cities: { p: Partial<CityParams>; c: City }[] = CASES.map((p) => ({ p, c: generateCity({ ...DEFAULT_PARAMS, ...p }) }));
+const cities: { p: Partial<CityParams>; c: City }[] = CASES.map((p) => ({ p, c: generateCity({ ...DEFAULT_PARAMS, ...p }, { until: "local-streets" }) }));
 
 function asGraph(c: City): RoadGraph {
   const g = new RoadGraph();

@@ -3,6 +3,8 @@ import type { Terrain } from "./terrain";
 import type { DensityField } from "./density";
 import type { RoadGraph } from "./roads/graph";
 import type { Zoning } from "./zoning";
+import type { Block } from "./blocks";
+import type { Parcel } from "./parcels";
 
 /** World coordinates are metres. x grows east, y grows north, origin at the south-west corner. */
 export interface Bounds {
@@ -18,6 +20,8 @@ export interface City {
   density: DensityField;
   roads: RoadNetwork;
   zoning: Zoning;
+  blocks: Block[];
+  parcels: Parcel[];
 }
 
 /** Plain-data road network (survives postMessage). */
@@ -36,6 +40,8 @@ export interface ProgressEvent {
 export interface GenerateOptions {
   /** Test hook: busy-work for this many ms in a placeholder stage, to prove the UI stays responsive. */
   slowMs?: number;
+  /** Stop after this stage (tests that only need earlier stages). */
+  until?: string;
 }
 
 /** Messages between the main thread and the worker. */

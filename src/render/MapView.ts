@@ -5,6 +5,7 @@ import * as THREE from "three";
 import type { City } from "../gen/types";
 import { shadeTerrain } from "./terrainShading";
 import { buildRoadLayer } from "./RoadLayer";
+import { buildParcelLayer, LOT_LINES_MAX_MPP } from "./ParcelLayer";
 import { overlayImage, type OverlayImage, type OverlayKind } from "./overlays";
 
 export interface ViewState {
@@ -24,6 +25,7 @@ export class MapView {
   private camera = new THREE.OrthographicCamera(-1, 1, 1, -1, -1000, 1000);
   private cityGroup = new THREE.Group();
   private overlayMesh: THREE.Mesh | null = null;
+  private lotLines: THREE.LineSegments | null = null;
   private markers: HTMLElement[] = [];
   private state: ViewState = { cx: 0, cy: 0, mpp: 10 };
   private city: City | null = null;
@@ -78,6 +80,9 @@ export class MapView {
       new THREE.LineBasicMaterial({ color: 0x5b6472 }),
     );
     this.cityGroup.add(outline);
+    const lots = buildParcelLayer(city.parcels);
+    this.lotLines = lots.lines;
+    this.cityGroup.add(lots.group);
     this.cityGroup.add(buildRoadLayer(city.roads));
     this.overlayMesh = null; // disposed with the group; the caller re-applies the overlay
     this.buildMarkers();
@@ -186,6 +191,7 @@ export class MapView {
     this.camera.bottom = -halfH;
     this.camera.position.set(this.state.cx, this.state.cy, 100);
     this.camera.updateProjectionMatrix();
+    if (this.lotLines) this.lotLines.visible = this.state.mpp <= LOT_LINES_MAX_MPP;
     this.placeMarkers();
     this.requestRender();
   }

@@ -19,7 +19,7 @@ const CASES: Partial<CityParams>[] = Array.from({ length: 12 }, (_, i) => ({
   centres: 1 + (i % 2),
   sprawl: [0.3, 0.6, 0.9][i % 3],
 }));
-const cities = CASES.map((p) => ({ p, c: generateCity({ ...DEFAULT_PARAMS, ...p }) }));
+const cities = CASES.map((p) => ({ p, c: generateCity({ ...DEFAULT_PARAMS, ...p }, { until: "local-streets" }) }));
 const tag = (p: Partial<CityParams>) => JSON.stringify(p);
 
 function asGraph(c: City): RoadGraph {
