@@ -141,13 +141,13 @@ Plan: `tasks/plan.md`. Commands assume Vite + Vitest + Playwright (to confirm on
 **Description:** A script that computes network statistics (intersection degree mix, dead-end ratio, block area distribution, street orientation entropy, road density per km²) for generated cities and for reference extracts of real cities from OpenStreetMap, and reports the gap.
 
 **Acceptance criteria:**
-- [ ] Runs over N seeds and outputs a comparison table
-- [ ] Reference stats from OSM for the agreed North American cities (proposed: Boulder, Santa Barbara, Burlington, Bend) are stored in the repo
-- [ ] Thresholds agreed with K are encoded as a pass/fail check
+- [x] Runs over N seeds and outputs a comparison table
+- [ ] Reference stats from OSM for the agreed North American cities (proposed: Boulder, Santa Barbara, Burlington, Bend) are stored in the repo (blocked 2026-12-09: overpass-api.de not reachable from the build session; `npm run fetch-reference` is ready)
+- [x] Thresholds agreed with K are encoded as a pass/fail check
 
 **Verification:**
-- [ ] Tests pass: `npm test`
-- [ ] Manual check: `npm run metrics` prints the report
+- [x] Tests pass: `npm test`
+- [x] Manual check: `npm run metrics` prints the report
 
 **Dependencies:** Task 6
 

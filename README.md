@@ -43,6 +43,12 @@ Add `?slow=3000` to the URL to insert a 3 s blocking stage in the worker, to che
 
 The map shows elevation tint plus hillshade (drawn 2x steeper so gentle city slopes are visible) and a 1 km grid. The *Map overlay* menu shows population density or land value on an orange ramp, or zoning in US planning colours (APA LBCS), each with a legend, and dots mark the centres. Roads are drawn at their real paved width: 35 m highways (4 lanes, shoulders, median), 18 m arterials (4 lanes plus a turn lane) and 10.4 m local streets, with darker casings on bridges and bulbs at cul-de-sacs.
 
+## Realism metrics
+
+`npm run metrics` generates cities over several seeds (`SEEDS=10` by default) at default, grid and organic settings and prints street network statistics next to the reference cities: junction mix (dead ends, 3-way, 4-way), mean degree, junction and street density per km² of built-up land, mean segment length, median block area, and street orientation entropy and order (Boeing 2019). The agreed rule is that a city passes when every metric falls within the range the reference cities span; the command exits non-zero when the default settings fail.
+
+The reference cities are 5 × 5 km extracts around downtown Boulder CO, Santa Barbara CA, Burlington VT and Bend OR. `npm run fetch-reference` downloads them from the OpenStreetMap Overpass API (needs network access to overpass-api.de) and stores only the derived statistics in `tools/reference/`. OSM ways go through the same planar graph code as generated roads, so both are measured identically. Street data © OpenStreetMap contributors, ODbL.
+
 ## Units
 
 1 world unit = 1 metre. x grows east, y grows north, origin at the south-west corner of the city.
