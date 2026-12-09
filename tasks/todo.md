@@ -322,11 +322,11 @@ Plan: `tasks/plan.md`. Commands assume Vite + Vitest + Playwright (to confirm on
 **Description:** Preset buttons, seed + parameters encoded in the URL, and high-resolution PNG export.
 
 **Acceptance criteria:**
-- [ ] Opening a share link reproduces the identical city
-- [ ] PNG export works in both views at up to 4x screen resolution
+- [x] Opening a share link reproduces the identical city
+- [x] PNG export works in both views at up to 4x screen resolution
 
 **Verification:**
-- [ ] E2E: `npm run e2e` (share link round trip)
+- [x] E2E: `npm run e2e` (share link round trip)
 
 **Dependencies:** Task 14
 

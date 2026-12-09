@@ -53,6 +53,12 @@ The buttons at the top right switch between the flat map and a 2.5D view without
 
 `npm run e2e` builds the app and drives it in headless Chromium: generate, switch views, turn, tilt, pan, and check that nothing regenerates and no errors are logged. Screenshots go to `e2e/out/`.
 
+## Presets, share links and PNG export
+
+- **Presets** (`src/ui/Presets.ts`): six starting cities, from an 8,000-person prairie grid town to the largest allowed coastal city. Each preset sets every parameter, including the seed.
+- **Share links** (`src/share.ts`): the address bar always holds the seed and every parameter (`?v=1&seed=…&pop=…`), so reloading or sending the page rebuilds the identical city. **Copy link** also stores the view: 2D or 2.5D, centre, zoom, tilt and turn. Hand-edited values are clamped to the slider ranges. `v` is the link format version.
+- **PNG export** (`src/export/png.ts`): **Save PNG** re-renders the current view off screen at 1×, 2× or 4× the map size, limited by the GPU's largest texture. Detail such as markings and rails is chosen for the finer resolution. A scale bar and a caption with the seed, population and area are added in the corner.
+
 ## Performance
 
 Measured on the largest allowed city (100,000 people, 70 km², coast: 31,000 buildings, 109,000 trees):

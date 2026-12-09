@@ -35,3 +35,6 @@ button:disabled { cursor: default; }
 #view-controls button:last-child { border-right: none; }
 #view-controls button[aria-pressed="true"] { background: #1d2430; color: #fff; }
 #view-controls .hint { margin: 0; font-size: 12px; background: rgba(255,255,255,.85); padding: 3px 6px; border-radius: 3px; color: #4a5566; }
+.actions.share { margin-top: 12px; align-items: stretch; }
+.actions.share select { flex: 0 0 auto; font: inherit; }
+#share-status { font-size: 13px; color: #4a5566; min-height: 1.3em; margin: 6px 0 0; }
