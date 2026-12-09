@@ -1,5 +1,5 @@
 /** The generation pipeline: an ordered list of pure stages.
- * Terrain, water, density, roads, zoning, local streets, blocks, parcels and buildings. */
+ * Terrain, water, density, roads, zoning, local streets, blocks, parcels, buildings, parks and trees. */
 
 import { normalizeParams, type CityParams } from "../params";
 import { Rng } from "./rng";
@@ -14,6 +14,7 @@ import type { RoadGraph } from "./roads/graph";
 import { buildBlocks } from "./blocks";
 import { buildParcels } from "./parcels";
 import { buildBuildings } from "./buildings";
+import { buildCityTrees, buildParks } from "./special/parks";
 import { WATER } from "./terrain";
 import { ZONE } from "./zoning";
 import { cellIndex } from "./roads/field";
@@ -135,6 +136,19 @@ export const STAGES: readonly Stage[] = [
     run: (ctx) => {
       const c = ctx.city;
       c.buildings = buildBuildings(c.parcels!, c.terrain!, c.density!, ctx.params, ctx.rng("buildings"));
+    },
+  },
+  {
+    id: "parks-trees",
+    label: "Laying out parks and planting trees",
+    weight: 2,
+    run: (ctx) => {
+      const c = ctx.city;
+      const { paths, ponds, trees } = buildParks(c.parcels!, ctx.rng("parks"));
+      c.parks = { paths, ponds };
+      const t = c.terrain!, z = c.zoning!;
+      const zoneAt = (x: number, y: number) => z.zone[cellIndex(t, x, y)];
+      c.trees = [...trees, ...buildCityTrees(c.roads!, c.parcels!, c.buildings!, zoneAt, ctx.rng("trees"))];
     },
   },
   {

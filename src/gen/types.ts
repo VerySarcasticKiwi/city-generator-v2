@@ -6,6 +6,7 @@ import type { Zoning } from "./zoning";
 import type { Block } from "./blocks";
 import type { Parcel } from "./parcels";
 import type { Building } from "./buildings";
+import type { ParkFeatures, Tree } from "./special/parks";
 
 /** World coordinates are metres. x grows east, y grows north, origin at the south-west corner. */
 export interface Bounds {
@@ -24,6 +25,8 @@ export interface City {
   blocks: Block[];
   parcels: Parcel[];
   buildings: Building[];
+  parks: ParkFeatures;
+  trees: Tree[];
 }
 
 /** Plain-data road network (survives postMessage). */
