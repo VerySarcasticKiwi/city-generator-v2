@@ -1,5 +1,7 @@
-/** Top-down map using Three.js with an orthographic camera. World units are metres.
- * The same renderer will tilt into 2.5D in Task 10. */
+/** The city view: Three.js with an orthographic camera, world units in metres. In 2D it looks
+ * straight down; in 2.5D it tilts and turns around the view centre, buildings rise to their true
+ * height and the sun casts shadows. Panning and zooming keep the ground point under the pointer
+ * fixed in both modes. */
 
 import * as THREE from "three";
 import type { City } from "../gen/types";
@@ -7,15 +9,25 @@ import { shadeTerrain } from "./terrainShading";
 import { buildRoadLayer } from "./RoadLayer";
 import { buildParcelLayer, LOT_LINES_MAX_MPP } from "./ParcelLayer";
 import { buildBuildingLayer } from "./BuildingLayer";
+import { buildExtrusion } from "./Extrusion";
 import { overlayImage, type OverlayImage, type OverlayKind } from "./overlays";
 
 export interface ViewState {
   /** Centre of the view in world metres. */
   cx: number;
   cy: number;
-  /** Metres per CSS pixel. */
+  /** Metres per CSS pixel (at the view centre). */
   mpp: number;
+  /** Degrees from straight down: 0 in 2D, up to MAX_TILT in 2.5D. */
+  tilt: number;
+  /** Degrees clockwise from north of the direction that points up on screen. */
+  bearing: number;
 }
+
+export type ViewMode = "2d" | "3d";
+export const MAX_TILT = 60;
+export const DEFAULT_TILT = 45;
+const CAMERA_DISTANCE = 20_000;
 
 const MIN_MPP = 0.02; // about 2 cm per pixel
 const MAX_MPP = 200;
@@ -23,13 +35,20 @@ const MAX_MPP = 200;
 export class MapView {
   readonly renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
-  private camera = new THREE.OrthographicCamera(-1, 1, 1, -1, -1000, 1000);
+  private camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 2 * CAMERA_DISTANCE);
   private cityGroup = new THREE.Group();
   private overlayMesh: THREE.Mesh | null = null;
   private lotLines: THREE.LineSegments | null = null;
   private buildingLines: THREE.LineSegments | null = null;
+  private buildings2d: THREE.Group | null = null;
+  private buildings3d: THREE.Mesh | null = null;
+  private shadowPlane: THREE.Mesh | null = null;
+  private sun = new THREE.DirectionalLight(0xffffff, 2.2);
+  private mode: ViewMode = "2d";
+  private raycaster = new THREE.Raycaster();
+  private ground = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
   private markers: HTMLElement[] = [];
-  private state: ViewState = { cx: 0, cy: 0, mpp: 10 };
+  private state: ViewState = { cx: 0, cy: 0, mpp: 10, tilt: 0, bearing: 0 };
   private city: City | null = null;
   private listeners: ((s: ViewState) => void)[] = [];
   private frame = 0;
@@ -39,7 +58,15 @@ export class MapView {
     this.renderer.setPixelRatio(window.devicePixelRatio);
     this.renderer.setClearColor(0xdfe3e7);
     container.prepend(this.renderer.domElement);
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.scene.add(this.cityGroup);
+    // Light for the 2.5D buildings (flat map layers are unlit). Sun from the south-south-west,
+    // 40° up: a mid-afternoon sun at these latitudes.
+    this.scene.add(new THREE.HemisphereLight(0xf4f6ff, 0x9c9483, 1.6));
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(4096, 4096);
+    this.sun.shadow.bias = -0.0005;
+    this.scene.add(this.sun, this.sun.target);
     new ResizeObserver(() => this.resize()).observe(container);
     this.bindInput();
     this.resize();
@@ -87,11 +114,66 @@ export class MapView {
     this.cityGroup.add(lots.group);
     const bl = buildBuildingLayer(city.buildings);
     this.buildingLines = bl.outlines;
+    this.buildings2d = bl.group;
     this.cityGroup.add(bl.group);
+    this.buildings3d = null; // built on first switch to 2.5D
+    this.shadowPlane = null;
+    this.setupSun(w, h);
     this.cityGroup.add(buildRoadLayer(city.roads));
     this.overlayMesh = null; // disposed with the group; the caller re-applies the overlay
     this.buildMarkers();
+    this.applyMode();
     this.fit();
+  }
+
+  get viewMode(): ViewMode {
+    return this.mode;
+  }
+
+  /** Switches between the flat map and the 2.5D view without regenerating anything. */
+  setMode(mode: ViewMode): void {
+    this.mode = mode;
+    this.applyMode();
+    const tilt = mode === "3d" ? DEFAULT_TILT : 0;
+    const bearing = mode === "3d" ? (this.state.bearing || -20) : 0;
+    this.setView({ ...this.state, tilt, bearing });
+  }
+
+  /** Turns and tilts the 2.5D view, in degrees. */
+  orbit(dBearing: number, dTilt: number): void {
+    if (this.mode !== "3d") return;
+    const tilt = Math.max(0, Math.min(MAX_TILT, this.state.tilt + dTilt));
+    this.setView({ ...this.state, bearing: (((this.state.bearing + dBearing) % 360) + 360) % 360, tilt });
+  }
+
+  private applyMode(): void {
+    const is3d = this.mode === "3d";
+    if (is3d && this.city && !this.buildings3d) {
+      this.buildings3d = buildExtrusion(this.city.buildings).mesh;
+      this.cityGroup.add(this.buildings3d);
+      const { widthM: w, heightM: h } = this.city.bounds;
+      this.shadowPlane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.ShadowMaterial({ opacity: 0.28 }));
+      this.shadowPlane.position.set(w / 2, h / 2, 0.7);
+      this.shadowPlane.receiveShadow = true;
+      this.cityGroup.add(this.shadowPlane);
+    }
+    if (this.buildings3d) this.buildings3d.visible = is3d;
+    if (this.shadowPlane) this.shadowPlane.visible = is3d;
+    if (this.buildings2d) this.buildings2d.visible = !is3d;
+    this.renderer.shadowMap.enabled = is3d;
+    this.requestRender();
+  }
+
+  private setupSun(w: number, h: number): void {
+    const az = (200 * Math.PI) / 180, el = (40 * Math.PI) / 180, d = Math.max(w, h) * 2;
+    this.sun.position.set(w / 2 + Math.sin(az) * Math.cos(el) * d, h / 2 + Math.cos(az) * Math.cos(el) * d, Math.sin(el) * d);
+    this.sun.target.position.set(w / 2, h / 2, 0);
+    const cam = this.sun.shadow.camera;
+    const r = Math.hypot(w, h) / 2 + 50;
+    cam.left = -r; cam.right = r; cam.top = r; cam.bottom = -r;
+    cam.near = 1; cam.far = d * 2;
+    cam.updateProjectionMatrix();
+    this.sun.shadow.needsUpdate = true;
   }
 
   /** Shows a data overlay above the terrain. Returns legend info, or null for none. */
@@ -146,11 +228,13 @@ export class MapView {
   private placeMarkers(): void {
     if (!this.city) return;
     const { clientWidth: vw, clientHeight: vh } = this.container;
+    const v = new THREE.Vector3();
     this.city.density.centres.forEach((c, n) => {
       const el = this.markers[n];
       if (!el) return;
-      el.style.left = `${vw / 2 + (c.x - this.state.cx) / this.state.mpp}px`;
-      el.style.top = `${vh / 2 - (c.y - this.state.cy) / this.state.mpp}px`;
+      v.set(c.x, c.y, 0).project(this.camera);
+      el.style.left = `${((v.x + 1) / 2) * vw}px`;
+      el.style.top = `${((1 - v.y) / 2) * vh}px`;
     });
   }
 
@@ -160,22 +244,37 @@ export class MapView {
     const { widthM: w, heightM: h } = this.city.bounds;
     const { clientWidth: vw, clientHeight: vh } = this.container;
     if (vw === 0 || vh === 0) return;
-    this.setView({ cx: w / 2, cy: h / 2, mpp: Math.max(w / vw, h / vh) * 1.1 });
+    this.setView({ ...this.state, cx: w / 2, cy: h / 2, mpp: Math.max(w / vw, h / vh) * 1.1 });
   }
 
   setView(s: ViewState): void {
-    this.state = { ...s, mpp: Math.min(MAX_MPP, Math.max(MIN_MPP, s.mpp)) };
+    this.state = { ...s, mpp: Math.min(MAX_MPP, Math.max(MIN_MPP, s.mpp)), tilt: Math.max(0, Math.min(MAX_TILT, s.tilt)) };
     this.updateCamera();
     for (const fn of this.listeners) fn(this.view);
   }
 
-  /** Zooms by a factor while keeping the world point under the screen point fixed. */
+  /** Zooms by a factor while keeping the ground point under the screen point fixed. */
   zoomAt(factor: number, px: number, py: number): void {
+    const before = this.groundAt(px, py);
+    this.state.mpp = Math.min(MAX_MPP, Math.max(MIN_MPP, this.state.mpp * factor));
+    this.updateCamera();
+    const after = this.groundAt(px, py);
+    if (before && after) this.setView({ ...this.state, cx: this.state.cx + before.x - after.x, cy: this.state.cy + before.y - after.y });
+    else this.setView(this.state);
+  }
+
+  /** Moves the view so the ground point under (ax, ay) ends up under (bx, by). */
+  panBy(ax: number, ay: number, bx: number, by: number): void {
+    const a = this.groundAt(ax, ay), b = this.groundAt(bx, by);
+    if (!a || !b) return;
+    this.setView({ ...this.state, cx: this.state.cx + a.x - b.x, cy: this.state.cy + a.y - b.y });
+  }
+
+  /** Ground point (z = 0) under a screen point in CSS pixels relative to the view. */
+  groundAt(px: number, py: number): THREE.Vector3 | null {
     const { clientWidth: vw, clientHeight: vh } = this.container;
-    const wx = this.state.cx + (px - vw / 2) * this.state.mpp;
-    const wy = this.state.cy - (py - vh / 2) * this.state.mpp;
-    const mpp = Math.min(MAX_MPP, Math.max(MIN_MPP, this.state.mpp * factor));
-    this.setView({ cx: wx - (px - vw / 2) * mpp, cy: wy + (py - vh / 2) * mpp, mpp });
+    this.raycaster.setFromCamera(new THREE.Vector2((px / vw) * 2 - 1, 1 - (py / vh) * 2), this.camera);
+    return this.raycaster.ray.intersectPlane(this.ground, new THREE.Vector3());
   }
 
   private resize(): void {
@@ -194,8 +293,17 @@ export class MapView {
     this.camera.right = halfW;
     this.camera.top = halfH;
     this.camera.bottom = -halfH;
-    this.camera.position.set(this.state.cx, this.state.cy, 100);
+    const tilt = (this.state.tilt * Math.PI) / 180, bearing = (this.state.bearing * Math.PI) / 180;
+    const fx = Math.sin(bearing), fy = Math.cos(bearing); // ground direction that is "up" on screen
+    this.camera.position.set(
+      this.state.cx - fx * Math.sin(tilt) * CAMERA_DISTANCE,
+      this.state.cy - fy * Math.sin(tilt) * CAMERA_DISTANCE,
+      Math.cos(tilt) * CAMERA_DISTANCE,
+    );
+    this.camera.up.set(fx * Math.cos(tilt), fy * Math.cos(tilt), Math.sin(tilt));
+    this.camera.lookAt(this.state.cx, this.state.cy, 0);
     this.camera.updateProjectionMatrix();
+    this.camera.updateMatrixWorld();
     if (this.lotLines) this.lotLines.visible = this.state.mpp <= LOT_LINES_MAX_MPP;
     if (this.buildingLines) this.buildingLines.visible = this.state.mpp <= LOT_LINES_MAX_MPP;
     this.placeMarkers();
@@ -227,8 +335,12 @@ export class MapView {
       const cur = { x: e.clientX, y: e.clientY };
       pointers.set(e.pointerId, cur);
       if (pointers.size === 1) {
-        const { mpp, cx, cy } = this.state;
-        this.setView({ cx: cx - (cur.x - prev.x) * mpp, cy: cy + (cur.y - prev.y) * mpp, mpp });
+        if (this.mode === "3d" && (e.shiftKey || (e.buttons & 2) !== 0)) {
+          this.orbit((cur.x - prev.x) * 0.3, -(cur.y - prev.y) * 0.25);
+        } else {
+          const rect = el.getBoundingClientRect();
+          this.panBy(prev.x - rect.left, prev.y - rect.top, cur.x - rect.left, cur.y - rect.top);
+        }
       } else if (pointers.size === 2) {
         const pts = [...pointers.values()];
         const d = distance(pts);
@@ -258,6 +370,7 @@ export class MapView {
       { passive: false },
     );
     el.addEventListener("dblclick", () => this.fit());
+    el.addEventListener("contextmenu", (e) => e.preventDefault());
   }
 }
 

@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "metrics": "tsx tools/metrics.ts",
-    "fetch-reference": "tsx tools/fetch-reference.ts"
+    "fetch-reference": "tsx tools/fetch-reference.ts",
+    "e2e": "vite build && node e2e/smoke.mjs"
   },
   "dependencies": {
     "polygon-clipping": "^0.15.7",

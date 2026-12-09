@@ -209,14 +209,14 @@ Plan: `tasks/plan.md`. Commands assume Vite + Vitest + Playwright (to confirm on
 **Description:** Extrude footprints to height with roof types, add a 2D / 2.5D toggle, tilt and rotate controls, and basic lighting and shadows.
 
 **Acceptance criteria:**
-- [ ] Toggle switches views without regenerating
-- [ ] Heights are true to scale (a 10-floor building is about 30–40 m)
-- [ ] Keeps 30+ fps on a 100k-person city on a mid-range laptop
+- [x] Toggle switches views without regenerating
+- [x] Heights are true to scale (a 10-floor building is about 30–40 m)
+- [ ] Keeps 30+ fps on a 100k-person city on a mid-range laptop (not measured on real hardware yet; one draw call, under 1M triangles)
 
 **Verification:**
-- [ ] Build succeeds: `npm run build`
-- [ ] E2E: `npm run e2e` (toggle and camera smoke test)
-- [ ] Manual check: skyline looks right from several angles
+- [x] Build succeeds: `npm run build`
+- [x] E2E: `npm run e2e` (toggle and camera smoke test)
+- [x] Manual check: skyline looks right from several angles
 
 **Dependencies:** Task 9
 
