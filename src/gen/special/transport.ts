@@ -1,4 +1,4 @@
-/** Transport districts: the railway (main line, station, freight yard) and the airport.
+/** Transport districts: the railway (main line, station, freight yard), the airport and the port.
  * Runs after the primary roads and before zoning, so districts and streets form around them. */
 
 import type { DensityField } from "../density";
@@ -10,17 +10,19 @@ import { assignElevations } from "../roads/elevation";
 import type { P2, Ring } from "../geom";
 import { buildRail, corridorChunks, RAIL_ROW_M, type Rail, type RoadCrossing } from "./rail";
 import { buildAirport, type Airport } from "./airport";
+import { buildPort, type Port } from "./port";
 
 export interface Transport {
   rail: Rail | null;
   airport: Airport | null;
-  /** Land taken out of city blocks: rail right-of-way, station forecourt, yard and airfield. */
+  port: Port | null;
+  /** Land taken out of city blocks: rail right-of-way, station forecourt, yard, airfield and port. */
   reserved: Ring[];
   /** Lines local streets may not cross (track centrelines and the airfield fence). */
   barriers: [Pt, Pt][];
 }
 
-export const NO_TRANSPORT: Transport = { rail: null, airport: null, reserved: [], barriers: [] };
+export const NO_TRANSPORT: Transport = { rail: null, airport: null, port: null, reserved: [], barriers: [] };
 
 export function buildTransport(
   t: Terrain, d: DensityField, primary: RoadGraph, bounds: Bounds, population: number, rng: (name: string) => Rng,
@@ -28,13 +30,19 @@ export function buildTransport(
   const rail = buildRail(t, d, primary, bounds, rng("rail"));
   const ap = buildAirport(t, d, primary, bounds, population, rail?.main ?? [], rng("airport"));
   let g = primary;
+  let changed = false;
   if (ap) {
     if (ap.cut.size) g = filterEdges(g, (k) => !ap.cut.has(k));
-    if (ap.access) {
-      g.addSegment(ap.access[0], ap.access[1], "arterial");
-      assignElevations(g, t);
-    }
+    if (ap.access) g.addSegment(ap.access[0], ap.access[1], "arterial");
+    changed = true;
   }
+  const pr = buildPort(t, d, g, bounds, population, rail?.main ?? [], ap ? [ap.airport.site] : [], rng("port"));
+  if (pr) {
+    if (pr.cut.size) g = filterEdges(g, (k) => !pr.cut.has(k));
+    if (pr.access) g.addSegment(pr.access[0], pr.access[1], "arterial");
+    changed = true;
+  }
+  if (changed) assignElevations(g, t);
   if (rail) rail.crossings = crossings(g, rail);
 
   const reserved: Ring[] = [];
@@ -45,12 +53,12 @@ export function buildTransport(
     if (rail.yard) reserved.push(rail.yard);
     for (let k = 0; k < rail.main.length - 1; k++) barriers.push([rail.main[k], rail.main[k + 1]]);
   }
-  if (ap) {
-    reserved.push(ap.airport.site);
-    const s = ap.airport.site;
-    for (let k = 0; k < s.length; k++) barriers.push([pt(s[k]), pt(s[(k + 1) % s.length])]);
+  for (const site of [ap?.airport.site, pr?.port.site]) {
+    if (!site) continue;
+    reserved.push(site);
+    for (let k = 0; k < site.length; k++) barriers.push([pt(site[k]), pt(site[(k + 1) % site.length])]);
   }
-  return { transport: { rail, airport: ap?.airport ?? null, reserved, barriers }, roads: g };
+  return { transport: { rail, airport: ap?.airport ?? null, port: pr?.port ?? null, reserved, barriers }, roads: g };
 }
 
 const pt = (p: P2): Pt => ({ x: p[0], y: p[1] });

@@ -275,16 +275,16 @@ Plan: `tasks/plan.md`. Commands assume Vite + Vitest + Playwright (to confirm on
 
 **Description:** Dedicated generators for parks (paths, trees, ponds), industrial (warehouses, yards), port (docks, cranes), airport (runways at real dimensions on flat land) and railway lines with stations and yards.
 
-**Split:** 13a parks and trees (PR #13, done), 13b railway, station, yard and airport (done), 13c port.
+**Split:** 13a parks and trees (PR #13), 13b railway, station, yard and airport (PR #14), 13c port (done).
 
 **Acceptance criteria:**
 - [x] Airport only placed when enough flat land exists; runway to real scale
 - [x] Rail grades stay under 2%; rail crosses roads at nodes or bridges
-- [ ] Each special district is visually distinct (parks, rail, airport done; port in 13c)
+- [x] Each special district is visually distinct
 
 **Verification:**
-- [ ] Tests pass: `npm test`
-- [ ] Manual check: each district over 5 seeds
+- [x] Tests pass: `npm test`
+- [x] Manual check: each district over 5 seeds
 
 **Dependencies:** Tasks 11, 12 (split into smaller tasks when started)
 
@@ -293,8 +293,8 @@ Plan: `tasks/plan.md`. Commands assume Vite + Vitest + Playwright (to confirm on
 **Estimated scope:** Large (to be split)
 
 ## Checkpoint 4: Visual quality review
-- [ ] All tests pass, build clean
-- [ ] K signs off on the look
+- [x] All tests pass, build clean
+- [ ] K signs off on the look (self-reviewed per K's auto-merge instruction; screenshots in project files screenshots/task-11 to task-13c)
 
 ---
 

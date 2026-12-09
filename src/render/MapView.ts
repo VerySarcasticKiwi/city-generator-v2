@@ -12,6 +12,7 @@ import { buildBuildingLayer } from "./BuildingLayer";
 import { buildExtrusion } from "./Extrusion";
 import { buildParkLayer, buildTreeLayer2d, buildTreeLayer3d } from "./NatureLayer";
 import { buildTransportLayer, RAIL_DETAIL_MAX_MPP } from "./TransportLayer";
+import { buildPortLayer, buildPortLayer3d } from "./PortLayer";
 import { texture, TILE } from "./textures";
 import { overlayImage, type OverlayImage, type OverlayKind } from "./overlays";
 
@@ -47,6 +48,8 @@ export class MapView {
   private roadMarkings: THREE.Group | null = null;
   private railDetail: THREE.Group | null = null;
   private railFar: THREE.Group | null = null;
+  private port2d: THREE.Group | null = null;
+  private port3d: THREE.Group | null = null;
   private trees2d: THREE.Object3D | null = null;
   private trees3d: THREE.Object3D | null = null;
   private buildings3d: THREE.Mesh | null = null;
@@ -124,6 +127,13 @@ export class MapView {
     this.railDetail = transport.detail;
     this.railFar = transport.far;
     this.cityGroup.add(transport.group);
+    this.port2d = null;
+    this.port3d = null;
+    if (city.transport.port) {
+      const port = buildPortLayer(city.transport.port);
+      this.port2d = port.flat2d;
+      this.cityGroup.add(port.group);
+    }
     const bl = buildBuildingLayer(city.buildings);
     this.buildingLines = bl.outlines;
     this.buildings2d = bl.group;
@@ -179,6 +189,12 @@ export class MapView {
       this.trees3d = buildTreeLayer3d(this.city.trees);
       this.cityGroup.add(this.trees3d);
     }
+    if (is3d && this.city?.transport.port && !this.port3d) {
+      this.port3d = buildPortLayer3d(this.city.transport.port);
+      this.cityGroup.add(this.port3d);
+    }
+    if (this.port3d) this.port3d.visible = is3d;
+    if (this.port2d) this.port2d.visible = !is3d;
     if (this.trees3d) this.trees3d.visible = is3d;
     if (this.trees2d) this.trees2d.visible = !is3d;
     if (this.buildings3d) this.buildings3d.visible = is3d;

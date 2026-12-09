@@ -1,4 +1,4 @@
-/** Buildings that belong to the railway and the airport: the depot, the terminal and hangars.
+/** Buildings that belong to the railway and the airport: the depot, the terminal and hangars, and port sheds.
  * They sit on transport land, not private lots, so `parcel` is -1 and nobody lives in them. */
 
 import type { Building } from "../buildings";
@@ -17,5 +17,7 @@ export function transportBuildings(tr: Transport): Building[] {
     add(tr.airport.terminal, "terminal", big ? 2 : 1, big ? 12 : 5, "flat");
     for (const h of tr.airport.hangars) add(h, "hangar", 1, big ? 14 : 9, "flat");
   }
+  // Port transit sheds: single-storey steel, 10 m to the eaves.
+  if (tr.port) for (const s of tr.port.sheds) add(s, "hangar", 1, 10, "flat");
   return out;
 }
