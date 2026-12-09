@@ -1,0 +1,383 @@
+/** Primary road network: highways and arterials.
+ *
+ * Highways cross the whole map, routed over terrain with a grade limit and passing about a
+ * kilometre from downtown (the usual North American bypass). Arterials follow the US section-line
+ * pattern: a lattice of roughly one-mile lines, with half-mile lines added in the dense core,
+ * loosened into organic curves as grid regularity drops. Below about 35% regularity the city uses
+ * radial roads and rings instead. Every road obeys local constraints: it stops at steep ground,
+ * deflects sideways to find passable slopes, and only bridges water where it is worth it. */
+
+import type { CityParams } from "../../params";
+import type { DensityField } from "../density";
+import type { Terrain } from "../terrain";
+import type { Bounds } from "../types";
+import type { Rng } from "../rng";
+import { Noise2D } from "../noise";
+import { ROAD_SPECS, type RoadClass } from "./classes";
+import { densityAt, heightAt, isWater, segmentWet } from "./field";
+import { RoadGraph, components, type Pt } from "./graph";
+import { resample, route, smooth } from "./route";
+import { assignElevations } from "./elevation";
+
+/** Step between road nodes when growing, metres. */
+export const STEP_M = 100;
+/** Half-mile spacing; one-mile lines are every other one. */
+export const LATTICE_M = 805;
+/** People/km² at which arterials are worth building. */
+export const URBAN_DENSITY = 250;
+/** People/km² for half-mile arterials in the core. */
+export const CORE_DENSITY = 1500;
+/** Longest water crossing an arterial will bridge, metres. */
+export const MAX_BRIDGE_M = 600;
+
+interface Ctx {
+  t: Terrain;
+  d: DensityField;
+  W: number;
+  H: number;
+  g: RoadGraph;
+  rng: Rng;
+}
+
+export function buildPrimaryRoads(t: Terrain, d: DensityField, bounds: Bounds, params: CityParams, rng: Rng): RoadGraph {
+  const ctx: Ctx = { t, d, W: bounds.widthM, H: bounds.heightM, g: new RoadGraph(), rng };
+  addHighways(ctx, params);
+  if (params.gridRegularity >= 0.35) addLattice(ctx, params);
+  else addRadial(ctx, params);
+  let g = connectCentres(ctx);
+  g = keepMainComponent(g, ctx);
+  assignElevations(g, t);
+  return g;
+}
+
+/* ---------------- Highways ---------------- */
+
+function addHighways(ctx: Ctx, params: CityParams): void {
+  const { W, H, rng, d } = ctx;
+  const main = d.centres[0];
+  const count = params.population >= 60_000 ? 2 : 1;
+  const base = rng.range(0, Math.PI);
+  for (let h = 0; h < count; h++) {
+    const ang = base + h * (Math.PI / 2) + rng.range(-0.35, 0.35);
+    const dir = { x: Math.cos(ang), y: Math.sin(ang) };
+    const [p, q] = lineThroughBox(main, dir, W, H);
+    const jitter = (e: Pt) => clampToEdge(slideAlongEdge(e, rng.range(-400, 400), W), W, H);
+    const from = jitter(p), to = jitter(q);
+    // Bypass: pass 0.5 to 1.2 km to one side of downtown, on land.
+    const side = rng.next() < 0.5 ? 1 : -1;
+    let via: Pt = main;
+    for (let off = rng.range(500, 1200); off > 0; off -= 150) {
+      const c = { x: main.x - dir.y * off * side, y: main.y + dir.x * off * side };
+      if (c.x > 0 && c.y > 0 && c.x < W && c.y < H && !isWater(ctx.t, c.x, c.y)) { via = c; break; }
+    }
+    const opts = { cellM: 40, maxGrade: ROAD_SPECS.highway.maxGrade * 0.8, waterCost: 8, densityAvoid: 1.5 };
+    const path = [...route(ctx.t, d, from, via, W, H, opts), ...route(ctx.t, d, via, to, W, H, opts).slice(1)];
+    // Highways are designed with long, gentle curves (design speed 100 km/h needs radii of ~400 m+),
+    // so relax the raster route into a smooth alignment before laying it out.
+    const coarse = resample(path, 200);
+    const wet = coarse.map((q) => isWater(ctx.t, q.x, q.y));
+    const hg = ROAD_SPECS.highway.maxGrade;
+    const grade = (a: Pt, b: Pt) => Math.abs(heightAt(ctx.t, a.x, a.y) - heightAt(ctx.t, b.x, b.y)) / Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+    // Accept a smoothing move only if it stays off water and does not steepen the ground under the road.
+    const smoothPath = relaxCurve(coarse, 40, (q, k, cur) =>
+      (wet[k] || !isWater(ctx.t, q.x, q.y)) &&
+      grade(q, cur[k - 1]) <= Math.max(hg, grade(cur[k], cur[k - 1])) &&
+      grade(q, cur[k + 1]) <= Math.max(hg, grade(cur[k], cur[k + 1])));
+    addPolyline(ctx, resample(smoothPath, STEP_M), "highway");
+  }
+}
+
+/* ---------------- Arterial lattice ---------------- */
+
+function addLattice(ctx: Ctx, params: CityParams): void {
+  const { W, H, rng, d } = ctx;
+  const main = d.centres[0];
+  const r = params.gridRegularity;
+  const theta = rng.range(-1, 1) * ((4 + 20 * (1 - r)) * Math.PI) / 180;
+  const wobble = new Noise2D(rng);
+  const diag = Math.hypot(W, H);
+  const kMax = Math.ceil(diag / LATTICE_M);
+  for (let fam = 0; fam < 2; fam++) {
+    const a = theta + fam * (Math.PI / 2);
+    const dir = { x: Math.cos(a), y: Math.sin(a) };
+    const nrm = { x: -dir.y, y: dir.x };
+    for (let k = -kMax; k <= kMax; k++) {
+      const core = k % 2 !== 0;
+      const through = k === 0;
+      const origin = { x: main.x + nrm.x * k * LATTICE_M, y: main.y + nrm.y * k * LATTICE_M };
+      const pts: Pt[] = [];
+      for (let s = -diag; s <= diag; s += STEP_M) {
+        const w = (1 - r) * 220 * wobble.noise(s / 1600, k * 7.31 + fam * 31.7);
+        pts.push({ x: origin.x + dir.x * s + nrm.x * w, y: origin.y + dir.y * s + nrm.y * w });
+      }
+      growAlong(ctx, pts, {
+        threshold: through ? 0 : core ? CORE_DENSITY : URBAN_DENSITY,
+        bridges: through || (!core && Math.abs(k) <= 4),
+        lateral: nrm,
+      });
+    }
+  }
+}
+
+/* ---------------- Radial and ring arterials ---------------- */
+
+function addRadial(ctx: Ctx, params: CityParams): void {
+  const { rng, d } = ctx;
+  const main = d.centres[0];
+  const n = 5 + Math.round(((0.35 - params.gridRegularity) / 0.35) * 3);
+  const start = rng.range(0, Math.PI * 2);
+  const diag = Math.hypot(ctx.W, ctx.H);
+  const radials: Pt[][] = [];
+  for (let i = 0; i < n; i++) {
+    const heading = start + (i * 2 * Math.PI) / n + rng.range(-0.2, 0.2);
+    const pts = walkAgent(ctx, main, heading, Math.ceil(diag / STEP_M));
+    growAlong(ctx, pts, { threshold: i < 2 ? 0 : URBAN_DENSITY, bridges: i < 3, lateral: null });
+    radials.push(pts);
+  }
+  addRadialConnectors(ctx, radials);
+}
+
+/** Older, organic towns have no ring roads: neighbouring radials are tied together by cross
+ * streets that meet them at different distances (staggered T-junctions) and wind with the ground.
+ * Each pair of adjacent radials gets up to two connectors, at independently chosen distances,
+ * routed over the terrain, kept only where people live. */
+function addRadialConnectors(ctx: Ctx, radials: Pt[][]): void {
+  const { rng, g, t, d } = ctx;
+  const onRoad = (p: Pt) => g.nearestNode(p, SNAP_M_ON_ROAD) >= 0;
+  const pointAt = (pts: Pt[], dist: number) => pts[Math.min(pts.length - 1, Math.round(dist / STEP_M))];
+  for (let i = 0; i < radials.length; i++) {
+    const A = radials[i], B = radials[(i + 1) % radials.length];
+    for (const base of [rng.range(800, 1400), rng.range(1900, 2900)]) {
+      // Different distance on each side, so connectors are not arcs of a circle.
+      const p = pointAt(A, base * rng.range(0.85, 1.15));
+      const q = pointAt(B, base * rng.range(0.85, 1.15));
+      if (!p || !q || !onRoad(p) || !onRoad(q)) continue;
+      const straight = Math.hypot(q.x - p.x, q.y - p.y);
+      if (straight < 300 || straight > 3000) continue;
+      const path = route(t, d, p, q, ctx.W, ctx.H, { cellM: 30, maxGrade: ROAD_SPECS.arterial.maxGrade * 0.8, waterCost: 50, densityAvoid: 0 });
+      const coarse = resample(path, STEP_M);
+      const pts = relaxCurve(coarse, 12, (q) => !isWater(t, q.x, q.y));
+      const length = pts.length * STEP_M;
+      if (length > straight * 1.8) continue; // too much of a detour to be a real cross street
+      const mid = pts[pts.length >> 1];
+      if (densityAt(t, d, mid.x, mid.y) < URBAN_DENSITY * 1.5) continue;
+      growAlong(ctx, pts, { threshold: URBAN_DENSITY, bridges: false, lateral: null });
+    }
+  }
+}
+
+/** A radial point counts as built if a road node sits within this distance. */
+const SNAP_M_ON_ROAD = 15;
+
+/** Steers a road outward, choosing at each step the heading with the gentlest grade that stays
+ * close to the intended direction. */
+function walkAgent(ctx: Ctx, from: Pt, heading: number, steps: number): Pt[] {
+  const pts = [from];
+  let h = heading, p = from;
+  const drift = new Noise2D(ctx.rng);
+  const max = ROAD_SPECS.arterial.maxGrade;
+  for (let s = 0; s < steps; s++) {
+    let best: { score: number; h: number; q: Pt } | null = null;
+    for (const dh of [-0.42, -0.21, 0, 0.21, 0.42]) {
+      const nh = h + dh;
+      const q = { x: p.x + Math.cos(nh) * STEP_M, y: p.y + Math.sin(nh) * STEP_M };
+      const wet = isWater(ctx.t, q.x, q.y);
+      const grade = wet ? 0 : Math.abs(heightAt(ctx.t, q.x, q.y) - heightAt(ctx.t, p.x, p.y)) / STEP_M;
+      let dev = Math.abs(nh - heading) % (2 * Math.PI);
+      if (dev > Math.PI) dev = 2 * Math.PI - dev;
+      // The goal heading wanders slowly (old roads followed property lines and ridges).
+      const want = 0.35 * drift.noise(s / 25, 0.5);
+      let off = nh - (heading + want);
+      off = Math.atan2(Math.sin(off), Math.cos(off));
+      const score = grade / max + 0.25 * Math.abs(dh) / 0.42 + 0.4 * Math.abs(off) / (Math.PI / 4) + 0.6 * Math.max(0, dev - 0.5) + (wet ? 0.5 : 0);
+      if (!best || score < best.score) best = { score, h: nh, q };
+    }
+    h = best!.h;
+    p = best!.q;
+    pts.push(p);
+    if (p.x < 0 || p.y < 0 || p.x > ctx.W || p.y > ctx.H) break;
+  }
+  return pts;
+}
+
+/* ---------------- Local constraints ---------------- */
+
+interface GrowOptions {
+  /** Minimum density along the road; 0 lets it run to the map edge. */
+  threshold: number;
+  /** Whether this road may bridge water. */
+  bridges: boolean;
+  /** Direction to try sideways deflections in, or null. */
+  lateral: Pt | null;
+}
+
+/** Walks a candidate polyline and keeps the stretches that pass local constraints:
+ * inside the map, dense enough, passable grade (deflecting sideways if needed) and either on land
+ * or a worthwhile bridge. Each kept run of 400 m or more becomes road. */
+function growAlong(ctx: Ctx, cand: Pt[], o: GrowOptions): void {
+  const { t, d, W, H } = ctx;
+  // Terrain between consecutive nodes must already be within the arterial grade, so the road can
+  // follow the ground without deep cuts.
+  const max = ROAD_SPECS.arterial.maxGrade;
+  const inside = (p: Pt) => p.x >= 0 && p.y >= 0 && p.x <= W && p.y <= H;
+  const urban = (p: Pt) => o.threshold === 0 || densityAt(t, d, p.x, p.y) >= o.threshold;
+  let run: { p: Pt; bridge: boolean }[] = [];
+  let shift = 0;
+  const flush = () => {
+    if (run.length >= 5) addRun(ctx, run);
+    run = [];
+  };
+  for (let k = 0; k < cand.length; k++) {
+    const base = cand[k];
+    const at = (s: number): Pt => (o.lateral ? { x: base.x + o.lateral.x * s, y: base.y + o.lateral.y * s } : base);
+    let p = at(shift);
+    if (!inside(p)) { flush(); continue; }
+    if (isWater(t, p.x, p.y)) {
+      // Look ahead for the far bank.
+      if (!o.bridges || run.length === 0) { flush(); continue; }
+      let land = -1;
+      for (let a = k + 1; a < cand.length && (a - k) * STEP_M <= MAX_BRIDGE_M; a++) {
+        const qa = o.lateral ? { x: cand[a].x + o.lateral.x * shift, y: cand[a].y + o.lateral.y * shift } : cand[a];
+        if (!inside(qa)) break;
+        if (!isWater(t, qa.x, qa.y)) { land = a; break; }
+      }
+      if (land < 0) { flush(); continue; }
+      for (let a = k; a <= land; a++) {
+        const q = o.lateral ? { x: cand[a].x + o.lateral.x * shift, y: cand[a].y + o.lateral.y * shift } : cand[a];
+        run.push({ p: q, bridge: true });
+      }
+      k = land;
+      continue;
+    }
+    if (!urban(p)) { flush(); shift *= 0.5; continue; }
+    // A step between two land points can still cross a narrow river or inlet.
+    let stepBridge = false;
+    if (run.length > 0 && segmentWet(t, run[run.length - 1].p, p)) {
+      if (!o.bridges) { flush(); run.push({ p, bridge: false }); continue; }
+      stepBridge = true;
+    }
+    if (run.length > 0 && !stepBridge) {
+      const prev = run[run.length - 1].p;
+      const grade = (q: Pt) => Math.abs(heightAt(t, q.x, q.y) - heightAt(t, prev.x, prev.y)) / Math.max(1, Math.hypot(q.x - prev.x, q.y - prev.y));
+      if (grade(p) > max) {
+        let found = false;
+        if (o.lateral) {
+          for (const ds of [40, -40, 80, -80, 120, -120, 160, -160]) {
+            const q = at(shift + ds);
+            if (inside(q) && !isWater(t, q.x, q.y) && urban(q) && grade(q) <= max) { p = q; shift += ds; found = true; break; }
+          }
+        }
+        if (!found) { flush(); continue; }
+      }
+    }
+    run.push({ p, bridge: stepBridge });
+    shift *= 0.9; // drift back onto the planned line
+  }
+  flush();
+}
+
+function addRun(ctx: Ctx, run: { p: Pt; bridge: boolean }[]): void {
+  for (let k = 0; k < run.length - 1; k++) {
+    const bridge = run[k].bridge || run[k + 1].bridge || segmentWet(ctx.t, run[k].p, run[k + 1].p);
+    ctx.g.addSegment(run[k].p, run[k + 1].p, "arterial", bridge);
+  }
+}
+
+function addPolyline(ctx: Ctx, pts: Pt[], cls: RoadClass): void {
+  for (let k = 0; k < pts.length - 1; k++) {
+    const a = pts[k], b = pts[k + 1];
+    ctx.g.addSegment(a, b, cls, segmentWet(ctx.t, a, b));
+  }
+}
+
+/* ---------------- Connectivity ---------------- */
+
+/** Makes sure every centre has a road node on it, joined to the network by a routed arterial. */
+function connectCentres(ctx: Ctx): RoadGraph {
+  const { g, d, t } = ctx;
+  for (const c of d.centres) {
+    const { comp, sizes } = components(g);
+    const mainComp = sizes.indexOf(Math.max(...sizes));
+    let best = -1, bd = Infinity;
+    g.nodes.forEach((n, id) => {
+      if (comp[id] !== mainComp) return;
+      const dd = Math.hypot(n.x - c.x, n.y - c.y);
+      if (dd < bd) { bd = dd; best = id; }
+    });
+    if (best < 0 || bd < 1) continue;
+    const target = g.nodes[best];
+    const path = bd <= 300
+      ? [c, { x: target.x, y: target.y }]
+      : route(t, d, c, target, ctx.W, ctx.H, { cellM: 30, maxGrade: ROAD_SPECS.arterial.maxGrade * 0.8, waterCost: 10, densityAvoid: 0 });
+    const pts = bd <= 300 ? path : resample(smooth(path, 2), STEP_M);
+    pts[pts.length - 1] = { x: target.x, y: target.y };
+    addPolyline(ctx, pts, "arterial");
+  }
+  return g;
+}
+
+/** Drops stray fragments that never joined the main network. */
+function keepMainComponent(g: RoadGraph, ctx: Ctx): RoadGraph {
+  const { comp, sizes } = components(g);
+  if (sizes.length <= 1) return g;
+  const main = ctx.d.centres[0];
+  const nearMain = g.nearestNode(main, 1);
+  const keep = nearMain >= 0 && comp[nearMain] >= 0 ? comp[nearMain] : sizes.indexOf(Math.max(...sizes));
+  const out = new RoadGraph();
+  const map = new Map<number, number>();
+  const nodeFor = (n: number) => {
+    let id = map.get(n);
+    if (id === undefined) { id = out.addNode(g.nodes[n]); map.set(n, id); }
+    return id;
+  };
+  for (const ed of g.edges) {
+    if (comp[ed.a] !== keep) continue;
+    out.addEdge(nodeFor(ed.a), nodeFor(ed.b), ed.cls, ed.bridge);
+  }
+  return out;
+}
+
+/* ---------------- Geometry helpers ---------------- */
+
+/** Laplacian smoothing with fixed endpoints: each point moves halfway toward its neighbours' midpoint,
+ * unless the move fails `ok` (for example, it would push a road off the shore into the water). */
+function relaxCurve(p: Pt[], iterations: number, ok: (q: Pt, k: number, cur: Pt[]) => boolean): Pt[] {
+  let cur = p.map((q) => ({ ...q }));
+  for (let n = 0; n < iterations; n++) {
+    const next = cur.map((q) => ({ ...q }));
+    for (let k = 1; k < cur.length - 1; k++) {
+      const q = {
+        x: 0.5 * cur[k].x + 0.25 * (cur[k - 1].x + cur[k + 1].x),
+        y: 0.5 * cur[k].y + 0.25 * (cur[k - 1].y + cur[k + 1].y),
+      };
+      if (ok(q, k, cur)) next[k] = q;
+    }
+    cur = next;
+  }
+  return cur;
+}
+
+/** The two points where a line through p with direction dir leaves the W × H box. */
+function lineThroughBox(p: Pt, dir: Pt, W: number, H: number): [Pt, Pt] {
+  const ts: number[] = [];
+  if (Math.abs(dir.x) > 1e-9) ts.push(-p.x / dir.x, (W - p.x) / dir.x);
+  if (Math.abs(dir.y) > 1e-9) ts.push(-p.y / dir.y, (H - p.y) / dir.y);
+  const valid = ts.filter((t) => {
+    const x = p.x + dir.x * t, y = p.y + dir.y * t;
+    return x >= -1e-6 && y >= -1e-6 && x <= W + 1e-6 && y <= H + 1e-6;
+  });
+  const lo = Math.min(...valid), hi = Math.max(...valid);
+  return [
+    { x: p.x + dir.x * lo, y: p.y + dir.y * lo },
+    { x: p.x + dir.x * hi, y: p.y + dir.y * hi },
+  ];
+}
+
+function slideAlongEdge(p: Pt, by: number, W: number): Pt {
+  const onX = p.x < 1 || p.x > W - 1;
+  return onX ? { x: p.x, y: p.y + by } : { x: p.x + by, y: p.y };
+}
+
+function clampToEdge(p: Pt, W: number, H: number): Pt {
+  return { x: Math.min(W, Math.max(0, p.x)), y: Math.min(H, Math.max(0, p.y)) };
+}

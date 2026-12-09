@@ -4,6 +4,7 @@
 import * as THREE from "three";
 import type { City } from "../gen/types";
 import { shadeTerrain } from "./terrainShading";
+import { buildRoadLayer } from "./RoadLayer";
 import { overlayImage, type OverlayImage, type OverlayKind } from "./overlays";
 
 export interface ViewState {
@@ -77,6 +78,7 @@ export class MapView {
       new THREE.LineBasicMaterial({ color: 0x5b6472 }),
     );
     this.cityGroup.add(outline);
+    this.cityGroup.add(buildRoadLayer(city.roads));
     this.overlayMesh = null; // disposed with the group; the caller re-applies the overlay
     this.buildMarkers();
     this.fit();
@@ -264,6 +266,7 @@ function gridLines(w: number, h: number, step: number, color: number, z: number,
 function disposeGroup(g: THREE.Group): void {
   for (const child of [...g.children]) {
     g.remove(child);
+    if (child instanceof THREE.Group) disposeGroup(child);
     if (child instanceof THREE.Mesh || child instanceof THREE.Line) {
       child.geometry.dispose();
       const m = child.material;
