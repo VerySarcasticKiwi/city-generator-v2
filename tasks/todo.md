@@ -275,10 +275,12 @@ Plan: `tasks/plan.md`. Commands assume Vite + Vitest + Playwright (to confirm on
 
 **Description:** Dedicated generators for parks (paths, trees, ponds), industrial (warehouses, yards), port (docks, cranes), airport (runways at real dimensions on flat land) and railway lines with stations and yards.
 
+**Split:** 13a parks and trees (PR #13, done), 13b railway, station, yard and airport (done), 13c port.
+
 **Acceptance criteria:**
-- [ ] Airport only placed when enough flat land exists; runway to real scale
-- [ ] Rail grades stay under 2%; rail crosses roads at nodes or bridges
-- [ ] Each special district is visually distinct
+- [x] Airport only placed when enough flat land exists; runway to real scale
+- [x] Rail grades stay under 2%; rail crosses roads at nodes or bridges
+- [ ] Each special district is visually distinct (parks, rail, airport done; port in 13c)
 
 **Verification:**
 - [ ] Tests pass: `npm test`

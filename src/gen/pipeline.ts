@@ -1,5 +1,6 @@
 /** The generation pipeline: an ordered list of pure stages.
- * Terrain, water, density, roads, zoning, local streets, blocks, parcels, buildings, parks and trees. */
+ * Terrain, water, density, roads, rail and airport, zoning, local streets, blocks, parcels, buildings,
+ * parks and trees. */
 
 import { normalizeParams, type CityParams } from "../params";
 import { Rng } from "./rng";
@@ -13,11 +14,14 @@ import { buildLocalStreets } from "./roads/local";
 import type { RoadGraph } from "./roads/graph";
 import { buildBlocks } from "./blocks";
 import { buildParcels } from "./parcels";
-import { buildBuildings } from "./buildings";
+import { buildBuildings, pointInRing } from "./buildings";
+import type { Ring } from "./geom";
 import { buildCityTrees, buildParks } from "./special/parks";
 import { WATER } from "./terrain";
 import { ZONE } from "./zoning";
 import { cellIndex } from "./roads/field";
+import { barrierTest, buildTransport } from "./special/transport";
+import { transportBuildings } from "./special/structures";
 
 interface StageContext {
   params: CityParams;
@@ -96,11 +100,23 @@ export const STAGES: readonly Stage[] = [
     },
   },
   {
+    id: "transport",
+    label: "Laying the railway and siting the airport",
+    weight: 3,
+    run: (ctx) => {
+      const c = ctx.city;
+      const { transport, roads } = buildTransport(c.terrain!, c.density!, ctx.scratch.primary!, c.bounds!, ctx.params.population, ctx.rng);
+      ctx.scratch.primary = roads;
+      c.roads = { nodes: roads.nodes, edges: roads.edges };
+      c.transport = transport;
+    },
+  },
+  {
     id: "zoning",
     label: "Zoning districts",
     weight: 3,
     run: (ctx) => {
-      ctx.city.zoning = buildZoning(ctx.city.terrain!, ctx.city.density!, ctx.city.roads!, ctx.params, ctx.rng("zoning"));
+      ctx.city.zoning = buildZoning(ctx.city.terrain!, ctx.city.density!, ctx.city.roads!, ctx.params, ctx.rng("zoning"), ctx.city.transport!);
     },
   },
   {
@@ -109,7 +125,10 @@ export const STAGES: readonly Stage[] = [
     weight: 8,
     run: (ctx) => {
       const c = ctx.city;
-      const g = buildLocalStreets(ctx.scratch.primary!, c.terrain!, c.density!, c.zoning!, c.bounds!, ctx.params, ctx.rng("local-streets"));
+      const g = buildLocalStreets(
+        ctx.scratch.primary!, c.terrain!, c.density!, c.zoning!, c.bounds!, ctx.params, ctx.rng("local-streets"),
+        barrierTest(c.transport!.barriers),
+      );
       c.roads = { nodes: g.nodes, edges: g.edges };
       ctx.scratch.streets = g;
     },
@@ -121,10 +140,21 @@ export const STAGES: readonly Stage[] = [
     run: (ctx) => {
       const c = ctx.city;
       const t = c.terrain!, z = c.zoning!;
-      c.blocks = buildBlocks(ctx.scratch.streets!);
-      const zoneAt = (x: number, y: number) => {
+      c.blocks = buildBlocks(ctx.scratch.streets!, c.transport!.reserved);
+      const plain = (x: number, y: number) => {
         const k = cellIndex(t, x, y);
         return t.water[k] !== WATER.land ? ZONE.none : z.zone[k];
+      };
+      // Lots carved beside the tracks or the airfield take the neighbouring district's zone
+      // (industry if there is none): the transport zone itself holds no private lots.
+      const zoneAt = (x: number, y: number) => {
+        const own = plain(x, y);
+        if (own !== ZONE.transport) return own;
+        for (const r of [30, 60, 90]) for (let a = 0; a < 8; a++) {
+          const v = plain(x + r * Math.cos((a * Math.PI) / 4), y + r * Math.sin((a * Math.PI) / 4));
+          if (v !== ZONE.transport && v !== ZONE.none) return v;
+        }
+        return ZONE.industrial;
       };
       c.parcels = buildParcels(c.blocks, zoneAt, ctx.rng("parcels"));
     },
@@ -135,7 +165,7 @@ export const STAGES: readonly Stage[] = [
     weight: 3,
     run: (ctx) => {
       const c = ctx.city;
-      c.buildings = buildBuildings(c.parcels!, c.terrain!, c.density!, ctx.params, ctx.rng("buildings"));
+      c.buildings = [...buildBuildings(c.parcels!, c.terrain!, c.density!, ctx.params, ctx.rng("buildings")), ...transportBuildings(c.transport!)];
     },
   },
   {
@@ -148,7 +178,9 @@ export const STAGES: readonly Stage[] = [
       c.parks = { paths, ponds };
       const t = c.terrain!, z = c.zoning!;
       const zoneAt = (x: number, y: number) => z.zone[cellIndex(t, x, y)];
-      c.trees = [...trees, ...buildCityTrees(c.roads!, c.parcels!, c.buildings!, zoneAt, ctx.rng("trees"))];
+      const all = [...trees, ...buildCityTrees(c.roads!, c.parcels!, c.buildings!, zoneAt, ctx.rng("trees"))];
+      const held = heldTest(c.transport!.reserved);
+      c.trees = all.filter((tr) => !held(tr.x, tr.y));
     },
   },
   {
@@ -160,6 +192,15 @@ export const STAGES: readonly Stage[] = [
     },
   },
 ];
+
+/** Point-in-reserved-land test with a bounding-box prefilter. */
+function heldTest(rings: Ring[]): (x: number, y: number) => boolean {
+  const boxes = rings.map((r) => {
+    const xs = r.map((p) => p[0]), ys = r.map((p) => p[1]);
+    return { r, x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+  });
+  return (x, y) => boxes.some((b) => x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1 && pointInRing([x, y], b.r));
+}
 
 /** Runs every stage in order. Pure apart from progress callbacks: same params give the same city. */
 export function generateCity(

@@ -16,7 +16,10 @@ import { ZONE } from "./zoning";
 import { cellIndex } from "./roads/field";
 import { distToSegment, ringArea, ringCentroid, type P2, type Ring } from "./geom";
 
-export type BuildingKind = "house" | "apartment" | "office" | "mixed" | "retail" | "industrial" | "farm";
+export type BuildingKind =
+  | "house" | "apartment" | "office" | "mixed" | "retail" | "industrial" | "farm"
+  // Transport structures (special/structures.ts), not on private lots.
+  | "station" | "terminal" | "hangar";
 export type RoofKind = "flat" | "gable" | "hip";
 
 export interface Building {

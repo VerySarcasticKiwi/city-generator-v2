@@ -57,12 +57,15 @@ interface Ctx {
   rng: Rng;
   params: CityParams;
   origin: Pt;
+  /** Railway and airfield lines that streets may not cross. */
+  blocked: (a: Pt, b: Pt) => boolean;
 }
 
 export function buildLocalStreets(
   primary: RoadGraph, t: Terrain, d: DensityField, zoning: Zoning, bounds: Bounds, params: CityParams, rng: Rng,
+  blocked: (a: Pt, b: Pt) => boolean = () => false,
 ): RoadGraph {
-  const ctx: Ctx = { t, z: zoning, g: primary, W: bounds.widthM, H: bounds.heightM, rng, params, origin: d.centres[0] };
+  const ctx: Ctx = { t, z: zoning, g: primary, W: bounds.widthM, H: bounds.heightM, rng, params, origin: d.centres[0], blocked };
   const r = params.gridRegularity;
   const regions = primaryRegions(primary, bounds);
 
@@ -180,9 +183,9 @@ function addStretches(ctx: Ctx, pts: Pt[], dir: Pt, zoneOk: (p: Pt) => boolean):
   flush();
 }
 
-/** Adds a local street segment unless it would cross a highway or water. */
+/** Adds a local street segment unless it would cross a highway, water, the railway or an airfield. */
 function addLocal(ctx: Ctx, a: Pt, b: Pt): number[] | null {
-  if (segmentWet(ctx.t, a, b) || crossesHighway(ctx.g, a, b)) return null;
+  if (segmentWet(ctx.t, a, b) || crossesHighway(ctx.g, a, b) || ctx.blocked(a, b)) return null;
   return ctx.g.addSegment(a, b, "local");
 }
 

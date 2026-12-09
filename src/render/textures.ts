@@ -33,6 +33,9 @@ export const FACADE_OF: Record<BuildingKind, string> = {
   retail: "facade-retail",
   industrial: "facade-industrial",
   farm: "facade-farm",
+  station: "facade-mixed",
+  terminal: "facade-office",
+  hangar: "facade-industrial",
 };
 /** Texture resolution, pixels per metre. */
 const PPM = 64;

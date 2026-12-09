@@ -76,3 +76,26 @@ export function rasterizeSegments(
   }
   return mask;
 }
+
+/** Marks every cell whose centre lies inside any of the rings. */
+export function rasterizeRings(rings: Iterable<[number, number][]>, cols: number, rows: number, cellM: number): Uint8Array {
+  const mask = new Uint8Array(cols * rows);
+  for (const r of rings) {
+    const xs = r.map((p) => p[0]), ys = r.map((p) => p[1]);
+    const i0 = Math.max(0, Math.floor(Math.min(...xs) / cellM)), i1 = Math.min(cols - 1, Math.floor(Math.max(...xs) / cellM));
+    const j0 = Math.max(0, Math.floor(Math.min(...ys) / cellM)), j1 = Math.min(rows - 1, Math.floor(Math.max(...ys) / cellM));
+    for (let j = j0; j <= j1; j++) {
+      const y = (j + 0.5) * cellM;
+      for (let i = i0; i <= i1; i++) {
+        const x = (i + 0.5) * cellM;
+        let inside = false;
+        for (let a = 0, b = r.length - 1; a < r.length; b = a++) {
+          const p = r[a], q = r[b];
+          if (p[1] > y !== q[1] > y && x < ((q[0] - p[0]) * (y - p[1])) / (q[1] - p[1]) + p[0]) inside = !inside;
+        }
+        if (inside) mask[j * cols + i] = 1;
+      }
+    }
+  }
+  return mask;
+}

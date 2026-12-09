@@ -4,7 +4,8 @@
  * street right-of-way (pavement plus sidewalk and verge, half on each side of the centreline) is
  * cut away with round corners at junctions and a turning circle at cul-de-sacs, leaving the
  * private land that parcels are drawn on. A block side that faces a highway is not street
- * frontage: lots are not reached from freeways. */
+ * frontage: lots are not reached from freeways. Land held by the railway or the airport is cut out
+ * too, and block sides along it are not frontage either. */
 
 import polygonClipping, { type MultiPolygon, type Polygon } from "polygon-clipping";
 import { extractFaces } from "./roads/faces";
@@ -29,7 +30,11 @@ const BULB_VERGE_M = 3;
 /** Consecutive sides within 1° of the run's direction are treated as one straight street. */
 const COLLINEAR_COS = Math.cos(Math.PI / 180);
 
-export function buildBlocks(g: RoadGraph): Block[] {
+export function buildBlocks(g: RoadGraph, reserved: Ring[] = []): Block[] {
+  const held = reserved.map((r) => {
+    const xs = r.map((p) => p[0]), ys = r.map((p) => p[1]);
+    return { ring: closed(r), x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+  });
   const deg = new Uint16Array(g.nodes.length);
   for (const e of g.edges) { deg[e.a]++; deg[e.b]++; }
   const hw = (k: number) => ROAD_SPECS[g.edges[k].cls].rightOfWayM / 2;
@@ -90,6 +95,10 @@ export function buildBlocks(g: RoadGraph): Block[] {
     }
     flush();
     for (const n of corners) cut.push([closed(disc(P(n), nodeR[n], deg[n] === 2 ? 8 : 12))]);
+    const xs = ring.map((p) => p[0]), ys = ring.map((p) => p[1]);
+    const fx0 = Math.min(...xs), fy0 = Math.min(...ys), fx1 = Math.max(...xs), fy1 = Math.max(...ys);
+    const heldHere = held.filter((h) => h.x1 > fx0 && h.x0 < fx1 && h.y1 > fy0 && h.y0 < fy1).map((h) => h.ring);
+    for (const h of heldHere) cut.push([h]);
 
     let land: MultiPolygon;
     try {
@@ -103,9 +112,10 @@ export function buildBlocks(g: RoadGraph): Block[] {
       const areaM2 = ringArea(outer) - poly.slice(1).reduce((s, h) => s + Math.abs(ringArea(openRing(h as Ring))), 0);
       if (outer.length < 3 || areaM2 < MIN_BLOCK_M2) continue;
       const frontage = outer.map((p, i) => {
-        if (!highwayEdges.length) return true;
         const q = outer[(i + 1) % outer.length];
         const mid: P2 = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+        if (heldHere.some((h) => nearRing(mid, h, 0.5))) return false;
+        if (!highwayEdges.length) return true;
         // A side faces a highway when its middle lies on the highway's right-of-way line.
         return !highwayEdges.some((k) => distToSegment(mid, P(g.edges[k].a), P(g.edges[k].b)) < hw(k) + 1);
       });
@@ -113,6 +123,11 @@ export function buildBlocks(g: RoadGraph): Block[] {
     }
   }
   return blocks;
+}
+
+function nearRing(p: P2, r: Ring, eps: number): boolean {
+  for (let i = 0; i < r.length - 1; i++) if (distToSegment(p, r[i], r[i + 1]) < eps) return true;
+  return false;
 }
 
 function closed(r: Ring): Ring {

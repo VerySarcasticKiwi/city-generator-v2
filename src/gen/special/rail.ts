@@ -1,0 +1,303 @@
+/** Railway: one main line across the map through a downtown station, plus a freight yard.
+ *
+ * North American freight main lines are built to about 1% ruling grade and never above 2% outside
+ * mountain passes (AREMA), so the line is routed on a cost raster with a 2% grade limit, then its
+ * vertical profile is fitted to the ground with cuts, fills and bridges so no step is steeper than
+ * that. The station sits on a straight stretch 300 to 700 m from the main centre (where most US
+ * towns grew around the depot). Local streets never cross the line; arterials cross at grade with
+ * signals and highways pass over or under it. */
+
+import type { DensityField } from "../density";
+import type { Terrain } from "../terrain";
+import type { Bounds } from "../types";
+import type { Rng } from "../rng";
+import type { RoadGraph, Pt } from "../roads/graph";
+import { heightAt, isWater, waterSurfaceAt } from "../roads/field";
+import { resample, route, smooth } from "../roads/route";
+import type { P2, Ring } from "../geom";
+
+/** Steepest step allowed anywhere on the line (rise / run). */
+export const RAIL_MAX_GRADE = 0.02;
+/** Standard gauge, between rail inner faces, metres. */
+export const RAIL_GAUGE_M = 1.435;
+/** Right-of-way reserved for a single main line, metres. */
+export const RAIL_ROW_M = 30;
+/** Spacing of yard tracks, centre to centre, metres. */
+export const SIDING_SPACING_M = 5;
+/** Clearance of a rail bridge deck over water, metres. */
+const BRIDGE_CLEARANCE_M = 7;
+/** Sample spacing along the line, metres. */
+export const RAIL_STEP_M = 20;
+
+export interface RailPoint {
+  x: number;
+  y: number;
+  /** Top of rail elevation, metres. */
+  z: number;
+  /** The step from this point to the next is on a bridge (water or a viaduct over a valley). */
+  bridge: boolean;
+}
+
+export interface RoadCrossing {
+  x: number;
+  y: number;
+  /** Arterials cross at grade (signals and gates); highways are grade-separated. */
+  kind: "level" | "overpass";
+  /** Road edge id in the primary graph. */
+  edge: number;
+}
+
+export interface Rail {
+  main: RailPoint[];
+  sidings: P2[][];
+  station: { centre: P2; dir: P2; platform: Ring; building: Ring; plaza: Ring } | null;
+  yard: Ring | null;
+  crossings: RoadCrossing[];
+}
+
+export function buildRail(t: Terrain, d: DensityField, _g: RoadGraph, bounds: Bounds, rng: Rng): Rail | null {
+  const W = bounds.widthM, H = bounds.heightM;
+  if (Math.min(W, H) < 1500) return null; // a village: the line would pass by, not through
+  const centre = d.centres[0];
+
+  // Station site: 300 to 700 m from the centre, on land.
+  let site: Pt | null = null;
+  for (let k = 0; k < 40 && !site; k++) {
+    const a = rng.next() * Math.PI * 2, r = 300 + 400 * rng.next();
+    const p = { x: centre.x + r * Math.cos(a), y: centre.y + r * Math.sin(a) };
+    if (p.x > 200 && p.y > 200 && p.x < W - 200 && p.y < H - 200 && !isWater(t, p.x, p.y)) site = p;
+  }
+  if (!site) return null;
+
+  // Through direction: the line runs edge to edge, preferring land at both ends.
+  let best: { a: Pt; b: Pt; score: number } | null = null;
+  const phase = rng.next() * Math.PI;
+  for (let k = 0; k < 12; k++) {
+    const phi = phase + (k * Math.PI) / 12;
+    const a = edgePoint(site, phi + Math.PI, W, H), b = edgePoint(site, phi, W, H);
+    let wet = 0;
+    for (let s = 0; s <= 40; s++) {
+      const u = s / 40;
+      if (isWater(t, a.x + u * (b.x - a.x), a.y + u * (b.y - a.y))) wet++;
+    }
+    const score = wet + (isWater(t, a.x, a.y) ? 20 : 0) + (isWater(t, b.x, b.y) ? 20 : 0) + 3 * rng.next();
+    if (!best || score < best.score) best = { a, b, score };
+  }
+  // Routed against a looser grade than the limit: the profile fit below cuts and fills down to 2%.
+  const opts = { cellM: 40, maxGrade: RAIL_MAX_GRADE * 1.75, waterCost: 6, densityAvoid: 1.2 };
+  const leg1 = route(t, d, best!.a, site, W, H, opts);
+  const leg2 = route(t, d, site, best!.b, W, H, opts);
+  let path = smooth(simplify([...leg1, ...leg2.slice(1)], 30), 4);
+  path = resample(path, RAIL_STEP_M);
+  path = straightenAt(path, site, 160);
+
+  const main = profile(t, path);
+  const station = buildStation(main, site, centre);
+  const { sidings, yard } = buildYard(main, site, centre, W, H, rng);
+  return { main, sidings, station, yard, crossings: [] };
+}
+
+/** Where a ray from p at angle phi leaves the map (inset 1 m). */
+function edgePoint(p: Pt, phi: number, W: number, H: number): Pt {
+  const dx = Math.cos(phi), dy = Math.sin(phi);
+  let s = Infinity;
+  if (dx > 1e-9) s = Math.min(s, (W - 1 - p.x) / dx);
+  if (dx < -1e-9) s = Math.min(s, (1 - p.x) / dx);
+  if (dy > 1e-9) s = Math.min(s, (H - 1 - p.y) / dy);
+  if (dy < -1e-9) s = Math.min(s, (1 - p.y) / dy);
+  return { x: p.x + s * dx, y: p.y + s * dy };
+}
+
+/** Douglas–Peucker: drops raster stair-steps so smoothing gives long, gentle curves. */
+function simplify(p: Pt[], tol: number): Pt[] {
+  if (p.length < 3) return p;
+  const keep = new Uint8Array(p.length);
+  keep[0] = keep[p.length - 1] = 1;
+  const stack: [number, number][] = [[0, p.length - 1]];
+  while (stack.length) {
+    const [i, j] = stack.pop()!;
+    let worst = -1, wd = tol;
+    for (let k = i + 1; k < j; k++) {
+      const dd = segDist(p[k], p[i], p[j]);
+      if (dd > wd) { wd = dd; worst = k; }
+    }
+    if (worst >= 0) {
+      keep[worst] = 1;
+      stack.push([i, worst], [worst, j]);
+    }
+  }
+  return p.filter((_, k) => keep[k]);
+}
+
+function segDist(p: Pt, a: Pt, b: Pt): number {
+  const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy;
+  const u = L2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L2)) : 0;
+  return Math.hypot(p.x - a.x - u * dx, p.y - a.y - u * dy);
+}
+
+/** Pulls the line straight through the station so the platform can run alongside it. */
+function straightenAt(path: Pt[], site: Pt, half: number): Pt[] {
+  let k0 = 0, bd = Infinity;
+  path.forEach((p, k) => {
+    const dd = Math.hypot(p.x - site.x, p.y - site.y);
+    if (dd < bd) { bd = dd; k0 = k; }
+  });
+  const span = Math.round((half * 1.6) / RAIL_STEP_M);
+  const A = path[Math.max(0, k0 - span)], B = path[Math.min(path.length - 1, k0 + span)];
+  const len = Math.hypot(B.x - A.x, B.y - A.y) || 1;
+  const u = { x: (B.x - A.x) / len, y: (B.y - A.y) / len };
+  const o = path[k0];
+  return path.map((p, k) => {
+    const s = (k - k0) * RAIL_STEP_M;
+    const along = Math.abs(s);
+    if (along > half * 1.6) return p;
+    const onLine = { x: o.x + u.x * s, y: o.y + u.y * s };
+    // Fully straight within `half`, easing back to the routed line over the next 60%.
+    const w = along <= half ? 1 : 0.5 + 0.5 * Math.cos((Math.PI * (along - half)) / (half * 0.6));
+    return { x: p.x + w * (onLine.x - p.x), y: p.y + w * (onLine.y - p.y) };
+  });
+}
+
+/** Fits a vertical profile: follow the ground (smoothed), then clamp every step to the grade limit
+ * in a forward and a backward pass. Bridges over water, and viaducts where fill passes 8 m. */
+export function profile(t: Terrain, path: Pt[]): RailPoint[] {
+  const n = path.length;
+  const wet = path.map((p) => isWater(t, p.x, p.y));
+  const ground = path.map((p) => heightAt(t, p.x, p.y));
+  const target = path.map((p, k) => (wet[k] ? waterSurfaceAt(t, p.x, p.y) + BRIDGE_CLEARANCE_M : ground[k]));
+  const win = 7;
+  const z = target.map((_, k) => {
+    let s = 0, c = 0;
+    for (let j = Math.max(0, k - win); j <= Math.min(n - 1, k + win); j++) { s += target[j]; c++; }
+    return Math.max(s / c, wet[k] ? target[k] : -Infinity);
+  });
+  const step = (k: number) => Math.hypot(path[k + 1].x - path[k].x, path[k + 1].y - path[k].y) * RAIL_MAX_GRADE * 0.999;
+  for (let k = 1; k < n; k++) z[k] = Math.min(z[k - 1] + step(k - 1), Math.max(z[k - 1] - step(k - 1), z[k]));
+  for (let k = n - 2; k >= 0; k--) z[k] = Math.min(z[k + 1] + step(k), Math.max(z[k + 1] - step(k), z[k]));
+  return path.map((p, k) => ({
+    x: p.x, y: p.y, z: z[k],
+    bridge: k < n - 1 && (wet[k] || wet[k + 1] || z[k] - ground[k] > 8 || z[k + 1] - ground[k + 1] > 8),
+  }));
+}
+
+/** Unit normal of the line at point k (left of the direction of travel). */
+function normalAt(m: Pt[], k: number): P2 {
+  const a = m[Math.max(0, k - 1)], b = m[Math.min(m.length - 1, k + 1)];
+  const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  return [-(b.y - a.y) / len, (b.x - a.x) / len];
+}
+
+/** A 200 m side platform and a 30 × 12 m depot on the downtown side, plus a forecourt. */
+function buildStation(main: RailPoint[], site: Pt, centre: Pt): Rail["station"] {
+  let k0 = 0, bd = Infinity;
+  main.forEach((p, k) => {
+    const dd = Math.hypot(p.x - site.x, p.y - site.y);
+    if (dd < bd) { bd = dd; k0 = k; }
+  });
+  if (main[k0].bridge) return null;
+  const a = main[Math.max(0, k0 - 3)], b = main[Math.min(main.length - 1, k0 + 3)];
+  const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  const u: P2 = [(b.x - a.x) / len, (b.y - a.y) / len];
+  let v: P2 = [-u[1], u[0]];
+  const o: P2 = [main[k0].x, main[k0].y];
+  if ((centre.x - o[0]) * v[0] + (centre.y - o[1]) * v[1] < 0) v = [-v[0], -v[1]];
+  const rect = (s0: number, s1: number, t0: number, t1: number): Ring => [
+    [o[0] + u[0] * s0 + v[0] * t0, o[1] + u[1] * s0 + v[1] * t0],
+    [o[0] + u[0] * s1 + v[0] * t0, o[1] + u[1] * s1 + v[1] * t0],
+    [o[0] + u[0] * s1 + v[0] * t1, o[1] + u[1] * s1 + v[1] * t1],
+    [o[0] + u[0] * s0 + v[0] * t1, o[1] + u[1] * s0 + v[1] * t1],
+  ];
+  const ccw = (r: Ring) => (orient(r) > 0 ? r : [...r].reverse());
+  return {
+    centre: o,
+    dir: u,
+    // Platform edge 1.6 m from the track centre (AREMA clearance for a low-level platform).
+    platform: ccw(rect(-100, 100, 2.4, 9)),
+    building: ccw(rect(-15, 15, 13, 25)),
+    plaza: ccw(rect(-110, 110, 0, 55)),
+  };
+}
+
+function orient(r: Ring): number {
+  let a = 0;
+  for (let i = 0; i < r.length; i++) {
+    const p = r[i], q = r[(i + 1) % r.length];
+    a += p[0] * q[1] - q[0] * p[1];
+  }
+  return a;
+}
+
+/** Freight yard: 3 to 5 parallel tracks about 600 m long on a straight, flat stretch away from
+ * downtown, with the ladder tracks easing in over 100 m at each end. */
+function buildYard(main: RailPoint[], site: Pt, centre: Pt, W: number, H: number, rng: Rng): { sidings: P2[][]; yard: Ring | null } {
+  const lenPts = Math.round(600 / RAIL_STEP_M);
+  let best = -1, bestScore = Infinity;
+  for (let k = 0; k + lenPts < main.length; k += 3) {
+    const a = main[k], b = main[k + lenPts];
+    const mid = main[k + (lenPts >> 1)];
+    const dStation = Math.hypot(mid.x - site.x, mid.y - site.y);
+    const dCentre = Math.hypot(mid.x - centre.x, mid.y - centre.y);
+    if (dStation < 900 || dCentre < 1100) continue;
+    if (Math.min(a.x, b.x, a.y, b.y) < 150 || Math.max(a.x, b.x) > W - 150 || Math.max(a.y, b.y) > H - 150) continue;
+    const chord = Math.hypot(b.x - a.x, b.y - a.y);
+    let ok = chord > lenPts * RAIL_STEP_M * 0.995; // nearly straight (chord / arc)
+    let rise = 0;
+    for (let j = k; j < k + lenPts && ok; j++) {
+      if (main[j].bridge) ok = false;
+      rise = Math.max(rise, Math.abs(main[j].z - a.z));
+    }
+    if (!ok || rise > 4) continue;
+    const score = Math.abs(dCentre - 2200) / 1000 + rise / 4 + rng.next() * 0.3;
+    if (score < bestScore) { bestScore = score; best = k; }
+  }
+  if (best < 0) return { sidings: [], yard: null };
+  const n = 3 + Math.floor(rng.next() * 3);
+  const side = rng.next() < 0.5 ? 1 : -1;
+  const pts = main.slice(best, best + lenPts + 1);
+  const ease = Math.round(100 / RAIL_STEP_M);
+  const sidings: P2[][] = [];
+  for (let s = 1; s <= n; s++) {
+    const off = side * s * SIDING_SPACING_M;
+    sidings.push(pts.map((p, j) => {
+      const e = Math.min(1, j / ease, (pts.length - 1 - j) / ease);
+      const nv = normalAt(main, best + j);
+      return [p.x + nv[0] * off * e, p.y + nv[1] * off * e] as P2;
+    }));
+  }
+  const outer = (n + 1.6) * SIDING_SPACING_M * side, inner = -8 * side;
+  const left: P2[] = [], right: P2[] = [];
+  pts.forEach((p, j) => {
+    const nv = normalAt(main, best + j);
+    left.push([p.x + nv[0] * outer, p.y + nv[1] * outer]);
+    right.push([p.x + nv[0] * inner, p.y + nv[1] * inner]);
+  });
+  let yard: Ring = [...right, ...left.reverse()];
+  if (orient(yard) < 0) yard = yard.reverse();
+  return { sidings, yard };
+}
+
+/** Rail segments as point pairs, for keeping local streets off the tracks. */
+export function railSegments(rail: Rail): [Pt, Pt][] {
+  const out: [Pt, Pt][] = [];
+  for (let k = 0; k < rail.main.length - 1; k++) out.push([rail.main[k], rail.main[k + 1]]);
+  return out;
+}
+
+/** Right-of-way polygons in chunks of about 200 m (adjacent chunks share their joining edge). */
+export function corridorChunks(line: Pt[], hw: number): Ring[] {
+  const out: Ring[] = [];
+  const chunk = 10;
+  for (let s = 0; s < line.length - 1; s += chunk) {
+    const e = Math.min(line.length - 1, s + chunk);
+    const left: P2[] = [], right: P2[] = [];
+    for (let k = s; k <= e; k++) {
+      const nv = normalAt(line, k);
+      left.push([line[k].x + nv[0] * hw, line[k].y + nv[1] * hw]);
+      right.push([line[k].x - nv[0] * hw, line[k].y - nv[1] * hw]);
+    }
+    let r: Ring = [...right, ...left.reverse()];
+    if (orient(r) < 0) r = r.reverse();
+    out.push(r);
+  }
+  return out;
+}

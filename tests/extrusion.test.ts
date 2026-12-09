@@ -62,7 +62,9 @@ describe("2.5D extrusion", () => {
   });
 
   it("gives each zone's building type its own facade", () => {
-    expect(new Set(Object.values(FACADE_OF)).size).toBe(Object.keys(FACADE_OF).length);
+    // Lot building types each have their own facade; transport structures reuse them.
+    const lotKinds = Object.keys(FACADE_OF).filter((k) => !["station", "terminal", "hangar"].includes(k)) as (keyof typeof FACADE_OF)[];
+    expect(new Set(lotKinds.map((k) => FACADE_OF[k])).size).toBe(lotKinds.length);
     const { geometry } = buildExtrusionGeometry(city.buildings);
     const used = geometry.groups.filter((g) => g.count > 0).map((g) => EXTRUSION_MATERIALS[g.materialIndex!]);
     for (const kind of new Set(city.buildings.map((b) => b.kind))) expect(used).toContain(FACADE_OF[kind]);

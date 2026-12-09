@@ -15,7 +15,11 @@ const CASES: Partial<CityParams>[] = Array.from({ length: 6 }, (_, i) => ({
   maxFloors: [8, 25, 50][(i + 1) % 3],
   centres: 1 + (i % 2),
 }));
-const cities = CASES.map((p) => ({ p, c: generateCity({ ...DEFAULT_PARAMS, ...p }) }));
+// Lot buildings only; the depot, terminal and hangars (parcel -1) are covered in transport.test.ts.
+const cities = CASES.map((p) => {
+  const c = generateCity({ ...DEFAULT_PARAMS, ...p });
+  return { p, c: { ...c, buildings: c.buildings.filter((b) => b.parcel >= 0) } };
+});
 const tag = (p: Partial<CityParams>) => JSON.stringify(p);
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[xs.length >> 1];
 
