@@ -11,6 +11,7 @@ import { buildParcelLayer, LOT_LINES_MAX_MPP } from "./ParcelLayer";
 import { buildBuildingLayer } from "./BuildingLayer";
 import { buildExtrusion } from "./Extrusion";
 import { buildParkLayer, buildTreeLayer2d, buildTreeLayer3d } from "./NatureLayer";
+import { buildTransportLayer, RAIL_DETAIL_MAX_MPP } from "./TransportLayer";
 import { texture, TILE } from "./textures";
 import { overlayImage, type OverlayImage, type OverlayKind } from "./overlays";
 
@@ -44,6 +45,8 @@ export class MapView {
   private buildingLines: THREE.LineSegments | null = null;
   private buildings2d: THREE.Group | null = null;
   private roadMarkings: THREE.Group | null = null;
+  private railDetail: THREE.Group | null = null;
+  private railFar: THREE.Group | null = null;
   private trees2d: THREE.Object3D | null = null;
   private trees3d: THREE.Object3D | null = null;
   private buildings3d: THREE.Mesh | null = null;
@@ -117,6 +120,10 @@ export class MapView {
     const lots = buildParcelLayer(city.parcels, this.tex("ground"), TILE.ground[0], new Set(city.buildings.map((b) => b.parcel)));
     this.lotLines = lots.lines;
     this.cityGroup.add(lots.group);
+    const transport = buildTransportLayer(city.transport);
+    this.railDetail = transport.detail;
+    this.railFar = transport.far;
+    this.cityGroup.add(transport.group);
     const bl = buildBuildingLayer(city.buildings);
     this.buildingLines = bl.outlines;
     this.buildings2d = bl.group;
@@ -328,6 +335,8 @@ export class MapView {
     if (this.lotLines) this.lotLines.visible = this.state.mpp <= LOT_LINES_MAX_MPP;
     if (this.buildingLines) this.buildingLines.visible = this.state.mpp <= LOT_LINES_MAX_MPP;
     if (this.roadMarkings) this.roadMarkings.visible = this.state.mpp <= MARKINGS_MAX_MPP;
+    if (this.railDetail) this.railDetail.visible = this.state.mpp <= RAIL_DETAIL_MAX_MPP;
+    if (this.railFar) this.railFar.visible = this.state.mpp > RAIL_DETAIL_MAX_MPP;
     this.placeMarkers();
     this.requestRender();
   }

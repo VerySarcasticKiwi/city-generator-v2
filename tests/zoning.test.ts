@@ -50,7 +50,7 @@ describe("zoning", () => {
       let bad = 0;
       c.zoning.zone.forEach((z, k) => {
         const land = c.terrain.water[k] === WATER.land;
-        if (land ? z < ZONE.cbd || z > ZONE.rural : z !== ZONE.none) bad++;
+        if (land ? z < ZONE.cbd || z > ZONE.transport : z !== ZONE.none) bad++;
       });
       expect(bad, tag(p)).toBe(0);
     }
@@ -78,12 +78,14 @@ describe("zoning", () => {
     }
   });
 
-  it("follows placement rules: industry near highways and away from downtown, parks on slopes, shores or low ground, commerce on arterials", () => {
+  it("follows placement rules: industry near highways or rail and away from downtown, parks on slopes, shores or low ground, commerce on arterials", () => {
     for (const { p, c } of cities) {
       const t = c.terrain;
       const segs = (cls: string) => rasterizeSegments(c.roads.edges.filter((e) => e.cls === cls).map((e) => [c.roads.nodes[e.a], c.roads.nodes[e.b]] as [{ x: number; y: number }, { x: number; y: number }]), t.cols, t.rows, t.cellM);
       const hwy = segs("highway"), art = segs("arterial");
-      const dHwy = distanceTransform((k) => hwy[k] === 1, t.cols, t.rows, t.cellM);
+      // Industry follows freight: highways or the railway.
+      const rail = rasterizeSegments(c.transport.barriers, t.cols, t.rows, t.cellM);
+      const dHwy = distanceTransform((k) => hwy[k] === 1 || rail[k] === 1, t.cols, t.rows, t.cellM);
       const dArt = distanceTransform((k) => art[k] === 1 || hwy[k] === 1, t.cols, t.rows, t.cellM);
       const dCbd = distanceTransform((k) => c.zoning.zone[k] === ZONE.cbd, t.cols, t.rows, t.cellM);
       if (count(c, ZONE.industrial) > 0) {

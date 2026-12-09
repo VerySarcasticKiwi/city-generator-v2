@@ -9,6 +9,8 @@
  *  4. Parks take slopes too steep to build on, the steepest and lowest-lying land, shorelines, plus scattered
  *     neighbourhood parks, up to the Green space slider share.
  *  5. Commercial strips one lot deep along arterials, favouring busy intersections (shopping centres).
+ *  0. Land the railway and airport hold (see special/transport.ts) is fixed first; industry is drawn
+ *     to the tracks, as freight sidings were the reason for most US industrial districts.
  *  6. The rest is residential by density: apartments above 3,000 people/km², small-lot homes above
  *     1,200, suburbs below that. Land outside the urban footprint stays rural. */
 
@@ -20,7 +22,8 @@ import { Noise2D } from "./noise";
 import { MinHeap } from "./heap";
 import { WATER, type Terrain } from "./terrain";
 import type { RoadNetwork } from "./types";
-import { boxBlur, distanceTransform, rasterizeSegments } from "./raster";
+import { boxBlur, distanceTransform, rasterizeRings, rasterizeSegments } from "./raster";
+import type { Transport } from "./special/transport";
 
 export const ZONE = {
   none: 0,
@@ -33,6 +36,7 @@ export const ZONE = {
   industrial: 7,
   park: 8,
   rural: 9,
+  transport: 10,
 } as const;
 export type ZoneId = (typeof ZONE)[keyof typeof ZONE];
 
@@ -47,6 +51,7 @@ export const ZONE_LABELS: Record<ZoneId, string> = {
   7: "Industrial",
   8: "Parks",
   9: "Rural",
+  10: "Rail & airport",
 };
 
 export interface Zoning {
@@ -67,7 +72,10 @@ export function cbdAreaKm2(population: number): number {
 
 export const DENSITY_BANDS = { resHigh: 3000, resLow: 1200 } as const;
 
-export function buildZoning(t: Terrain, d: DensityField, roads: RoadNetwork, params: CityParams, rng: Rng): Zoning {
+export function buildZoning(
+  t: Terrain, d: DensityField, roads: RoadNetwork, params: CityParams, rng: Rng,
+  transport: Pick<Transport, "reserved" | "barriers"> = { reserved: [], barriers: [] },
+): Zoning {
   const { cols, rows, cellM, water } = t;
   const n = cols * rows;
   const cellKm2 = (cellM / 1000) ** 2;
@@ -105,6 +113,14 @@ export function buildZoning(t: Terrain, d: DensityField, roads: RoadNetwork, par
     else if (!urban(k)) zone[k] = ZONE.rural;
     else urbanCells++;
   }
+  const held = rasterizeRings(transport.reserved, cols, rows, cellM);
+  for (let k = 0; k < n; k++) {
+    if (!held[k] || water[k] !== WATER.land) continue;
+    if (zone[k] === 0) urbanCells--;
+    zone[k] = ZONE.transport;
+  }
+  const track = rasterizeSegments(transport.barriers, cols, rows, cellM);
+  const dRail = distanceTransform((k) => track[k] === 1, cols, rows, cellM);
   const free = (k: number) => urban(k) && zone[k] === 0;
   const cellAt = (x: number, y: number) => Math.min(rows - 1, Math.max(0, Math.floor(y / cellM))) * cols + Math.min(cols - 1, Math.max(0, Math.floor(x / cellM)));
 
@@ -137,7 +153,8 @@ export function buildZoning(t: Terrain, d: DensityField, roads: RoadNetwork, par
     Math.max(0, 1 - slope[k] / 0.05) +
     1.4 * Math.exp(-dHwy[k] / 800) +
     (workingWater ? 0.6 * Math.exp(-toWater[k] / 500) : 0) +
-    0.8 * (1 - d.landValue[k]) -
+    0.8 * (1 - d.landValue[k]) +
+    (transport.barriers.length ? 1.2 * Math.exp(-dRail[k] / 400) : 0) -
     (dCbd[k] < 700 ? 2 : 0) +
     0.7 * noise.fbm(x / 1500, y / 1500, 2)), cols, rows, Math.max(1, Math.round(200 / cellM)));
   const indScore = indRaw.map((v, k) => (dCbd[k] < 500 ? -Infinity : v));
@@ -175,7 +192,7 @@ export function buildZoning(t: Terrain, d: DensityField, roads: RoadNetwork, par
 
   // Cleanup: majority filter removes speckles so districts read as coherent areas.
   // Downtown, water and rural edges are left alone so quotas and the footprint stay exact.
-  const fixed = (z: number) => z === ZONE.none || z === ZONE.rural || z === ZONE.cbd;
+  const fixed = (z: number) => z === ZONE.none || z === ZONE.rural || z === ZONE.cbd || z === ZONE.transport;
   for (let pass = 0; pass < 2; pass++) majorityFilter(zone, cols, rows, 2, fixed);
 
   let urbanKm2 = 0;
