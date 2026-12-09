@@ -4,6 +4,8 @@
 import { normalizeParams, type CityParams } from "../params";
 import { Rng } from "./rng";
 import type { Bounds, City, GenerateOptions, ProgressEvent } from "./types";
+import { baseHeights, gridFor } from "./terrain";
+import { shapeWater } from "./water";
 
 interface StageContext {
   params: CityParams;
@@ -11,6 +13,8 @@ interface StageContext {
   /** Named, independent random stream for a stage. */
   rng: (name: string) => Rng;
   city: Partial<City>;
+  /** Intermediate data passed between stages, not part of the result. */
+  scratch: { grid?: { cellM: number; cols: number; rows: number }; base?: Float32Array };
 }
 
 interface Stage {
@@ -44,8 +48,26 @@ export const STAGES: readonly Stage[] = [
     },
   },
   {
+    id: "terrain",
+    label: "Shaping terrain",
+    weight: 3,
+    run: (ctx) => {
+      const grid = gridFor(ctx.city.bounds!);
+      ctx.scratch.grid = grid;
+      ctx.scratch.base = baseHeights(grid, ctx.params.terrainRoughness, ctx.rng("terrain"));
+    },
+  },
+  {
+    id: "water",
+    label: "Adding water",
+    weight: 3,
+    run: (ctx) => {
+      ctx.city.terrain = shapeWater(ctx.scratch.grid!, ctx.city.bounds!, ctx.scratch.base!, ctx.params, ctx.rng("water"));
+    },
+  },
+  {
     id: "placeholder",
-    label: "Preparing later stages",
+    label: "Finishing up",
     weight: 1,
     run: (ctx) => {
       if (ctx.options.slowMs) busyWait(ctx.options.slowMs);
@@ -65,6 +87,7 @@ export function generateCity(
     options,
     rng: (name) => Rng.stream(params.seed, name),
     city: { params },
+    scratch: {},
   };
   const total = STAGES.reduce((s, st) => s + st.weight, 0);
   let done = 0;

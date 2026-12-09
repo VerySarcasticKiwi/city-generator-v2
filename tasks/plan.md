@@ -117,7 +117,7 @@ Details, acceptance criteria and verification are in `tasks/todo.md`.
 
 ### Phase 1: Foundation
 - [x] Task 1: App shell with sliders, seeded generation in a worker, and empty to-scale map
-- [ ] Task 2: Terrain and water generation, rendered top-down
+- [x] Task 2: Terrain and water generation, rendered top-down
 
 ### Checkpoint 1: Foundation
 
