@@ -169,14 +169,14 @@ Plan: `tasks/plan.md`. Commands assume Vite + Vitest + Playwright (to confirm on
 **Description:** Extract block polygons as faces of the planar graph, inset by half each road's width, then subdivide into parcels with recursive OBB splitting using zone-specific frontage and depth rules. Every parcel must touch a street.
 
 **Acceptance criteria:**
-- [ ] Blocks never overlap road surfaces
-- [ ] Every parcel has street frontage
-- [ ] Parcel sizes fall within the zone's range
+- [x] Blocks never overlap road surfaces
+- [x] Every parcel has street frontage
+- [x] Parcel sizes fall within the zone's range
 
 **Verification:**
-- [ ] Tests pass: `npm test` (overlap, frontage, size invariants)
-- [ ] Build succeeds: `npm run build`
-- [ ] Manual check: parcel outlines look like real cadastral maps
+- [x] Tests pass: `npm test` (overlap, frontage, size invariants)
+- [x] Build succeeds: `npm run build`
+- [x] Manual check: parcel outlines look like real cadastral maps
 
 **Dependencies:** Task 6
 

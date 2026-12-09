@@ -11,7 +11,7 @@ const sameBytes = (a: ArrayBufferView, b: ArrayBufferView) => {
   return x.length === y.length && x.every((v, i) => v === y[i]);
 };
 const city = (water: WaterMode, seed: number, extra: Partial<CityParams> = {}) =>
-  generateCity({ ...DEFAULT_PARAMS, areaKm2: 9, water, seed, ...extra });
+  generateCity({ ...DEFAULT_PARAMS, areaKm2: 9, water, seed, ...extra }, { until: "water" });
 
 function share(t: Terrain, kind: number): number {
   let n = 0;

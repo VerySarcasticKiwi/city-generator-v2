@@ -1,5 +1,5 @@
 /** The generation pipeline: an ordered list of pure stages.
- * Later tasks add terrain, density, roads, zoning, blocks and buildings here. */
+ * Terrain, water, density, roads, zoning, local streets, blocks and parcels so far. */
 
 import { normalizeParams, type CityParams } from "../params";
 import { Rng } from "./rng";
@@ -11,6 +11,11 @@ import { buildPrimaryRoads } from "./roads/primary";
 import { buildZoning } from "./zoning";
 import { buildLocalStreets } from "./roads/local";
 import type { RoadGraph } from "./roads/graph";
+import { buildBlocks } from "./blocks";
+import { buildParcels } from "./parcels";
+import { WATER } from "./terrain";
+import { ZONE } from "./zoning";
+import { cellIndex } from "./roads/field";
 
 interface StageContext {
   params: CityParams;
@@ -19,7 +24,7 @@ interface StageContext {
   rng: (name: string) => Rng;
   city: Partial<City>;
   /** Intermediate data passed between stages, not part of the result. */
-  scratch: { grid?: { cellM: number; cols: number; rows: number }; base?: Float32Array; primary?: RoadGraph };
+  scratch: { grid?: { cellM: number; cols: number; rows: number }; base?: Float32Array; primary?: RoadGraph; streets?: RoadGraph };
 }
 
 interface Stage {
@@ -104,6 +109,22 @@ export const STAGES: readonly Stage[] = [
       const c = ctx.city;
       const g = buildLocalStreets(ctx.scratch.primary!, c.terrain!, c.density!, c.zoning!, c.bounds!, ctx.params, ctx.rng("local-streets"));
       c.roads = { nodes: g.nodes, edges: g.edges };
+      ctx.scratch.streets = g;
+    },
+  },
+  {
+    id: "parcels",
+    label: "Dividing blocks into lots",
+    weight: 6,
+    run: (ctx) => {
+      const c = ctx.city;
+      const t = c.terrain!, z = c.zoning!;
+      c.blocks = buildBlocks(ctx.scratch.streets!);
+      const zoneAt = (x: number, y: number) => {
+        const k = cellIndex(t, x, y);
+        return t.water[k] !== WATER.land ? ZONE.none : z.zone[k];
+      };
+      c.parcels = buildParcels(c.blocks, zoneAt, ctx.rng("parcels"));
     },
   },
   {
@@ -136,6 +157,7 @@ export function generateCity(
     onProgress({ stageId: stage.id, stageLabel: stage.label, fraction: done / total });
     stage.run(ctx);
     done += stage.weight;
+    if (options.until === stage.id) break;
   }
   onProgress({ stageId: "done", stageLabel: "Done", fraction: 1 });
   return ctx.city as City;

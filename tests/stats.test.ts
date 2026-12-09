@@ -48,7 +48,7 @@ describe("network statistics", () => {
   });
 
   it("measures generated cities with finite, plausible values", () => {
-    const c = generateCity({ ...DEFAULT_PARAMS, seed: 11 });
+    const c = generateCity({ ...DEFAULT_PARAMS, seed: 11 }, { until: "local-streets" });
     const g = new RoadGraph();
     for (const n of c.roads.nodes) g.addNode(n);
     for (const e of c.roads.edges) g.addEdge(e.a, e.b, e.cls, e.bridge);

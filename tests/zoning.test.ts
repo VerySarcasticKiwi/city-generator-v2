@@ -20,7 +20,7 @@ const CASES: Partial<CityParams>[] = Array.from({ length: 16 }, (_, i) => ({
   centres: 1 + (i % 3),
   sprawl: (i % 5) / 4,
 }));
-const cities = CASES.map((p) => ({ p, c: generateCity({ ...DEFAULT_PARAMS, ...p }) }));
+const cities = CASES.map((p) => ({ p, c: generateCity({ ...DEFAULT_PARAMS, ...p }, { until: "local-streets" }) }));
 const tag = (p: Partial<CityParams>) => JSON.stringify(p);
 
 function count(c: City, z: number) {

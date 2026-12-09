@@ -39,7 +39,7 @@ let medianDefault: NetworkStats | null = null;
 for (const [name, p] of variants) {
   const list: NetworkStats[] = [];
   for (let s = 0; s < seeds; s++) {
-    const c = generateCity({ ...DEFAULT_PARAMS, ...p, seed: 7000 + s });
+    const c = generateCity({ ...DEFAULT_PARAMS, ...p, seed: 7000 + s }, { until: "local-streets" });
     list.push(networkStats(cityGraph(c), c.bounds));
   }
   const m = medianStats(list);
