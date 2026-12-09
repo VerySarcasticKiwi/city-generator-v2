@@ -305,11 +305,11 @@ Plan: `tasks/plan.md`. Commands assume Vite + Vitest + Playwright (to confirm on
 **Description:** Instanced meshes, LOD and spatial tiling so the largest allowed city renders smoothly, plus worker memory limits and a clear message when a size is too large.
 
 **Acceptance criteria:**
-- [ ] A 100k-person city stays above 30 fps when panning
-- [ ] Peak memory stays under the agreed budget
+- [ ] A 100k-person city stays above 30 fps when panning (triangles cut from 22 M to at most 2.4 M per frame and draw calls to at most 660; fps not yet measured on real GPU hardware, only in a software renderer)
+- [x] Peak memory stays under the agreed budget (512 MB: worker < 192 MB, page about 215 MB)
 
 **Verification:**
-- [ ] Manual check: performance profile on the biggest preset
+- [x] Manual check: performance profile on the biggest preset (render stats table in README)
 
 **Dependencies:** Checkpoint 4
 

@@ -60,7 +60,8 @@ export class GeneratorClient {
     w.onerror = (e) => {
       const p = this.pending;
       this.pending = null;
-      p?.reject(new Error(e.message || "Worker failed"));
+      // A worker that dies without a message has almost always run out of memory.
+      p?.reject(new Error(e.message || "out of memory"));
     };
     return w;
   }

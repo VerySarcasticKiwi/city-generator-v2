@@ -10,9 +10,10 @@ import { buildRoadMesh, MARKINGS_MAX_MPP } from "./roads/RoadMesh";
 import { buildParcelLayer, LOT_LINES_MAX_MPP } from "./ParcelLayer";
 import { buildBuildingLayer } from "./BuildingLayer";
 import { buildExtrusion } from "./Extrusion";
-import { buildParkLayer, buildTreeLayer2d, buildTreeLayer3d } from "./NatureLayer";
+import { buildParkLayer, buildTreeLayer2d, buildTreeLayer3d, treeLodFor, type TreeLod } from "./NatureLayer";
 import { buildTransportLayer, RAIL_DETAIL_MAX_MPP } from "./TransportLayer";
 import { buildPortLayer, buildPortLayer3d } from "./PortLayer";
+import { tileGroup } from "./tiles";
 import { texture, TILE } from "./textures";
 import { overlayImage, type OverlayImage, type OverlayKind } from "./overlays";
 
@@ -32,6 +33,8 @@ export type ViewMode = "2d" | "3d";
 export const MAX_TILT = 60;
 export const DEFAULT_TILT = 45;
 const CAMERA_DISTANCE = 20_000;
+/** Shadow camera reach beyond the view: a 250 m tower's shadow at 40° sun elevation is 300 m long. */
+const SHADOW_MARGIN_M = 300;
 
 const MIN_MPP = 0.02; // about 2 cm per pixel
 const MAX_MPP = 200;
@@ -51,10 +54,12 @@ export class MapView {
   private port2d: THREE.Group | null = null;
   private port3d: THREE.Group | null = null;
   private trees2d: THREE.Object3D | null = null;
-  private trees3d: THREE.Object3D | null = null;
-  private buildings3d: THREE.Mesh | null = null;
+  /** 2.5D trees per level of detail, built the first time each level is needed. */
+  private trees3d = new Map<TreeLod, THREE.Object3D>();
+  private buildings3d: THREE.Object3D | null = null;
   private shadowPlane: THREE.Mesh | null = null;
   private sun = new THREE.DirectionalLight(0xffffff, 2.2);
+  private sunArea = { w: 0, h: 0 };
   private mode: ViewMode = "2d";
   private raycaster = new THREE.Raycaster();
   private ground = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
@@ -145,9 +150,11 @@ export class MapView {
     this.roadMarkings = roads.markings;
     this.cityGroup.add(roads.group);
     this.cityGroup.add(buildParkLayer(city.parks));
+    // Big merged meshes become 1 km tiles so zoomed-in views only draw what is on screen.
+    for (const layer of [lots.group, transport.group, bl.group, roads.group]) tileGroup(layer);
     this.trees2d = buildTreeLayer2d(city.trees);
     this.cityGroup.add(this.trees2d);
-    this.trees3d = null;
+    this.trees3d = new Map();
     this.overlayMesh = null; // disposed with the group; the caller re-applies the overlay
     this.buildMarkers();
     this.applyMode();
@@ -177,7 +184,10 @@ export class MapView {
   private applyMode(): void {
     const is3d = this.mode === "3d";
     if (is3d && this.city && !this.buildings3d) {
-      this.buildings3d = buildExtrusion(this.city.buildings, (name) => new THREE.MeshLambertMaterial({ vertexColors: true, map: this.tex(name) })).mesh;
+      const extrusion = new THREE.Group();
+      extrusion.add(buildExtrusion(this.city.buildings, (name) => new THREE.MeshLambertMaterial({ vertexColors: true, map: this.tex(name) })).mesh);
+      tileGroup(extrusion);
+      this.buildings3d = extrusion;
       this.cityGroup.add(this.buildings3d);
       const { widthM: w, heightM: h } = this.city.bounds;
       this.shadowPlane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.ShadowMaterial({ opacity: 0.28 }));
@@ -185,17 +195,13 @@ export class MapView {
       this.shadowPlane.receiveShadow = true;
       this.cityGroup.add(this.shadowPlane);
     }
-    if (is3d && this.city && !this.trees3d) {
-      this.trees3d = buildTreeLayer3d(this.city.trees);
-      this.cityGroup.add(this.trees3d);
-    }
+    this.updateTreeLod();
     if (is3d && this.city?.transport.port && !this.port3d) {
       this.port3d = buildPortLayer3d(this.city.transport.port);
       this.cityGroup.add(this.port3d);
     }
     if (this.port3d) this.port3d.visible = is3d;
     if (this.port2d) this.port2d.visible = !is3d;
-    if (this.trees3d) this.trees3d.visible = is3d;
     if (this.trees2d) this.trees2d.visible = !is3d;
     if (this.buildings3d) this.buildings3d.visible = is3d;
     if (this.shadowPlane) this.shadowPlane.visible = is3d;
@@ -209,13 +215,38 @@ export class MapView {
   }
 
   private setupSun(w: number, h: number): void {
-    const az = (200 * Math.PI) / 180, el = (40 * Math.PI) / 180, d = Math.max(w, h) * 2;
-    this.sun.position.set(w / 2 + Math.sin(az) * Math.cos(el) * d, h / 2 + Math.cos(az) * Math.cos(el) * d, Math.sin(el) * d);
-    this.sun.target.position.set(w / 2, h / 2, 0);
+    this.sunArea = { w, h };
+    this.fitSun();
+  }
+
+  /** Fits the shadow camera to the ground in view (plus room for the longest building shadows),
+   * so the shadow pass skips off-screen tiles and shadows stay sharp when zoomed in. The centre
+   * snaps to whole shadow-map texels so shadows do not shimmer while panning. */
+  private fitSun(): void {
+    const { w, h } = this.sunArea;
+    if (!w) return;
+    // The light sits just far enough back to clear the tallest tower, keeping the depth range
+    // short so a small bias works (a long range made the bias metres deep and erased house shadows).
+    // Afternoon sun from the west-southwest, so shadows fall across the default view rather than
+    // hiding behind buildings.
+    const az = (250 * Math.PI) / 180, el = (40 * Math.PI) / 180, d = 1500;
+    const vw = this.container.clientWidth || 1, vh = this.container.clientHeight || 1;
+    const halfW = (vw / 2) * this.state.mpp, halfH = (vh / 2) * this.state.mpp / Math.max(0.3, Math.cos((this.state.tilt * Math.PI) / 180));
+    const whole = Math.hypot(w, h) / 2 + 50;
+    const r = Math.min(whole, Math.hypot(halfW, halfH) + SHADOW_MARGIN_M);
+    const texel = (2 * r) / this.sun.shadow.mapSize.width;
+    const zoomed = r < whole;
+    const cx = zoomed ? Math.round(this.state.cx / texel) * texel : w / 2;
+    const cy = zoomed ? Math.round(this.state.cy / texel) * texel : h / 2;
+    this.sun.position.set(cx + Math.sin(az) * Math.cos(el) * d, cy + Math.cos(az) * Math.cos(el) * d, Math.sin(el) * d);
+    this.sun.target.position.set(cx, cy, 0);
+    this.sun.target.updateMatrixWorld();
     const cam = this.sun.shadow.camera;
-    const r = Math.hypot(w, h) / 2 + 50;
     cam.left = -r; cam.right = r; cam.top = r; cam.bottom = -r;
     cam.near = 1; cam.far = d * 2;
+    // Depth range 3 km: bias -0.0001 is 0.3 m.
+    this.sun.shadow.bias = -0.0001;
+    this.sun.shadow.normalBias = 0.2;
     cam.updateProjectionMatrix();
     this.sun.shadow.needsUpdate = true;
   }
@@ -353,8 +384,22 @@ export class MapView {
     if (this.roadMarkings) this.roadMarkings.visible = this.state.mpp <= MARKINGS_MAX_MPP;
     if (this.railDetail) this.railDetail.visible = this.state.mpp <= RAIL_DETAIL_MAX_MPP;
     if (this.railFar) this.railFar.visible = this.state.mpp > RAIL_DETAIL_MAX_MPP;
+    this.updateTreeLod();
+    if (this.mode === "3d") this.fitSun();
     this.placeMarkers();
     this.requestRender();
+  }
+
+  /** Shows the 2.5D trees at the level of detail for the current zoom (hidden in 2D). */
+  private updateTreeLod(): void {
+    const is3d = this.mode === "3d";
+    const want = treeLodFor(this.state.mpp);
+    if (is3d && this.city && !this.trees3d.has(want)) {
+      const layer = buildTreeLayer3d(this.city.trees, want);
+      this.trees3d.set(want, layer);
+      this.cityGroup.add(layer);
+    }
+    for (const [level, layer] of this.trees3d) layer.visible = is3d && level === want;
   }
 
   private requestRender(): void {

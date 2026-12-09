@@ -27,47 +27,123 @@ export function buildParkLayer(parks: ParkFeatures): THREE.Group {
   return group;
 }
 
-/** Canopy discs for the top-down map. */
-export function buildTreeLayer2d(trees: Tree[]): THREE.InstancedMesh {
+/** Canopy discs for the top-down map, in culled tiles. */
+export function buildTreeLayer2d(trees: Tree[]): THREE.Group {
+  const group = new THREE.Group();
   const geo = new THREE.CircleGeometry(1, 12);
-  const m = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.85 }), trees.length);
+  const material = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.85 });
   const mat = new THREE.Matrix4(), c = new THREE.Color();
-  trees.forEach((t, i) => {
-    mat.makeScale(t.r, t.r, 1).setPosition(t.x, t.y, 0.65);
-    m.setMatrixAt(i, mat);
-    m.setColorAt(i, c.setHex(pickColor(t, i), THREE.SRGBColorSpace));
-  });
-  return m;
+  for (const ids of tileIds(trees).values()) {
+    const m = new THREE.InstancedMesh(geo, material, ids.length);
+    ids.forEach((id, i) => {
+      const t = trees[id];
+      mat.makeScale(t.r, t.r, 1).setPosition(t.x, t.y, 0.65);
+      m.setMatrixAt(i, mat);
+      m.setColorAt(i, c.setHex(pickColor(t, id), THREE.SRGBColorSpace));
+    });
+    m.computeBoundingSphere();
+    group.add(m);
+  }
+  return group;
 }
 
-/** Trunks and crowns for the 2.5D view. */
-export function buildTreeLayer3d(trees: Tree[]): THREE.Group {
-  const group = new THREE.Group();
-  const lambert = () => new THREE.MeshLambertMaterial();
-  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.15, 0.22, 1, 6).rotateX(Math.PI / 2).translate(0, 0, 0.5), lambert(), trees.length);
-  const round = trees.filter((t) => t.kind === "deciduous"), cone = trees.filter((t) => t.kind === "conifer");
-  const crownR = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), lambert(), round.length);
-  const crownC = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 8).rotateX(Math.PI / 2).translate(0, 0, 0.5), lambert(), cone.length);
-  const mat = new THREE.Matrix4(), c = new THREE.Color();
+function tileIds(trees: Tree[]): Map<string, number[]> {
+  const tiles = new Map<string, number[]>();
   trees.forEach((t, i) => {
-    const trunkH = t.kind === "conifer" ? t.h * 0.2 : t.h - 1.6 * t.r;
-    mat.makeScale(1, 1, Math.max(1.5, trunkH)).setPosition(t.x, t.y, 0);
-    trunk.setMatrixAt(i, mat);
-    trunk.setColorAt(i, c.setHex(TRUNK, THREE.SRGBColorSpace));
+    const key = `${Math.floor(t.x / TREE_TILE_M)},${Math.floor(t.y / TREE_TILE_M)}`;
+    let l = tiles.get(key);
+    if (!l) tiles.set(key, (l = []));
+    l.push(i);
   });
-  round.forEach((t, i) => {
-    mat.makeScale(t.r, t.r, t.r * 0.85).setPosition(t.x, t.y, t.h - t.r * 0.85);
-    crownR.setMatrixAt(i, mat);
-    crownR.setColorAt(i, c.setHex(pickColor(t, i), THREE.SRGBColorSpace));
-  });
-  cone.forEach((t, i) => {
-    mat.makeScale(t.r, t.r, t.h * 0.85).setPosition(t.x, t.y, t.h * 0.15);
-    crownC.setMatrixAt(i, mat);
-    crownC.setColorAt(i, c.setHex(pickColor(t, i), THREE.SRGBColorSpace));
-  });
-  for (const m of [trunk, crownR, crownC]) {
-    m.castShadow = true;
-    group.add(m);
+  return tiles;
+}
+
+/** Level of detail for 2.5D trees by zoom (metres per pixel). Near: trunks and 80-face crowns;
+ * mid: 20-face crowns on thin trunks; far: 8-face crowns only, no shadows (a tree is then a few
+ * pixels wide, so the extra faces and its shadow cannot be seen). */
+export type TreeLod = "near" | "mid" | "far";
+export const TREE_LOD_NEAR_MAX_MPP = 0.6;
+export const TREE_LOD_MID_MAX_MPP = 2.5;
+export function treeLodFor(mpp: number): TreeLod {
+  return mpp <= TREE_LOD_NEAR_MAX_MPP ? "near" : mpp <= TREE_LOD_MID_MAX_MPP ? "mid" : "far";
+}
+/** Trees are grouped in square tiles this size so off-screen tiles are culled when zoomed in. */
+export const TREE_TILE_M = 750;
+
+interface LodShapes {
+  trunk: THREE.BufferGeometry | null;
+  round: THREE.BufferGeometry;
+  cone: THREE.BufferGeometry;
+  shadows: boolean;
+}
+
+function shapes(level: TreeLod): LodShapes {
+  const up = (g: THREE.BufferGeometry) => g.rotateX(Math.PI / 2).translate(0, 0, 0.5);
+  if (level === "near") {
+    return { trunk: up(new THREE.CylinderGeometry(0.15, 0.22, 1, 6)), round: new THREE.IcosahedronGeometry(1, 1), cone: up(new THREE.ConeGeometry(1, 1, 8)), shadows: true };
+  }
+  if (level === "mid") {
+    return { trunk: up(new THREE.CylinderGeometry(0.18, 0.18, 1, 3, 1, true)), round: new THREE.IcosahedronGeometry(1, 0), cone: up(new THREE.ConeGeometry(1, 1, 5, 1, true)), shadows: true };
+  }
+  return { trunk: null, round: new THREE.OctahedronGeometry(1, 0), cone: up(new THREE.ConeGeometry(1, 1, 4, 1, true)), shadows: false };
+}
+
+/** Triangles one tree costs at a level (for budgets and tests). */
+export function treeTriangles(kind: Tree["kind"], level: TreeLod): number {
+  const s = shapes(level);
+  const tris = (g: THREE.BufferGeometry | null) => (g ? (g.index ? g.index.count : g.getAttribute("position").count) / 3 : 0);
+  return tris(s.trunk) + tris(kind === "conifer" ? s.cone : s.round);
+}
+
+/** Trunks and crowns for the 2.5D view at one level of detail, in culled tiles. */
+export function buildTreeLayer3d(trees: Tree[], level: TreeLod = "near"): THREE.Group {
+  const group = new THREE.Group();
+  const s = shapes(level);
+  const lambert = () => new THREE.MeshLambertMaterial();
+  // Colour index by position among trees of the same kind, as before tiling.
+  const colorOf = new Uint32Array(trees.length);
+  let nr = 0, nc = 0;
+  trees.forEach((t, i) => { colorOf[i] = pickColor(t, t.kind === "conifer" ? nc++ : nr++); });
+  const mat = new THREE.Matrix4(), c = new THREE.Color();
+  for (const ids of tileIds(trees).values()) {
+    const tile = new THREE.Group();
+    if (s.trunk) {
+      const trunk = new THREE.InstancedMesh(s.trunk, lambert(), ids.length);
+      ids.forEach((id, i) => {
+        const t = trees[id];
+        const trunkH = t.kind === "conifer" ? t.h * 0.2 : t.h - 1.6 * t.r;
+        mat.makeScale(1, 1, Math.max(1.5, trunkH)).setPosition(t.x, t.y, 0);
+        trunk.setMatrixAt(i, mat);
+        trunk.setColorAt(i, c.setHex(TRUNK, THREE.SRGBColorSpace));
+      });
+      tile.add(trunk);
+    }
+    const round = ids.filter((id) => trees[id].kind === "deciduous"), cone = ids.filter((id) => trees[id].kind === "conifer");
+    if (round.length) {
+      const crownR = new THREE.InstancedMesh(s.round, lambert(), round.length);
+      round.forEach((id, i) => {
+        const t = trees[id];
+        mat.makeScale(t.r, t.r, t.r * 0.85).setPosition(t.x, t.y, t.h - t.r * 0.85);
+        crownR.setMatrixAt(i, mat);
+        crownR.setColorAt(i, c.setHex(colorOf[id], THREE.SRGBColorSpace));
+      });
+      tile.add(crownR);
+    }
+    if (cone.length) {
+      const crownC = new THREE.InstancedMesh(s.cone, lambert(), cone.length);
+      cone.forEach((id, i) => {
+        const t = trees[id];
+        mat.makeScale(t.r, t.r, t.h * 0.85).setPosition(t.x, t.y, t.h * 0.15);
+        crownC.setMatrixAt(i, mat);
+        crownC.setColorAt(i, c.setHex(colorOf[id], THREE.SRGBColorSpace));
+      });
+      tile.add(crownC);
+    }
+    for (const m of tile.children as THREE.InstancedMesh[]) {
+      m.castShadow = s.shadows;
+      m.computeBoundingSphere();
+    }
+    group.add(tile);
   }
   return group;
 }
