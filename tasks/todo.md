@@ -189,14 +189,14 @@ Plan: `tasks/plan.md`. Commands assume Vite + Vitest + Playwright (to confirm on
 **Description:** Place footprints inside parcels with setbacks and coverage ratios per zone, choose footprint shapes, and assign floor counts from zone and land value. Render footprints in 2D shaded by height.
 
 **Acceptance criteria:**
-- [ ] No footprint crosses its parcel or another building
-- [ ] Tallest buildings cluster in the CBD; max height obeys the slider
-- [ ] Building count and floor area are consistent with the population slider
+- [x] No footprint crosses its parcel or another building
+- [x] Tallest buildings cluster in the CBD; max height obeys the slider
+- [x] Building count and floor area are consistent with the population slider
 
 **Verification:**
-- [ ] Tests pass: `npm test`
-- [ ] Build succeeds: `npm run build`
-- [ ] Manual check: downtown dense and tall, suburbs detached houses
+- [x] Tests pass: `npm test`
+- [x] Build succeeds: `npm run build`
+- [x] Manual check: downtown dense and tall, suburbs detached houses
 
 **Dependencies:** Task 8
 

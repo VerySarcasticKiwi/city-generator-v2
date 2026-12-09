@@ -1,5 +1,5 @@
 /** The generation pipeline: an ordered list of pure stages.
- * Terrain, water, density, roads, zoning, local streets, blocks and parcels so far. */
+ * Terrain, water, density, roads, zoning, local streets, blocks, parcels and buildings. */
 
 import { normalizeParams, type CityParams } from "../params";
 import { Rng } from "./rng";
@@ -13,6 +13,7 @@ import { buildLocalStreets } from "./roads/local";
 import type { RoadGraph } from "./roads/graph";
 import { buildBlocks } from "./blocks";
 import { buildParcels } from "./parcels";
+import { buildBuildings } from "./buildings";
 import { WATER } from "./terrain";
 import { ZONE } from "./zoning";
 import { cellIndex } from "./roads/field";
@@ -125,6 +126,15 @@ export const STAGES: readonly Stage[] = [
         return t.water[k] !== WATER.land ? ZONE.none : z.zone[k];
       };
       c.parcels = buildParcels(c.blocks, zoneAt, ctx.rng("parcels"));
+    },
+  },
+  {
+    id: "buildings",
+    label: "Placing buildings",
+    weight: 3,
+    run: (ctx) => {
+      const c = ctx.city;
+      c.buildings = buildBuildings(c.parcels!, c.terrain!, c.density!, ctx.params, ctx.rng("buildings"));
     },
   },
   {
