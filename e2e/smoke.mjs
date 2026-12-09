@@ -1,11 +1,12 @@
 // End-to-end smoke test: builds nothing itself (run `npm run e2e`, which builds first), serves
 // dist/ with Vite's preview server, and drives the app in headless Chromium:
 // generate a city, switch to 2.5D and back, turn and tilt, and check nothing regenerates and no
-// errors are logged. Screenshots go to e2e/out/.
+// errors are logged; then pick a preset, open its share link in a fresh page and check the city
+// and view match, and export PNGs at 1x and 4x. Screenshots and PNGs go to e2e/out/.
 import { preview } from "vite";
 import { createRequire } from "node:module";
 import { execSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 
 async function loadPlaywright() {
   try {
@@ -81,6 +82,51 @@ try {
   v = await view();
   if (v.tilt !== 0 || v.bearing !== 0) fail(`2D view not reset (tilt ${v.tilt}, bearing ${v.bearing})`); else ok("2D view looks straight down, north up");
   if ((await label()) !== before) fail("switching back regenerated the city"); else ok("switching back did not regenerate");
+
+  // Share link round trip: a preset, in 2.5D, opened in a fresh page.
+  const generated = () => page.waitForFunction(() => /Generated/.test(document.querySelector("#progress-label")?.textContent ?? "") && !document.querySelector("#generate").disabled, null, { timeout: 120_000 });
+  const fingerprint = (pg) => pg.evaluate(() => {
+    const c = window.__map["city"];
+    let h = 0;
+    for (const b of c.buildings) for (const [x, y] of b.outer) h = (h * 31 + Math.round(x * 100) + Math.round(y * 100)) % 1_000_000_007;
+    return { buildings: c.buildings.length, edges: c.roads.edges.length, trees: c.trees.length, hash: h, params: c.params };
+  });
+  await page.selectOption("#preset", "prairie-town");
+  await page.waitForTimeout(200);
+  await generated();
+  await page.click("#view-3d");
+  await page.click("#rot-left");
+  await page.click("#copy-link");
+  const link = page.url();
+  const fp1 = await fingerprint(page);
+  const v1 = await view();
+  if (!/[?&]seed=21\b/.test(link) || !/view=3d/.test(link)) fail(`share link missing seed or view: ${link}`); else ok(`share link: ${link.slice(link.indexOf("?"))}`);
+  const page2 = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+  page2.on("pageerror", (e) => errors.push(e.message));
+  await page2.goto(link);
+  await page2.waitForFunction(() => /Generated/.test(document.querySelector("#progress-label")?.textContent ?? ""), null, { timeout: 120_000 });
+  const fp2 = await fingerprint(page2);
+  const v2b = await page2.evaluate(() => ({ ...window.__map.view, mode: window.__map.viewMode }));
+  if (JSON.stringify(fp1) !== JSON.stringify(fp2)) fail(`shared city differs: ${JSON.stringify(fp1)} vs ${JSON.stringify(fp2)}`);
+  else ok(`share link rebuilds the identical city (${fp2.buildings} buildings, hash ${fp2.hash})`);
+  if (v2b.mode !== "3d" || Math.abs(v2b.bearing - v1.bearing) > 1 || Math.abs(v2b.mpp - v1.mpp) / v1.mpp > 0.01) fail(`shared view differs: ${JSON.stringify(v2b)} vs ${JSON.stringify(v1)}`);
+  else ok("share link restores the 2.5D view");
+  await page2.close();
+
+  // PNG export at 1x and 4x, in 2.5D and 2D.
+  const mapBox = await page.locator("#map").boundingBox();
+  const pngSize = (path) => { const b = readFileSync(path); return [b.readUInt32BE(16), b.readUInt32BE(20)]; };
+  for (const [scale, mode] of [[4, "3d"], [1, "2d"]]) {
+    if (mode === "2d") await page.click("#view-2d");
+    await page.selectOption("#png-scale", String(scale));
+    const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 120_000 }), page.click("#export-png")]);
+    const path = new URL(`./out/${dl.suggestedFilename()}`, import.meta.url).pathname;
+    await dl.saveAs(path);
+    const [w, h] = pngSize(path);
+    const ew = Math.round(mapBox.width * scale), eh = Math.round(mapBox.height * scale);
+    if (Math.abs(w - ew) > 1 || Math.abs(h - eh) > 1) fail(`${scale}x ${mode} PNG is ${w}×${h}, expected ${ew}×${eh}`);
+    else ok(`${scale}x ${mode} PNG export is ${w}×${h} (${dl.suggestedFilename()})`);
+  }
 
   if (errors.length) fail(`page errors: ${errors.join(" | ")}`); else ok("no page errors");
 } catch (e) {

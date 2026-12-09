@@ -1,0 +1,70 @@
+/** Share links: the seed and every parameter in the URL query, so opening the link rebuilds the
+ * identical city (the generator is deterministic). Short keys keep links readable. An optional
+ * view (2D/2.5D, centre, zoom, tilt, turn) brings the recipient to the same spot. */
+
+import { normalizeParams, type CityParams } from "./params";
+
+/** Bump if the generator changes in a way that alters cities for the same parameters. */
+export const SHARE_VERSION = 1;
+
+const KEYS: [keyof CityParams, string][] = [
+  ["seed", "seed"],
+  ["population", "pop"],
+  ["areaKm2", "area"],
+  ["densityFalloff", "falloff"],
+  ["centres", "centres"],
+  ["terrainRoughness", "rough"],
+  ["water", "water"],
+  ["gridRegularity", "grid"],
+  ["sprawl", "sprawl"],
+  ["greenShare", "green"],
+  ["industrialShare", "ind"],
+  ["maxFloors", "floors"],
+];
+
+export interface SharedView {
+  mode: "2d" | "3d";
+  cx: number;
+  cy: number;
+  mpp: number;
+  tilt: number;
+  bearing: number;
+}
+
+export function encodeShare(p: CityParams, view?: SharedView): string {
+  const q = new URLSearchParams();
+  q.set("v", String(SHARE_VERSION));
+  for (const [key, short] of KEYS) q.set(short, String(p[key]));
+  if (view) {
+    q.set("view", view.mode);
+    q.set("at", [view.cx, view.cy].map((n) => Math.round(n)).join(","));
+    q.set("mpp", String(Number(view.mpp.toPrecision(3))));
+    if (view.mode === "3d") q.set("tb", [view.tilt, view.bearing].map((n) => Math.round(n)).join(","));
+  }
+  return q.toString();
+}
+
+/** Parameters from a query string, or null when it carries no city. Values are normalised, so a
+ * hand-edited link can never produce out-of-range input. */
+export function decodeShare(search: string): { params: CityParams; view?: SharedView } | null {
+  const q = new URLSearchParams(search);
+  if (!q.has("seed")) return null;
+  const raw: Record<string, unknown> = {};
+  for (const [key, short] of KEYS) {
+    const v = q.get(short);
+    if (v === null) continue;
+    raw[key] = key === "water" ? v : Number(v);
+  }
+  const params = normalizeParams(raw as Partial<CityParams>);
+  const mode = q.get("view");
+  const at = q.get("at")?.split(",").map(Number);
+  const mpp = Number(q.get("mpp"));
+  if ((mode === "2d" || mode === "3d") && at?.length === 2 && at.every(Number.isFinite) && mpp > 0) {
+    const [tilt, bearing] = (q.get("tb") ?? "").split(",").map(Number);
+    return {
+      params,
+      view: { mode, cx: at[0], cy: at[1], mpp, tilt: mode === "3d" && Number.isFinite(tilt) ? tilt : 0, bearing: mode === "3d" && Number.isFinite(bearing) ? bearing : 0 },
+    };
+  }
+  return { params };
+}

@@ -9,6 +9,10 @@
   <body>
     <aside id="panel" aria-label="City parameters">
       <h1>City Generator</h1>
+      <div class="field">
+        <label for="preset">Preset</label>
+        <select id="preset"></select>
+      </div>
       <form id="params"></form>
       <div class="field">
         <label for="overlay">Map overlay</label>
@@ -28,6 +32,16 @@
         <progress id="progress-bar" max="1" value="0"></progress>
         <span id="progress-label"></span>
       </div>
+      <div class="actions share">
+        <button id="copy-link" type="button">Copy link</button>
+        <select id="png-scale" aria-label="PNG size">
+          <option value="1">1×</option>
+          <option value="2" selected>2×</option>
+          <option value="4">4×</option>
+        </select>
+        <button id="export-png" type="button">Save PNG</button>
+      </div>
+      <p id="share-status" role="status" aria-live="polite"></p>
     </aside>
     <main id="map" aria-label="City map">
       <div id="view-controls" role="toolbar" aria-label="View">

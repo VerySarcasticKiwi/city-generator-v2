@@ -7,12 +7,15 @@ import { buildParamForm } from "./ui/Sliders";
 import { pickScaleBar } from "./ui/scaleBar";
 import { bindViewControls } from "./ui/ViewToggle";
 import { RAMP_CSS, type OverlayKind } from "./render/overlays";
+import { decodeShare, encodeShare, type SharedView } from "./share";
+import { bindPresets } from "./ui/Presets";
+import { annotate, download, fileName } from "./export/png";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 const map = new MapView($("map"));
 const client = new GeneratorClient();
-bindViewControls(map);
+const setViewMode = bindViewControls(map);
 // Test hook for the end-to-end checks.
 (window as unknown as { __map: MapView }).__map = map;
 
@@ -23,7 +26,9 @@ const progress = $<HTMLDivElement>("progress");
 const progressBar = $<HTMLProgressElement>("progress-bar");
 const progressLabel = $<HTMLSpanElement>("progress-label");
 
-const form = buildParamForm($("params"), DEFAULT_PARAMS, (p) => {
+// A share link in the address bar sets the parameters (and the view) before the first generate.
+const shared = decodeShare(location.search);
+const form = buildParamForm($("params"), shared?.params ?? DEFAULT_PARAMS, (p) => {
   const info = deriveInfo(p);
   const mem = memoryWarning(p, (navigator as Navigator & { deviceMemory?: number }).deviceMemory);
   const warning = [info.warning, mem].filter(Boolean).join(" ");
@@ -79,6 +84,16 @@ function setBusy(busy: boolean) {
   progress.hidden = !busy && progressLabel.textContent === "";
 }
 
+/** The link for the city on screen and the current view. */
+function shareUrl(): string {
+  const city = generatedParams ?? form.get();
+  const v = map.view;
+  const view: SharedView = { mode: map.viewMode, cx: v.cx, cy: v.cy, mpp: v.mpp, tilt: v.tilt, bearing: v.bearing };
+  return `${location.origin}${location.pathname}?${encodeShare(city, view)}`;
+}
+let generatedParams: ReturnType<typeof form.get> | null = null;
+let pendingView: SharedView | undefined = shared?.view;
+
 async function generate() {
   setBusy(true);
   progressBar.value = 0;
@@ -92,6 +107,14 @@ async function generate() {
       { slowMs },
     );
     map.setCity(city);
+    generatedParams = city.params;
+    if (pendingView) {
+      const v = pendingView;
+      pendingView = undefined;
+      setViewMode(v.mode);
+      map.setView({ cx: v.cx, cy: v.cy, mpp: v.mpp, tilt: v.tilt, bearing: v.bearing });
+    }
+    history.replaceState(null, "", `?${encodeShare(city.params)}`);
     applyOverlay();
     progressLabel.textContent = `Generated in ${(elapsedMs / 1000).toFixed(2)} s`;
   } catch (e) {
@@ -102,5 +125,43 @@ async function generate() {
 }
 
 generateBtn.addEventListener("click", generate);
+
+bindPresets($<HTMLSelectElement>("preset"), (p) => {
+  form.set(p);
+  generate();
+});
+
+const shareStatus = $<HTMLParagraphElement>("share-status");
+$("copy-link").addEventListener("click", async () => {
+  const url = shareUrl();
+  history.replaceState(null, "", url);
+  try {
+    await navigator.clipboard.writeText(url);
+    shareStatus.textContent = "Link copied. It opens this exact city and view.";
+  } catch {
+    shareStatus.textContent = "Link is in the address bar (the clipboard was not available).";
+  }
+});
+
+const exportBtn = $<HTMLButtonElement>("export-png");
+exportBtn.addEventListener("click", async () => {
+  if (!generatedParams) return;
+  const scale = Number($<HTMLSelectElement>("png-scale").value);
+  exportBtn.disabled = true;
+  shareStatus.textContent = `Rendering ${scale}× image…`;
+  // Let the status paint before the (blocking) render.
+  await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+  try {
+    const canvas = map.snapshot(scale);
+    const k = canvas.width / $("map").clientWidth;
+    annotate(canvas, map.view.mpp / k, generatedParams);
+    await download(canvas, fileName(generatedParams, scale, map.viewMode));
+    shareStatus.textContent = `Saved ${canvas.width} × ${canvas.height} PNG.`;
+  } catch (e) {
+    shareStatus.textContent = `PNG export failed: ${(e as Error).message}`;
+  } finally {
+    exportBtn.disabled = false;
+  }
+});
 cancelBtn.addEventListener("click", () => client.cancel());
 generate();

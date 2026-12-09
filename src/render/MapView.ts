@@ -379,21 +379,54 @@ export class MapView {
     this.camera.lookAt(this.state.cx, this.state.cy, 0);
     this.camera.updateProjectionMatrix();
     this.camera.updateMatrixWorld();
-    if (this.lotLines) this.lotLines.visible = this.state.mpp <= LOT_LINES_MAX_MPP;
-    if (this.buildingLines) this.buildingLines.visible = this.state.mpp <= LOT_LINES_MAX_MPP;
-    if (this.roadMarkings) this.roadMarkings.visible = this.state.mpp <= MARKINGS_MAX_MPP;
-    if (this.railDetail) this.railDetail.visible = this.state.mpp <= RAIL_DETAIL_MAX_MPP;
-    if (this.railFar) this.railFar.visible = this.state.mpp > RAIL_DETAIL_MAX_MPP;
-    this.updateTreeLod();
+    this.applyDetail(this.state.mpp);
     if (this.mode === "3d") this.fitSun();
     this.placeMarkers();
     this.requestRender();
   }
 
-  /** Shows the 2.5D trees at the level of detail for the current zoom (hidden in 2D). */
-  private updateTreeLod(): void {
+  /** Shows the detail that is legible at this many metres per pixel: lot and building lines, road
+   * markings, rails and sleepers, and the tree level of detail. */
+  private applyDetail(mpp: number): void {
+    if (this.lotLines) this.lotLines.visible = mpp <= LOT_LINES_MAX_MPP;
+    if (this.buildingLines) this.buildingLines.visible = mpp <= LOT_LINES_MAX_MPP;
+    if (this.roadMarkings) this.roadMarkings.visible = mpp <= MARKINGS_MAX_MPP;
+    if (this.railDetail) this.railDetail.visible = mpp <= RAIL_DETAIL_MAX_MPP;
+    if (this.railFar) this.railFar.visible = mpp > RAIL_DETAIL_MAX_MPP;
+    this.updateTreeLod(mpp);
+  }
+
+  /** Renders the current view at `scale` times the on-screen size (capped by the GPU's largest
+   * texture) and returns the pixels on a 2D canvas, with detail chosen for the finer resolution. */
+  snapshot(scale: number): HTMLCanvasElement {
+    const vw = this.container.clientWidth, vh = this.container.clientHeight;
+    const max = this.renderer.capabilities.maxTextureSize;
+    const k = Math.min(scale, max / vw, max / vh);
+    const w = Math.round(vw * k), h = Math.round(vh * k);
+    const rt = new THREE.WebGLRenderTarget(w, h, { samples: 4, colorSpace: THREE.SRGBColorSpace });
+    this.applyDetail(this.state.mpp / k);
+    this.renderer.setRenderTarget(rt);
+    this.renderer.render(this.scene, this.camera);
+    const px = new Uint8Array(w * h * 4);
+    this.renderer.readRenderTargetPixels(rt, 0, 0, w, h, px);
+    this.renderer.setRenderTarget(null);
+    rt.dispose();
+    this.applyDetail(this.state.mpp);
+    this.requestRender();
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const img = new ImageData(w, h);
+    // WebGL rows run bottom-up.
+    for (let y = 0; y < h; y++) img.data.set(px.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
+    canvas.getContext("2d")!.putImageData(img, 0, 0);
+    return canvas;
+  }
+
+  /** Shows the 2.5D trees at the level of detail for the zoom (hidden in 2D). */
+  private updateTreeLod(mpp = this.state.mpp): void {
     const is3d = this.mode === "3d";
-    const want = treeLodFor(this.state.mpp);
+    const want = treeLodFor(mpp);
     if (is3d && this.city && !this.trees3d.has(want)) {
       const layer = buildTreeLayer3d(this.city.trees, want);
       this.trees3d.set(want, layer);
