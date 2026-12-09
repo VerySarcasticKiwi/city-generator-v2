@@ -126,7 +126,7 @@ Details, acceptance criteria and verification are in `tasks/todo.md`.
 - [x] Task 4: Highways and arterials grown over terrain
 - [x] Task 5: District and zoning map
 - [x] Task 6: Local streets in district-specific styles
-- [ ] Task 7: Realism metrics harness for road networks
+- [ ] Task 7: Realism metrics harness for road networks (harness merged; OSM reference data still to fetch)
 
 ### Checkpoint 2: Road network realism review with K
 
