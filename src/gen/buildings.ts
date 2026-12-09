@@ -1,0 +1,207 @@
+/** Buildings: one footprint per lot, set back from the lot lines by zone rules, with a floor count
+ * that houses the population the density field puts there.
+ *
+ * Footprints are aligned to the lot's main street side. Each zone has its own building type,
+ * setbacks and size (see BUILDING_RULES). Residents are shared out over the residential lots in
+ * proportion to the density field, so all of the population is housed; apartment floors follow
+ * from residents × floor area per person. Downtown offices rise with land value, so the tallest
+ * towers cluster at the land-value peak and never exceed the Max building height slider. */
+
+import type { CityParams } from "../params";
+import type { DensityField } from "./density";
+import type { Parcel } from "./parcels";
+import type { Rng } from "./rng";
+import type { Terrain } from "./terrain";
+import { ZONE } from "./zoning";
+import { cellIndex } from "./roads/field";
+import { distToSegment, ringArea, ringCentroid, type P2, type Ring } from "./geom";
+
+export type BuildingKind = "house" | "apartment" | "office" | "mixed" | "retail" | "industrial" | "farm";
+export type RoofKind = "flat" | "gable" | "hip";
+
+export interface Building {
+  outer: Ring;
+  kind: BuildingKind;
+  roof: RoofKind;
+  floors: number;
+  heightM: number;
+  /** Residents housed here. */
+  residents: number;
+  parcel: number;
+  zone: number;
+  footprintM2: number;
+}
+
+interface Rule {
+  kind: BuildingKind;
+  front: [number, number];
+  side: number;
+  rear: number;
+  /** Footprint width along the street (min, max), m. Infinity = fill the lot. */
+  width: [number, number];
+  /** Footprint depth (min, max), m. */
+  depth: [number, number];
+  floors: [number, number];
+  floorM: number;
+}
+
+/** US building types by zone. Setbacks follow typical zoning codes; floor heights are 3 m for
+ * homes, 3.5 to 4 m for offices and shops, 8 m for single-storey industrial sheds. */
+export const BUILDING_RULES: Partial<Record<number, Rule>> = {
+  [ZONE.cbd]: { kind: "office", front: [0.3, 0.6], side: 0.3, rear: 3, width: [8, Infinity], depth: [30, 60], floors: [2, 60], floorM: 4 },
+  [ZONE.mixed]: { kind: "mixed", front: [0.3, 1], side: 0.3, rear: 6, width: [8, Infinity], depth: [12, 25], floors: [2, 6], floorM: 3.5 },
+  [ZONE.resHigh]: { kind: "apartment", front: [5, 8], side: 3, rear: 6, width: [15, 45], depth: [12, 18], floors: [2, 12], floorM: 3 },
+  [ZONE.resLow]: { kind: "house", front: [4, 7], side: 1, rear: 6, width: [6, 11], depth: [9, 14], floors: [1, 3], floorM: 3 },
+  [ZONE.suburban]: { kind: "house", front: [7, 10], side: 2.5, rear: 8, width: [10, 16], depth: [9, 14], floors: [1, 2], floorM: 3 },
+  [ZONE.commercial]: { kind: "retail", front: [15, 30], side: 3, rear: 5, width: [20, 70], depth: [18, 45], floors: [1, 2], floorM: 4.5 },
+  [ZONE.industrial]: { kind: "industrial", front: [10, 15], side: 5, rear: 8, width: [30, 120], depth: [25, 90], floors: [1, 1], floorM: 8 },
+  [ZONE.rural]: { kind: "farm", front: [20, 40], side: 10, rear: 10, width: [10, 14], depth: [9, 12], floors: [1, 2], floorM: 3 },
+};
+/** Gross floor area per resident in apartments and mixed-use buildings, m² (US apartments
+ * average about 90 m² for two people). */
+export const APARTMENT_M2_PER_PERSON = 45;
+/** Residential zones that house people, and which share of their floors is homes. */
+const RESIDENTIAL_SHARE: Partial<Record<number, number>> = {
+  [ZONE.resLow]: 1, [ZONE.suburban]: 1, [ZONE.resHigh]: 1, [ZONE.mixed]: 0.7, [ZONE.rural]: 1, [ZONE.cbd]: 0.15,
+};
+
+export function buildBuildings(parcels: Parcel[], t: Terrain, d: DensityField, params: CityParams, rng: Rng): Building[] {
+  const out: Building[] = [];
+  for (let pi = 0; pi < parcels.length; pi++) {
+    const lot = parcels[pi];
+    const rule = BUILDING_RULES[lot.zone];
+    if (!rule) continue;
+    const ring = place(lot, rule, rng);
+    if (!ring) continue;
+    const footprintM2 = Math.abs(ringArea(ring));
+    const roof: RoofKind = rule.kind === "house" || rule.kind === "farm" ? (rng.next() < 0.7 ? "gable" : "hip") : "flat";
+    out.push({ outer: ring, kind: rule.kind, roof, floors: rule.floors[0], heightM: 0, residents: 0, parcel: pi, zone: lot.zone, footprintM2 });
+  }
+
+  // Residents: density at each residential lot × lot area, scaled so everyone is housed.
+  const cellM2 = t.cellM * t.cellM;
+  const demand = out.map((b) => {
+    const share = RESIDENTIAL_SHARE[b.zone] ?? 0;
+    if (!share) return 0;
+    const c = ringCentroid(parcels[b.parcel].outer);
+    return (share * d.people[cellIndex(t, c[0], c[1])] * parcels[b.parcel].areaM2) / cellM2;
+  });
+  const total = demand.reduce((s, v) => s + v, 0);
+  const scale = total > 0 ? params.population / total : 0;
+
+  // Office heights downtown: rank by land value, so the tallest cluster at the peak.
+  const cbdValues = out.filter((b) => b.zone === ZONE.cbd).map((b) => lvAt(t, d, parcels[b.parcel])).sort((a, b) => a - b);
+  const rank = (v: number) => (cbdValues.length ? upperBound(cbdValues, v) / cbdValues.length : 0);
+
+  out.forEach((b, k) => {
+    const rule = BUILDING_RULES[b.zone]!;
+    b.residents = demand[k] * scale;
+    const maxF = Math.min(rule.floors[1], params.maxFloors);
+    let floors = rule.floors[0];
+    if (b.kind === "house" || b.kind === "farm") {
+      floors = rng.next() < (b.zone === ZONE.resLow ? 0.55 : 0.4) ? 2 : 1;
+    } else if (b.kind === "apartment" || b.kind === "mixed") {
+      const homeFloors = (b.residents * APARTMENT_M2_PER_PERSON) / b.footprintM2;
+      floors = Math.round(homeFloors / (RESIDENTIAL_SHARE[b.zone] ?? 1) + rng.range(-0.4, 0.4));
+    } else if (b.kind === "office") {
+      // Most downtown blocks are 2 to 6 floors; only the top few percent of land value get towers.
+      const r = rank(lvAt(t, d, parcels[b.parcel]));
+      floors = Math.round(2 + 4 * r + (maxF - 6) * Math.pow(r, 12) * rng.range(0.6, 1));
+    } else if (b.kind === "retail") {
+      floors = rng.next() < 0.15 ? 2 : 1;
+    }
+    b.floors = Math.max(rule.floors[0], Math.min(maxF, floors));
+    b.heightM = b.floors * rule.floorM + (b.roof === "flat" ? 1 : 0); // parapet
+  });
+  return out;
+}
+
+function lvAt(t: Terrain, d: DensityField, p: Parcel): number {
+  const c = ringCentroid(p.outer);
+  return d.landValue[cellIndex(t, c[0], c[1])];
+}
+
+function upperBound(sorted: number[], v: number): number {
+  let lo = 0, hi = sorted.length;
+  while (lo < hi) {
+    const m = (lo + hi) >> 1;
+    if (sorted[m] <= v) lo = m + 1;
+    else hi = m;
+  }
+  return lo;
+}
+
+/** Footprint rectangle aligned to the lot's main street side, inside the setbacks. Shrinks
+ * towards the middle of the buildable area until it fits irregular lots; null if it never does. */
+function place(lot: Parcel, rule: Rule, rng: Rng): Ring | null {
+  // Try the street sides longest first: a corner lot faces whichever street leaves room.
+  for (const front of frontEdges(lot)) {
+    const ring = placeFacing(lot.outer, front, rule, rng);
+    if (ring) return ring;
+  }
+  return null;
+}
+
+function placeFacing(r: Ring, front: [P2, P2], rule: Rule, rng: Rng): Ring | null {
+  const [a, u] = front;
+  const n: P2 = [-u[1], u[0]]; // inward for counter-clockwise rings
+  let s0 = Infinity, s1 = -Infinity, depth = 0;
+  for (const p of r) {
+    const s = (p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1];
+    s0 = Math.min(s0, s);
+    s1 = Math.max(s1, s);
+    depth = Math.max(depth, (p[0] - a[0]) * n[0] + (p[1] - a[1]) * n[1]);
+  }
+  const frontSetback = rng.range(rule.front[0], rule.front[1]);
+  const availW = s1 - s0 - 2 * rule.side;
+  const availD = depth - frontSetback - rule.rear;
+  if (availW < rule.width[0] * 0.6 || availD < rule.depth[0] * 0.6) return null;
+  const w = Math.min(availW, Number.isFinite(rule.width[1]) ? rng.range(rule.width[0], rule.width[1]) : availW);
+  const dd = Math.min(availD, rng.range(rule.depth[0], rule.depth[1]));
+  const sc = (s0 + s1) / 2 + (availW - w) * rng.range(-0.2, 0.2) * 0.5;
+  for (let k = 0, f = 1; k < 7; k++, f *= 0.85) {
+    const hw = (w * f) / 2, d0 = frontSetback, d1 = frontSetback + dd * f;
+    const corner = (s: number, tt: number): P2 => [a[0] + u[0] * s + n[0] * tt, a[1] + u[1] * s + n[1] * tt];
+    const rect: Ring = [corner(sc - hw, d0), corner(sc + hw, d0), corner(sc + hw, d1), corner(sc - hw, d1)];
+    if (insideWithMargin(rect, r, Math.min(rule.side, 0.3))) return ringArea(rect) < 0 ? rect.reverse() : rect;
+  }
+  return null;
+}
+
+/** The lot's street sides, longest first, as start point and unit direction. */
+function frontEdges(lot: Parcel): [P2, P2][] {
+  return lot.street
+    .map(([a, b]) => ({ a, b, len: Math.hypot(b[0] - a[0], b[1] - a[1]) }))
+    .filter((e) => e.len > 1)
+    .sort((x, y) => y.len - x.len)
+    .map(({ a, b, len }) => [a, [(b[0] - a[0]) / len, (b[1] - a[1]) / len]] as [P2, P2]);
+}
+
+/** True when every corner of `inner` is inside `outer` at least `margin` from its edges and no
+ * edges cross. */
+export function insideWithMargin(inner: Ring, outer: Ring, margin: number): boolean {
+  for (const p of inner) {
+    if (!pointInRing(p, outer)) return false;
+    for (let i = 0; i < outer.length; i++) if (distToSegment(p, outer[i], outer[(i + 1) % outer.length]) < margin) return false;
+  }
+  for (let i = 0; i < inner.length; i++) {
+    const a = inner[i], b = inner[(i + 1) % inner.length];
+    for (let j = 0; j < outer.length; j++) if (segmentsCross(a, b, outer[j], outer[(j + 1) % outer.length])) return false;
+  }
+  return true;
+}
+
+export function pointInRing(p: P2, r: Ring): boolean {
+  let inside = false;
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+    const a = r[i], b = r[j];
+    if (a[1] > p[1] !== b[1] > p[1] && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0]) inside = !inside;
+  }
+  return inside;
+}
+
+function segmentsCross(a: P2, b: P2, c: P2, d: P2): boolean {
+  const o = (p: P2, q: P2, r: P2) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  const d1 = o(c, d, a), d2 = o(c, d, b), d3 = o(a, b, c), d4 = o(a, b, d);
+  return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+}

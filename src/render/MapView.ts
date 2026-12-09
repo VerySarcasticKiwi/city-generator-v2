@@ -6,6 +6,7 @@ import type { City } from "../gen/types";
 import { shadeTerrain } from "./terrainShading";
 import { buildRoadLayer } from "./RoadLayer";
 import { buildParcelLayer, LOT_LINES_MAX_MPP } from "./ParcelLayer";
+import { buildBuildingLayer } from "./BuildingLayer";
 import { overlayImage, type OverlayImage, type OverlayKind } from "./overlays";
 
 export interface ViewState {
@@ -26,6 +27,7 @@ export class MapView {
   private cityGroup = new THREE.Group();
   private overlayMesh: THREE.Mesh | null = null;
   private lotLines: THREE.LineSegments | null = null;
+  private buildingLines: THREE.LineSegments | null = null;
   private markers: HTMLElement[] = [];
   private state: ViewState = { cx: 0, cy: 0, mpp: 10 };
   private city: City | null = null;
@@ -83,6 +85,9 @@ export class MapView {
     const lots = buildParcelLayer(city.parcels);
     this.lotLines = lots.lines;
     this.cityGroup.add(lots.group);
+    const bl = buildBuildingLayer(city.buildings);
+    this.buildingLines = bl.outlines;
+    this.cityGroup.add(bl.group);
     this.cityGroup.add(buildRoadLayer(city.roads));
     this.overlayMesh = null; // disposed with the group; the caller re-applies the overlay
     this.buildMarkers();
@@ -192,6 +197,7 @@ export class MapView {
     this.camera.position.set(this.state.cx, this.state.cy, 100);
     this.camera.updateProjectionMatrix();
     if (this.lotLines) this.lotLines.visible = this.state.mpp <= LOT_LINES_MAX_MPP;
+    if (this.buildingLines) this.buildingLines.visible = this.state.mpp <= LOT_LINES_MAX_MPP;
     this.placeMarkers();
     this.requestRender();
   }

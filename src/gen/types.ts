@@ -5,6 +5,7 @@ import type { RoadGraph } from "./roads/graph";
 import type { Zoning } from "./zoning";
 import type { Block } from "./blocks";
 import type { Parcel } from "./parcels";
+import type { Building } from "./buildings";
 
 /** World coordinates are metres. x grows east, y grows north, origin at the south-west corner. */
 export interface Bounds {
@@ -22,6 +23,7 @@ export interface City {
   zoning: Zoning;
   blocks: Block[];
   parcels: Parcel[];
+  buildings: Building[];
 }
 
 /** Plain-data road network (survives postMessage). */

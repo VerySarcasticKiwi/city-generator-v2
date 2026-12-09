@@ -20,6 +20,8 @@ export interface Parcel {
   areaM2: number;
   /** Length of boundary along streets, m. */
   frontageM: number;
+  /** The lot's edges that lie along a street. */
+  street: [P2, P2][];
   block: number;
 }
 
@@ -74,7 +76,9 @@ export function buildParcels(blocks: Block[], zoneAt: (x: number, y: number) => 
       // real towns, rather than drawn as one giant lot.
       const rule = PARCEL_RULES[zone];
       if (rule && areaM2 > VACANT_FACTOR * rule.maxAreaM2) return;
-      out.push({ outer: poly[0], holes: poly.slice(1), zone, areaM2, frontageM: frontage(poly), block: b.id });
+      const street = streetSides(poly[0], streetEdges);
+      const frontageM = street.reduce((s, [p, q]) => s + Math.hypot(q[0] - p[0], q[1] - p[1]), 0);
+      out.push({ outer: poly[0], holes: poly.slice(1), zone, areaM2, frontageM, street, block: b.id });
     };
     const split = (poly: Ring[], level: number, parentZone: number): void => {
       const c = ringCentroid(poly[0]);
@@ -192,16 +196,21 @@ function crossings(r: Ring, o: P2, n: P2): number {
 
 /** Boundary length lying on the block's street sides. */
 export function frontageOf(r: Ring, streetEdges: [P2, P2][]): number {
-  let s = 0;
+  return streetSides(r, streetEdges).reduce((s, [a, b]) => s + Math.hypot(b[0] - a[0], b[1] - a[1]), 0);
+}
+
+/** The ring's edges that lie on the block's street sides. */
+export function streetSides(r: Ring, streetEdges: [P2, P2][]): [P2, P2][] {
+  const out: [P2, P2][] = [];
   for (let i = 0; i < r.length; i++) {
     const a = r[i], b = r[(i + 1) % r.length];
     const mid: P2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     for (const [p, q] of streetEdges) {
       if (distToSegment(mid, p, q) < ON_EDGE_M && distToSegment(a, p, q) < ON_EDGE_M && distToSegment(b, p, q) < ON_EDGE_M) {
-        s += Math.hypot(b[0] - a[0], b[1] - a[1]);
+        out.push([a, b]);
         break;
       }
     }
   }
-  return s;
+  return out;
 }
