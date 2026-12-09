@@ -339,8 +339,8 @@ Plan: `tasks/plan.md`. Commands assume Vite + Vitest + Playwright (to confirm on
 **Description:** CI that runs tests and build, deploying to the chosen static host on merge to main.
 
 **Acceptance criteria:**
-- [ ] Public URL serves the latest main
-- [ ] CI blocks merge on failing tests
+- [ ] Public URL serves the latest main (deploy workflow ready; waiting on K: Pages needs a public repo or GitHub Pro, then Settings > Pages > Source: GitHub Actions)
+- [ ] CI blocks merge on failing tests (CI workflow runs on every PR; making it required needs a public repo or GitHub Pro)
 
 **Verification:**
 - [ ] Manual check: generate a city on the live URL in 3 browsers
