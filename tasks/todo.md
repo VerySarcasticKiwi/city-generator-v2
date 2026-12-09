@@ -238,13 +238,13 @@ Plan: `tasks/plan.md`. Commands assume Vite + Vitest + Playwright (to confirm on
 **Description:** Build road meshes from the graph at real widths: lanes, centre and lane markings, sidewalks, curbs, intersection polygons with fillets and crosswalks, and bridges over water.
 
 **Acceptance criteria:**
-- [ ] Measured road widths match the scale table
-- [ ] Intersections have no gaps or overlaps between road meshes
-- [ ] Markings appear only at close zoom (LOD)
+- [x] Measured road widths match the scale table
+- [x] Intersections have no gaps or overlaps between road meshes
+- [x] Markings appear only at close zoom (LOD)
 
 **Verification:**
-- [ ] Tests pass: `npm test` (width and intersection geometry)
-- [ ] Manual check: close-up screenshots of 4-way, T and multi-lane junctions
+- [x] Tests pass: `npm test` (width and intersection geometry)
+- [x] Manual check: close-up screenshots of 4-way, T and multi-lane junctions
 
 **Dependencies:** Checkpoint 3
 
