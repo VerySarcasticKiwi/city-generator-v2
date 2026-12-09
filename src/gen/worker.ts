@@ -12,7 +12,12 @@ self.onmessage = (e: MessageEvent<WorkerRequest>) => {
   try {
     const city = generateCity(req.params, req.options, (progress) => post({ type: "progress", id: req.id, progress }));
     // Hand large typed arrays over without copying.
-    const transfer = [city.terrain.heights.buffer, city.terrain.water.buffer];
+    const transfer = [
+      city.terrain.heights.buffer,
+      city.terrain.water.buffer,
+      city.density.people.buffer,
+      city.density.landValue.buffer,
+    ];
     post({ type: "done", id: req.id, city, elapsedMs: performance.now() - t0 }, transfer);
   } catch (err) {
     post({ type: "error", id: req.id, message: err instanceof Error ? err.message : String(err) });

@@ -30,7 +30,9 @@ Add `?slow=3000` to the URL to insert a 3 s blocking stage in the worker, to che
    - *Lake*: a carved basin filled from its lowest point to 3 to 7% of the map.
    - *River*: a least-cost route along low ground from one edge to the opposite one, with meanders about 11x the channel width (as in real rivers), 40 to 130 m wide. The water surface never rises downstream, and the banks are graded down to it.
 
-The map shows elevation tint plus hillshade (drawn 2x steeper so gentle city slopes are visible) and a 1 km grid.
+4. **Centres and density** (`src/gen/density.ts`): the main centre goes on broad flat land, preferring the waterfront and the middle of the map; sub-centres (City centres slider) sit a few km out and apart. Density follows the negative-exponential model from urban economics, D(r) = D0·e^(−b·r), summed over centres, with b from 0.15 to 0.8 per km (Density falloff slider). It is zero on water, cut back on slopes over 5% and almost nil over 25%, and scaled so the total equals the population exactly. Land value adds a waterfront premium.
+
+The map shows elevation tint plus hillshade (drawn 2x steeper so gentle city slopes are visible) and a 1 km grid. The *Map overlay* menu shows population density or land value on an orange ramp with a legend, and dots mark the centres.
 
 ## Units
 

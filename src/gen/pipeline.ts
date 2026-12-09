@@ -6,6 +6,7 @@ import { Rng } from "./rng";
 import type { Bounds, City, GenerateOptions, ProgressEvent } from "./types";
 import { baseHeights, gridFor } from "./terrain";
 import { shapeWater } from "./water";
+import { buildDensity } from "./density";
 
 interface StageContext {
   params: CityParams;
@@ -63,6 +64,14 @@ export const STAGES: readonly Stage[] = [
     weight: 3,
     run: (ctx) => {
       ctx.city.terrain = shapeWater(ctx.scratch.grid!, ctx.city.bounds!, ctx.scratch.base!, ctx.params, ctx.rng("water"));
+    },
+  },
+  {
+    id: "density",
+    label: "Placing city centres and population",
+    weight: 2,
+    run: (ctx) => {
+      ctx.city.density = buildDensity(ctx.city.terrain!, ctx.params, ctx.rng("density"));
     },
   },
   {

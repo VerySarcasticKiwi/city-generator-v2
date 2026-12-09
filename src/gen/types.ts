@@ -1,5 +1,6 @@
 import type { CityParams } from "../params";
 import type { Terrain } from "./terrain";
+import type { DensityField } from "./density";
 
 /** World coordinates are metres. x grows east, y grows north, origin at the south-west corner. */
 export interface Bounds {
@@ -12,6 +13,7 @@ export interface City {
   params: CityParams;
   bounds: Bounds;
   terrain: Terrain;
+  density: DensityField;
 }
 
 export interface ProgressEvent {

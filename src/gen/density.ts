@@ -1,0 +1,191 @@
+/** City centres, population density and land value.
+ *
+ * Density follows the negative-exponential model used in urban economics (Clark 1951):
+ * D(r) = D0 · e^(−b·r), summed over centres for polycentric cities, then masked by water
+ * and steep ground and scaled so the total equals the population slider exactly. */
+
+import type { CityParams } from "../params";
+import type { Rng } from "./rng";
+import { Noise2D } from "./noise";
+import { WATER, type Terrain } from "./terrain";
+
+export interface Centre {
+  x: number;
+  y: number;
+  /** Relative pull. The main centre is 1. */
+  weight: number;
+  kind: "main" | "sub";
+}
+
+export interface DensityField {
+  centres: Centre[];
+  /** Residents per cell, same grid as the terrain. Sums to the population. */
+  people: Float32Array;
+  /** 0..1 relative land value per cell; 0 on water. */
+  landValue: Float32Array;
+  /** Density gradient b, per km. */
+  gradientPerKm: number;
+}
+
+/** Slider 0..1 to density gradient b (per km). Measured North American values run from about
+ * 0.15/km (flat, sprawling) to about 0.8/km (compact small cities). With a 100k cap this keeps
+ * peak densities in the real 3,000 to 12,000 people/km² range. */
+export function gradientFor(falloff: number): number {
+  return 0.15 + 0.65 * falloff;
+}
+
+/** Ground slope (rise over run) per cell from central differences. */
+export function slopes(t: Terrain): Float32Array {
+  const { cols, rows, cellM, heights } = t;
+  const out = new Float32Array(cols * rows);
+  for (let j = 0; j < rows; j++) {
+    for (let i = 0; i < cols; i++) {
+      const l = heights[j * cols + Math.max(0, i - 1)], r = heights[j * cols + Math.min(cols - 1, i + 1)];
+      const d = heights[Math.max(0, j - 1) * cols + i], u = heights[Math.min(rows - 1, j + 1) * cols + i];
+      const dx = (r - l) / ((Math.min(cols - 1, i + 1) - Math.max(0, i - 1)) * cellM);
+      const dy = (u - d) / ((Math.min(rows - 1, j + 1) - Math.max(0, j - 1)) * cellM);
+      out[j * cols + i] = Math.hypot(dx, dy);
+    }
+  }
+  return out;
+}
+
+/** How buildable a slope is, 0..1. Flat below 5%, mostly avoided above 15%, almost never above 25%. */
+export function slopeSuitability(s: number): number {
+  if (s <= 0.05) return 1;
+  if (s <= 0.15) return 1 - 0.7 * ((s - 0.05) / 0.1);
+  if (s <= 0.25) return 0.3 - 0.25 * ((s - 0.15) / 0.1);
+  return 0.05;
+}
+
+/** Distance in metres from each cell to the nearest water cell (two-pass chamfer transform). */
+export function distanceToWater(t: Terrain): Float32Array {
+  const { cols, rows, cellM, water } = t;
+  const INF = 1e9;
+  const d = new Float32Array(cols * rows);
+  for (let k = 0; k < d.length; k++) d[k] = water[k] === WATER.land ? INF : 0;
+  const a = cellM, b = cellM * Math.SQRT2;
+  for (let j = 0; j < rows; j++) {
+    for (let i = 0; i < cols; i++) {
+      const k = j * cols + i;
+      let v = d[k];
+      if (i > 0) v = Math.min(v, d[k - 1] + a);
+      if (j > 0) {
+        v = Math.min(v, d[k - cols] + a);
+        if (i > 0) v = Math.min(v, d[k - cols - 1] + b);
+        if (i < cols - 1) v = Math.min(v, d[k - cols + 1] + b);
+      }
+      d[k] = v;
+    }
+  }
+  for (let j = rows - 1; j >= 0; j--) {
+    for (let i = cols - 1; i >= 0; i--) {
+      const k = j * cols + i;
+      let v = d[k];
+      if (i < cols - 1) v = Math.min(v, d[k + 1] + a);
+      if (j < rows - 1) {
+        v = Math.min(v, d[k + cols] + a);
+        if (i < cols - 1) v = Math.min(v, d[k + cols + 1] + b);
+        if (i > 0) v = Math.min(v, d[k + cols - 1] + b);
+      }
+      d[k] = v;
+    }
+  }
+  return d;
+}
+
+/** Smooth 0..1 bonus for land near water: peaks 100 to 600 m from the shore. */
+function waterfront(dist: number): number {
+  if (dist >= 1e8) return 0;
+  if (dist < 100) return dist / 100;
+  if (dist < 600) return 1;
+  return Math.max(0, 1 - (dist - 600) / 1400);
+}
+
+export function placeCentres(t: Terrain, params: CityParams, rng: Rng, slope: Float32Array, toWater: Float32Array): Centre[] {
+  const { cols, rows, cellM, water } = t;
+  const W = cols * cellM, H = rows * cellM;
+  const hasWater = params.water !== "none";
+  // Buildable flat ground within 1 km, averaged on a coarse lattice, so centres sit on broad flats.
+  const score = (i: number, j: number) => {
+    const k = j * cols + i;
+    if (water[k] !== WATER.land) return -Infinity;
+    let flat = 0, n = 0;
+    const r = Math.max(1, Math.round(400 / cellM));
+    for (let dj = -r; dj <= r; dj += Math.max(1, r >> 2)) {
+      for (let di = -r; di <= r; di += Math.max(1, r >> 2)) {
+        const ni = i + di, nj = j + dj;
+        if (ni < 0 || nj < 0 || ni >= cols || nj >= rows) continue;
+        const nk = nj * cols + ni;
+        flat += water[nk] === WATER.land ? slopeSuitability(slope[nk]) : 0;
+        n++;
+      }
+    }
+    const x = (i + 0.5) * cellM, y = (j + 0.5) * cellM;
+    // Prefer the middle of the map so the city fills its limits.
+    const off = Math.hypot((x - W / 2) / (W / 2), (y - H / 2) / (H / 2));
+    return 1.0 * (flat / n) + (hasWater ? 0.8 * waterfront(toWater[k]) : 0) - 0.9 * off * off;
+  };
+
+  const pickBest = (candidates: number, accept: (x: number, y: number) => number) => {
+    let best = { score: -Infinity, i: cols >> 1, j: rows >> 1 };
+    for (let c = 0; c < candidates; c++) {
+      const i = rng.int(0, cols - 1), j = rng.int(0, rows - 1);
+      const s = score(i, j) + accept((i + 0.5) * cellM, (j + 0.5) * cellM) + 0.05 * rng.next();
+      if (s > best.score) best = { score: s, i, j };
+    }
+    return { x: (best.i + 0.5) * cellM, y: (best.j + 0.5) * cellM };
+  };
+
+  const main = pickBest(600, () => 0);
+  const centres: Centre[] = [{ ...main, weight: 1, kind: "main" }];
+  // Sub-centres sit a few km out (scaled to the city), spaced apart from every other centre.
+  const side = Math.sqrt(W * H);
+  const minSep = Math.max(1200, side * 0.28);
+  const ideal = Math.max(1500, side * 0.35);
+  for (let s = 1; s < params.centres; s++) {
+    const p = pickBest(600, (x, y) => {
+      const nearest = Math.min(...centres.map((c) => Math.hypot(c.x - x, c.y - y)));
+      if (nearest < minSep) return -10;
+      const dMain = Math.hypot(main.x - x, main.y - y);
+      return -0.6 * Math.abs(dMain - ideal) / ideal;
+    });
+    centres.push({ ...p, weight: rng.range(0.3, 0.5), kind: "sub" });
+  }
+  return centres;
+}
+
+export function buildDensity(t: Terrain, params: CityParams, rng: Rng): DensityField {
+  const { cols, rows, cellM, water } = t;
+  const slope = slopes(t);
+  const toWater = distanceToWater(t);
+  const centres = placeCentres(t, params, rng, slope, toWater);
+  const b = gradientFor(params.densityFalloff) / 1000; // per metre
+  const texture = new Noise2D(rng);
+
+  const people = new Float32Array(cols * rows);
+  const landValue = new Float32Array(cols * rows);
+  let total = 0, peak = 0;
+  for (let j = 0; j < rows; j++) {
+    for (let i = 0; i < cols; i++) {
+      const k = j * cols + i;
+      if (water[k] !== WATER.land) continue;
+      const x = (i + 0.5) * cellM, y = (j + 0.5) * cellM;
+      let d = 0;
+      for (const c of centres) d += c.weight * Math.exp(-b * Math.hypot(x - c.x, y - c.y));
+      // Neighbourhood-scale variation (about 800 m) of ±15%, like real census tracts.
+      const v = d * slopeSuitability(slope[k]) * (1 + 0.15 * texture.fbm(x / 800, y / 800, 2));
+      people[k] = v;
+      total += v;
+      const lv = d * (0.8 + 0.2 * slopeSuitability(slope[k])) + (params.water !== "none" ? 0.25 * d * waterfront(toWater[k]) : 0);
+      landValue[k] = lv;
+      if (lv > peak) peak = lv;
+    }
+  }
+  const scale = total > 0 ? params.population / total : 0;
+  for (let k = 0; k < people.length; k++) {
+    people[k] *= scale;
+    landValue[k] = peak > 0 ? landValue[k] / peak : 0;
+  }
+  return { centres, people, landValue, gradientPerKm: b * 1000 };
+}

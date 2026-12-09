@@ -10,6 +10,14 @@
     <aside id="panel" aria-label="City parameters">
       <h1>City Generator</h1>
       <form id="params"></form>
+      <div class="field">
+        <label for="overlay">Map overlay</label>
+        <select id="overlay">
+          <option value="none">None</option>
+          <option value="density">Population density</option>
+          <option value="landValue">Land value</option>
+        </select>
+      </div>
       <p id="derived" aria-live="polite"></p>
       <div class="actions">
         <button id="generate" type="button">Generate</button>
@@ -22,6 +30,11 @@
     </aside>
     <main id="map" aria-label="City map">
       <div id="scale-bar" aria-hidden="true"><div class="bar"></div><span class="label"></span></div>
+      <div id="legend" hidden>
+        <div class="title"></div>
+        <div class="ramp"></div>
+        <div class="ticks"><span class="lo">0</span><span class="hi"></span></div>
+      </div>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>
