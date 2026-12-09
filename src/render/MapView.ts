@@ -6,7 +6,7 @@
 import * as THREE from "three";
 import type { City } from "../gen/types";
 import { shadeTerrain } from "./terrainShading";
-import { buildRoadLayer } from "./RoadLayer";
+import { buildRoadMesh, MARKINGS_MAX_MPP } from "./roads/RoadMesh";
 import { buildParcelLayer, LOT_LINES_MAX_MPP } from "./ParcelLayer";
 import { buildBuildingLayer } from "./BuildingLayer";
 import { buildExtrusion } from "./Extrusion";
@@ -41,6 +41,7 @@ export class MapView {
   private lotLines: THREE.LineSegments | null = null;
   private buildingLines: THREE.LineSegments | null = null;
   private buildings2d: THREE.Group | null = null;
+  private roadMarkings: THREE.Group | null = null;
   private buildings3d: THREE.Mesh | null = null;
   private shadowPlane: THREE.Mesh | null = null;
   private sun = new THREE.DirectionalLight(0xffffff, 2.2);
@@ -119,7 +120,9 @@ export class MapView {
     this.buildings3d = null; // built on first switch to 2.5D
     this.shadowPlane = null;
     this.setupSun(w, h);
-    this.cityGroup.add(buildRoadLayer(city.roads));
+    const roads = buildRoadMesh(city.roads);
+    this.roadMarkings = roads.markings;
+    this.cityGroup.add(roads.group);
     this.overlayMesh = null; // disposed with the group; the caller re-applies the overlay
     this.buildMarkers();
     this.applyMode();
@@ -306,6 +309,7 @@ export class MapView {
     this.camera.updateMatrixWorld();
     if (this.lotLines) this.lotLines.visible = this.state.mpp <= LOT_LINES_MAX_MPP;
     if (this.buildingLines) this.buildingLines.visible = this.state.mpp <= LOT_LINES_MAX_MPP;
+    if (this.roadMarkings) this.roadMarkings.visible = this.state.mpp <= MARKINGS_MAX_MPP;
     this.placeMarkers();
     this.requestRender();
   }

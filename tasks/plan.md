@@ -138,7 +138,7 @@ Details, acceptance criteria and verification are in `tasks/todo.md`.
 ### Checkpoint 3: Full city end to end
 
 ### Phase 4: Realism and textures
-- [ ] Task 11: Roads rendered to scale with lanes, sidewalks and markings
+- [x] Task 11: Roads rendered to scale with lanes, sidewalks and markings
 - [ ] Task 12: Building, roof and ground textures
 - [ ] Task 13: Special districts: parks, industrial, port, airport, rail
 
