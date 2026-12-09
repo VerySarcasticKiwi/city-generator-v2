@@ -15,7 +15,7 @@ import type { Rng } from "../rng";
 import { Noise2D } from "../noise";
 import { ROAD_SPECS, type RoadClass } from "./classes";
 import { densityAt, heightAt, isWater, segmentWet } from "./field";
-import { RoadGraph, components, type Pt } from "./graph";
+import { RoadGraph, components, keepComponentNear, type Pt } from "./graph";
 import { resample, route, smooth } from "./route";
 import { assignElevations } from "./elevation";
 
@@ -318,23 +318,7 @@ function connectCentres(ctx: Ctx): RoadGraph {
 
 /** Drops stray fragments that never joined the main network. */
 function keepMainComponent(g: RoadGraph, ctx: Ctx): RoadGraph {
-  const { comp, sizes } = components(g);
-  if (sizes.length <= 1) return g;
-  const main = ctx.d.centres[0];
-  const nearMain = g.nearestNode(main, 1);
-  const keep = nearMain >= 0 && comp[nearMain] >= 0 ? comp[nearMain] : sizes.indexOf(Math.max(...sizes));
-  const out = new RoadGraph();
-  const map = new Map<number, number>();
-  const nodeFor = (n: number) => {
-    let id = map.get(n);
-    if (id === undefined) { id = out.addNode(g.nodes[n]); map.set(n, id); }
-    return id;
-  };
-  for (const ed of g.edges) {
-    if (comp[ed.a] !== keep) continue;
-    out.addEdge(nodeFor(ed.a), nodeFor(ed.b), ed.cls, ed.bridge);
-  }
-  return out;
+  return keepComponentNear(g, ctx.d.centres[0]);
 }
 
 /* ---------------- Geometry helpers ---------------- */

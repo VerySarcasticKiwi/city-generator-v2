@@ -2,7 +2,7 @@
  * Sources: AASHTO "Green Book" lane and shoulder widths and maximum grades for rolling terrain;
  * typical US cross-sections for a 4-lane interstate and a 4-lane arterial with a centre turn lane. */
 
-export type RoadClass = "highway" | "arterial";
+export type RoadClass = "highway" | "arterial" | "local";
 
 export interface RoadSpec {
   label: string;
@@ -20,7 +20,13 @@ export const ROAD_SPECS: Record<RoadClass, RoadSpec> = {
   highway: { label: "Highway", lanes: 4, pavementM: 35, rightOfWayM: 90, maxGrade: 0.06 },
   // 4 lanes of 3.4 m + 3.6 m centre turn lane + gutters.
   arterial: { label: "Arterial", lanes: 5, pavementM: 18, rightOfWayM: 30, maxGrade: 0.08 },
+  // 2 travel lanes with parking both sides: 32 to 36 ft kerb to kerb in a 60 ft right of way.
+  // AASHTO allows local streets up to about 12% in hilly terrain.
+  local: { label: "Local street", lanes: 2, pavementM: 10.4, rightOfWayM: 18, maxGrade: 0.12 },
 };
 
+/** Cul-de-sac turnaround: 50 ft right-of-way radius, about 12 m paved (Phoenix City Code 32-27). */
+export const CUL_DE_SAC_PAVED_RADIUS_M = 12;
+
 /** Higher rank wins when two classes share a node (e.g. which grade limit anchors a junction). */
-export const CLASS_RANK: Record<RoadClass, number> = { highway: 2, arterial: 1 };
+export const CLASS_RANK: Record<RoadClass, number> = { highway: 3, arterial: 2, local: 1 };
