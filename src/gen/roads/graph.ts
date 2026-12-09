@@ -320,3 +320,36 @@ export function components(g: RoadGraph): { comp: Int32Array; sizes: number[] } 
   }
   return { comp, sizes };
 }
+
+/** A copy of the graph holding only the connected component nearest to p (the main network). */
+/** A copy of the graph with only the edges that pass `keep`, and only the nodes they use. */
+export function filterEdges(g: RoadGraph, keep: (edge: number) => boolean): RoadGraph {
+  const out = new RoadGraph();
+  const map = new Map<number, number>();
+  const nodeFor = (n: number) => {
+    let id = map.get(n);
+    if (id === undefined) {
+      id = out.addNode(g.nodes[n]);
+      Object.assign(out.nodes[id], g.nodes[n]);
+      map.set(n, id);
+    }
+    return id;
+  };
+  g.edges.forEach((ed, k) => {
+    if (keep(k)) out.addEdge(nodeFor(ed.a), nodeFor(ed.b), ed.cls, ed.bridge);
+  });
+  return out;
+}
+
+export function keepComponentNear(g: RoadGraph, p: Pt): RoadGraph {
+  const { comp, sizes } = components(g);
+  if (sizes.length <= 1) return g;
+  let near = -1, bd = Infinity;
+  g.nodes.forEach((n, id) => {
+    if (comp[id] < 0) return;
+    const d = Math.hypot(n.x - p.x, n.y - p.y);
+    if (d < bd) { bd = d; near = id; }
+  });
+  const keep = near >= 0 ? comp[near] : sizes.indexOf(Math.max(...sizes));
+  return filterEdges(g, (k) => comp[g.edges[k].a] === keep);
+}

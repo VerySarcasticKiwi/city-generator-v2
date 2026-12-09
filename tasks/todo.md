@@ -121,14 +121,14 @@ Plan: `tasks/plan.md`. Commands assume Vite + Vitest + Playwright (to confirm on
 **Description:** Fill the space between arterials with local streets whose pattern depends on zone and the grid regularity slider: orthogonal grid downtown, curvilinear loops and cul-de-sacs in suburbs, sparse large blocks in industrial areas. Streets join the planar graph.
 
 **Acceptance criteria:**
-- [ ] Downtown block sides fall within 80–120 m (or the agreed style table)
-- [ ] Suburbs contain cul-de-sacs and T-junctions at realistic rates
-- [ ] Graph stays planar and fully connected
+- [x] Downtown block sides fall within 80–120 m (or the agreed style table)
+- [x] Suburbs contain cul-de-sacs and T-junctions at realistic rates
+- [x] Graph stays planar and fully connected
 
 **Verification:**
-- [ ] Tests pass: `npm test`
-- [ ] Build succeeds: `npm run build`
-- [ ] Manual check: each district style is recognisable at a glance
+- [x] Tests pass: `npm test`
+- [x] Build succeeds: `npm run build`
+- [x] Manual check: each district style is recognisable at a glance
 
 **Dependencies:** Tasks 4, 5
 

@@ -1,0 +1,371 @@
+/** Local streets, filled into the areas between arterials in each district's own pattern.
+ *
+ *  - Grid districts get a street lattice clipped to each arterial-bounded area: about 100 m square
+ *    blocks downtown, 100 × 200 m for housing and mixed use, 300 × 400 m for industry. All share one
+ *    module and origin and follow the surrounding arterials, so in regular cities local streets
+ *    line up across arterials and district edges as they do in US grid towns.
+ *  - Suburbs (and organic low-density areas) grow from a few arterial entrances, at least 120 m
+ *    from arterial junctions (access management). Streets curve gently, branch every 110 to 170 m,
+ *    and end in cul-de-sacs or loop back to an existing street when they come within 45 m of it.
+ *  - Streets never cross highways or water, skip parks and rural land, and stay under 12% grade.
+ *    Ends left dangling near another street are joined to it as T-junctions. */
+
+import type { CityParams } from "../../params";
+import type { DensityField } from "../density";
+import type { Terrain } from "../terrain";
+import type { Bounds } from "../types";
+import type { Rng } from "../rng";
+import { Noise2D } from "../noise";
+import { ZONE, type Zoning } from "../zoning";
+import { ROAD_SPECS } from "./classes";
+import { cellIndex, heightAt, isWater, segmentWet } from "./field";
+import { RoadGraph, filterEdges, keepComponentNear, projT, segIntersect, type Pt } from "./graph";
+import { dominantAngle, extractFaces, ringCrossings } from "./faces";
+import { assignElevations } from "./elevation";
+import { LATTICE_M } from "./primary";
+
+/** All grid districts share one lattice module, an eighth of the arterial spacing (about 100 m),
+ * so streets line up across district boundaries and with the arterial grid. Each zone keeps every
+ * n-th line of each family: downtown every line (about 100 × 100 m blocks), housing and mixed use
+ * every other line one way (100 × 200 m), industry 300 × 400 m. */
+export const MODULE_M = LATTICE_M / 8;
+export const GRID_EVERY: Partial<Record<number, [number, number]>> = {
+  [ZONE.cbd]: [1, 1],
+  [ZONE.mixed]: [2, 1],
+  [ZONE.resHigh]: [2, 1],
+  [ZONE.commercial]: [2, 1],
+  [ZONE.resLow]: [2, 1],
+  [ZONE.suburban]: [2, 1],
+  [ZONE.industrial]: [4, 3],
+};
+
+/** Local streets never run closer than this to a parallel road. */
+export const MIN_GAP_M = 45;
+/** Dead-end local streets shorter than this are dropped: real cul-de-sacs serve a few lots on
+ * each side, so they run at least this far from the junction to the turning bulb. */
+export const MIN_STUB_M = 80;
+const SAMPLE_M = 25;
+const STEP_M = 40;
+const MAX_GRADE = ROAD_SPECS.local.maxGrade;
+
+interface Ctx {
+  t: Terrain;
+  z: Zoning;
+  g: RoadGraph;
+  W: number;
+  H: number;
+  rng: Rng;
+  params: CityParams;
+  origin: Pt;
+}
+
+export function buildLocalStreets(
+  primary: RoadGraph, t: Terrain, d: DensityField, zoning: Zoning, bounds: Bounds, params: CityParams, rng: Rng,
+): RoadGraph {
+  const ctx: Ctx = { t, z: zoning, g: primary, W: bounds.widthM, H: bounds.heightM, rng, params, origin: d.centres[0] };
+  const r = params.gridRegularity;
+  const regions = primaryRegions(primary, bounds);
+
+  const gridZones = new Set<number>([ZONE.cbd, ZONE.mixed, ZONE.resHigh, ZONE.commercial, ZONE.industrial]);
+  if (r >= 0.5) gridZones.add(ZONE.resLow);
+  if (r >= 0.85) gridZones.add(ZONE.suburban);
+  const wobble = new Noise2D(rng);
+  for (const rings of regions) addLattice(ctx, rings, gridZones, wobble);
+
+  const organicZones: number[] = [ZONE.suburban];
+  if (r < 0.85) {
+    if (r < 0.5) organicZones.push(ZONE.resLow);
+    growSuburbs(ctx, organicZones, 0.3 + 0.45 * r);
+  }
+  joinDangles(ctx);
+  const g = keepComponentNear(pruneStubs(ctx.g, ctx.W, ctx.H), ctx.origin);
+  assignElevations(g, t);
+  return g;
+}
+
+/* ---------------- Regions between primary roads ---------------- */
+
+/** Areas enclosed by arterials and highways, as ring lists (even-odd). The outside of the network
+ * is the map frame plus the network's outer boundary. */
+function primaryRegions(g: RoadGraph, bounds: Bounds): Pt[][][] {
+  const faces = extractFaces(g);
+  const pts = (ids: number[]) => ids.map((n) => ({ x: g.nodes[n].x, y: g.nodes[n].y }));
+  const out: Pt[][][] = [];
+  const outer: Pt[][] = [[{ x: 0, y: 0 }, { x: bounds.widthM, y: 0 }, { x: bounds.widthM, y: bounds.heightM }, { x: 0, y: bounds.heightM }]];
+  for (const f of faces) {
+    if (f.area > 1) out.push([pts(f.nodes)]);
+    else if (f.area < -1) outer.push(pts(f.nodes));
+  }
+  out.push(outer);
+  return out;
+}
+
+/* ---------------- Grid lattice ---------------- */
+
+function addLattice(ctx: Ctx, rings: Pt[][], gridZones: Set<number>, wobble: Noise2D): void {
+  const { t, z, params } = ctx;
+  const xs = rings.flat().map((p) => p.x), ys = rings.flat().map((p) => p.y);
+  const x0 = Math.max(0, Math.min(...xs)), x1 = Math.min(ctx.W, Math.max(...xs));
+  const y0 = Math.max(0, Math.min(...ys)), y1 = Math.min(ctx.H, Math.max(...ys));
+  if (!regionHasZone(ctx, rings, gridZones, x0, y0, x1, y1)) return;
+
+  const theta = dominantAngle(rings.length > 1 ? rings.slice(1) : rings);
+  const organic = Math.max(0, 0.6 - params.gridRegularity) / 0.6;
+  for (let fam = 0; fam < 2; fam++) {
+    const a = theta + fam * (Math.PI / 2);
+    const dir = { x: Math.cos(a), y: Math.sin(a) };
+    const nrm = { x: -dir.y, y: dir.x };
+    const corners = [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x0, y: y1 }, { x: x1, y: y1 }];
+    const ns = corners.map((c) => (c.x - ctx.origin.x) * nrm.x + (c.y - ctx.origin.y) * nrm.y);
+    const ss = corners.map((c) => (c.x - ctx.origin.x) * dir.x + (c.y - ctx.origin.y) * dir.y);
+    const sMin = Math.min(...ss) - 50, sMax = Math.max(...ss) + 50;
+    for (let k = Math.ceil(Math.min(...ns) / MODULE_M); k * MODULE_M <= Math.max(...ns); k++) {
+      if (k % 8 === 0) continue; // an arterial runs here
+      const off = k * MODULE_M;
+      const A = { x: ctx.origin.x + nrm.x * off + dir.x * sMin, y: ctx.origin.y + nrm.y * off + dir.y * sMin };
+      const B = { x: ctx.origin.x + nrm.x * off + dir.x * sMax, y: ctx.origin.y + nrm.y * off + dir.y * sMax };
+      const ts = ringCrossings(A, B, rings);
+      for (let i = 0; i + 1 < ts.length; i += 2) {
+        const len = (ts[i + 1] - ts[i]) * (sMax - sMin);
+        const n = Math.max(1, Math.ceil(len / SAMPLE_M));
+        const pts: Pt[] = [];
+        for (let s = 0; s <= n; s++) {
+          const u = ts[i] + ((ts[i + 1] - ts[i]) * s) / n;
+          const along = sMin + u * (sMax - sMin);
+          const w = organic * 45 * wobble.noise(along / 600, k * 3.7 + fam * 11.1);
+          pts.push({ x: A.x + (B.x - A.x) * u + nrm.x * w, y: A.y + (B.y - A.y) * u + nrm.y * w });
+        }
+        addStretches(ctx, pts, dir, (p) => {
+          const zone = z.zone[cellIndex(t, p.x, p.y)];
+          const every = gridZones.has(zone) ? GRID_EVERY[zone] : undefined;
+          return !!every && ((k % every[fam]) + every[fam]) % every[fam] === 0;
+        });
+      }
+    }
+  }
+}
+
+function regionHasZone(ctx: Ctx, rings: Pt[][], zones: Set<number>, x0: number, y0: number, x1: number, y1: number): boolean {
+  const step = 60;
+  for (let y = y0 + step / 2; y < y1; y += step) {
+    for (let x = x0 + step / 2; x < x1; x += step) {
+      if (zones.has(ctx.z.zone[cellIndex(ctx.t, x, y)]) && ringCrossings({ x, y }, { x: x1 + 1, y }, rings).length % 2 === 1) return true;
+    }
+  }
+  return false;
+}
+
+/** Keeps runs of sample points that are allowed (zone, land, near no parallel road, gentle) and
+ * adds them as streets in steps of about 50 m. Crossing another road is fine; running alongside
+ * one closer than the minimum gap is not. */
+function addStretches(ctx: Ctx, pts: Pt[], dir: Pt, zoneOk: (p: Pt) => boolean): void {
+  let run: Pt[] = [];
+  const flush = () => {
+    if (run.length >= 3) {
+      for (let k = 0; k + 2 < run.length; k += 2) addLocal(ctx, run[k], run[k + 2]);
+      if (run.length % 2 === 0) addLocal(ctx, run[run.length - 2], run[run.length - 1]);
+    }
+    run = [];
+  };
+  for (const p of pts) {
+    const ok = p.x > 0 && p.y > 0 && p.x < ctx.W && p.y < ctx.H && zoneOk(p) && !isWater(ctx.t, p.x, p.y) && !nearParallelRoad(ctx.g, p, dir, MIN_GAP_M * 0.8);
+    if (!ok) { flush(); continue; }
+    if (run.length) {
+      const q = run[run.length - 1];
+      const grade = Math.abs(heightAt(ctx.t, p.x, p.y) - heightAt(ctx.t, q.x, q.y)) / Math.hypot(p.x - q.x, p.y - q.y);
+      if (grade > MAX_GRADE) { flush(); continue; }
+    }
+    run.push(p);
+  }
+  flush();
+}
+
+/** Adds a local street segment unless it would cross a highway or water. */
+function addLocal(ctx: Ctx, a: Pt, b: Pt): number[] | null {
+  if (segmentWet(ctx.t, a, b) || crossesHighway(ctx.g, a, b)) return null;
+  return ctx.g.addSegment(a, b, "local");
+}
+
+function crossesHighway(g: RoadGraph, a: Pt, b: Pt): boolean {
+  for (const e of g.edgesNear(Math.min(a.x, b.x) - 1, Math.min(a.y, b.y) - 1, Math.max(a.x, b.x) + 1, Math.max(a.y, b.y) + 1)) {
+    const ed = g.edges[e];
+    if (ed.cls !== "highway") continue;
+    if (segIntersect(a, b, g.nodes[ed.a], g.nodes[ed.b])) return true;
+  }
+  return false;
+}
+
+/** True if a road running within 45° of `dir` passes within `within` of p. */
+function nearParallelRoad(g: RoadGraph, p: Pt, dir: Pt, within: number): boolean {
+  for (const e of g.edgesNear(p.x - within, p.y - within, p.x + within, p.y + within)) {
+    const ed = g.edges[e];
+    const A = g.nodes[ed.a], B = g.nodes[ed.b];
+    if (distToSeg(p, A, B) >= within) continue;
+    const len = Math.hypot(B.x - A.x, B.y - A.y) || 1;
+    if (Math.abs(((B.x - A.x) * dir.x + (B.y - A.y) * dir.y) / len) > Math.SQRT1_2) return true;
+  }
+  return false;
+}
+
+function closestOnRoad(g: RoadGraph, p: Pt, within: number, skipNode: number): { q: Pt; d: number; cls: string } | null {
+  let best: { q: Pt; d: number; cls: string } | null = null;
+  for (const e of g.edgesNear(p.x - within, p.y - within, p.x + within, p.y + within)) {
+    const ed = g.edges[e];
+    if (ed.a === skipNode || ed.b === skipNode) continue;
+    const A = g.nodes[ed.a], B = g.nodes[ed.b];
+    const u = Math.min(1, Math.max(0, projT(A, B, p)));
+    const q = { x: A.x + u * (B.x - A.x), y: A.y + u * (B.y - A.y) };
+    const d = Math.hypot(q.x - p.x, q.y - p.y);
+    if (d < within && (!best || d < best.d)) best = { q, d, cls: ed.cls };
+  }
+  return best;
+}
+
+function distToSeg(p: Pt, A: Pt, B: Pt): number {
+  const u = Math.min(1, Math.max(0, projT(A, B, p)));
+  return Math.hypot(A.x + u * (B.x - A.x) - p.x, A.y + u * (B.y - A.y) - p.y);
+}
+
+/* ---------------- Suburban growth ---------------- */
+
+interface Agent {
+  node: number;
+  heading: number;
+  depth: number;
+}
+
+function growSuburbs(ctx: Ctx, zones: number[], pConnect: number): void {
+  const { g, t, z, rng } = ctx;
+  const drift = new Noise2D(rng);
+  const zoneOk = (p: Pt) => p.x > 0 && p.y > 0 && p.x < ctx.W && p.y < ctx.H && zones.includes(z.zone[cellIndex(t, p.x, p.y)]) && !isWater(t, p.x, p.y);
+
+  // Entrances: points along arterials, spaced 250 to 400 m, away from junctions.
+  const queue: Agent[] = [];
+  const primaryEdges = g.edges.map((e, i) => ({ e, i })).filter(({ e }) => e.cls === "arterial");
+  let carry = rng.range(0, 300);
+  for (const { e } of primaryEdges) {
+    const A = g.nodes[e.a], B = g.nodes[e.b];
+    const len = Math.hypot(B.x - A.x, B.y - A.y);
+    let s = carry;
+    while (s < len) {
+      const p = { x: A.x + ((B.x - A.x) * s) / len, y: A.y + ((B.y - A.y) * s) / len };
+      if (!nearJunction(g, p, 120)) {
+        const nx = -(B.y - A.y) / len, ny = (B.x - A.x) / len;
+        for (const side of rng.next() < 0.5 ? [1, -1] : [-1, 1]) {
+          const probe = { x: p.x + nx * side * 60, y: p.y + ny * side * 60 };
+          if (!zoneOk(probe)) continue;
+          const first = { x: p.x + nx * side * STEP_M, y: p.y + ny * side * STEP_M };
+          const ids = addLocal(ctx, p, first);
+          if (ids && ids.length > 1) queue.push({ node: ids[ids.length - 1], heading: Math.atan2(ny * side, nx * side), depth: 0 });
+          break;
+        }
+      }
+      s += rng.range(250, 400);
+    }
+    carry = s - len;
+  }
+
+  let budget = 40_000;
+  while (queue.length && budget > 0) {
+    const a = queue.shift()!;
+    let node = a.node, h = a.heading;
+    let length = 0, sinceBranch = 0, nextBranch = rng.range(110, 170);
+    const maxLen = rng.range(350, 700);
+    const phase = rng.range(0, 100);
+    while (budget-- > 0) {
+      const cur = g.nodes[node];
+      h += 0.12 * drift.noise(cur.x / 300 + phase, cur.y / 300);
+      const next = { x: cur.x + Math.cos(h) * STEP_M, y: cur.y + Math.sin(h) * STEP_M };
+      if (!zoneOk(next)) break;
+      const grade = Math.abs(heightAt(t, next.x, next.y) - heightAt(t, cur.x, cur.y)) / STEP_M;
+      if (grade > MAX_GRADE) break;
+      const hit = closestOnRoad(g, next, MIN_GAP_M, node);
+      if (hit) {
+        // Close to another street: loop into it, or stop here as a cul-de-sac.
+        const ahead = Math.cos(Math.atan2(hit.q.y - cur.y, hit.q.x - cur.x) - h) > 0.5;
+        if (hit.cls !== "highway" && ahead && rng.next() < (hit.cls === "arterial" ? pConnect * 0.3 : pConnect)) addLocal(ctx, cur, hit.q);
+        break;
+      }
+      const ids = addLocal(ctx, cur, next);
+      if (!ids || ids.length < 2) break;
+      node = ids[ids.length - 1];
+      length += STEP_M;
+      sinceBranch += STEP_M;
+      if (sinceBranch >= nextBranch && a.depth < 3) {
+        for (const side of [1, -1]) {
+          if (rng.next() < 0.65) queue.push({ node, heading: h + side * (Math.PI / 2 + rng.range(-0.15, 0.15)), depth: a.depth + 1 });
+        }
+        sinceBranch = 0;
+        nextBranch = rng.range(110, 170);
+      }
+      if (length >= maxLen) break;
+    }
+  }
+}
+
+function nearJunction(g: RoadGraph, p: Pt, r: number): boolean {
+  const n = g.nearestNode(p, r);
+  if (n < 0) return false;
+  // Any node within r with 3+ edges is a junction to keep clear of.
+  for (const e of g.edgesNear(p.x - r, p.y - r, p.x + r, p.y + r)) {
+    for (const v of [g.edges[e].a, g.edges[e].b]) {
+      const q = g.nodes[v];
+      if (g.degree(v) >= 3 && Math.hypot(q.x - p.x, q.y - p.y) < r) return true;
+    }
+  }
+  return false;
+}
+
+/* ---------------- Clean-up ---------------- */
+
+/** Extends local dead ends straight ahead by up to 70 m to meet a nearby street (never a highway). */
+function joinDangles(ctx: Ctx): void {
+  const { g } = ctx;
+  const n0 = g.nodes.length;
+  for (let v = 0; v < n0; v++) {
+    if (g.degree(v) !== 1) continue;
+    const ed = g.edges[g.adj[v][0]];
+    if (ed.cls !== "local") continue;
+    const P = g.nodes[v], Q = g.nodes[ed.a === v ? ed.b : ed.a];
+    const len = Math.hypot(P.x - Q.x, P.y - Q.y) || 1;
+    const dir = { x: (P.x - Q.x) / len, y: (P.y - Q.y) / len };
+    const far = { x: P.x + dir.x * 70, y: P.y + dir.y * 70 };
+    let best: { t: number; q: Pt } | null = null;
+    for (const e of g.edgesNear(Math.min(P.x, far.x), Math.min(P.y, far.y), Math.max(P.x, far.x), Math.max(P.y, far.y))) {
+      const f = g.edges[e];
+      if (f.a === v || f.b === v || f.cls === "highway") continue;
+      const hit = segIntersect(P, far, g.nodes[f.a], g.nodes[f.b]);
+      if (hit && hit.t > 1e-6 && (!best || hit.t < best.t)) best = { t: hit.t, q: { x: P.x + (far.x - P.x) * hit.t, y: P.y + (far.y - P.y) * hit.t } };
+    }
+    if (best && !isWater(ctx.t, best.q.x, best.q.y)) addLocal(ctx, P, best.q);
+  }
+}
+
+/** Drops short local dead ends (lattice fragments and agent stubs), measured along the chain of
+ * local edges from the dead end back to the first junction. Streets that run off the map are
+ * kept, since they continue beyond it. */
+function pruneStubs(g: RoadGraph, W: number, H: number): RoadGraph {
+  const adj: number[][] = g.nodes.map(() => []);
+  g.edges.forEach((e, k) => { adj[e.a].push(k); adj[e.b].push(k); });
+  const drop = new Set<number>();
+  const edgeMargin = 30;
+  g.nodes.forEach((n, start) => {
+    if (adj[start].length !== 1) return;
+    if (n.x < edgeMargin || n.y < edgeMargin || n.x > W - edgeMargin || n.y > H - edgeMargin) return;
+    const chain: number[] = [];
+    let at = start, len = 0, prev = -1;
+    while (adj[at].length <= 2) {
+      const k = adj[at].find((e) => e !== prev);
+      if (k === undefined || g.edges[k].cls !== "local") return;
+      const e = g.edges[k], next = e.a === at ? e.b : e.a;
+      len += Math.hypot(g.nodes[next].x - g.nodes[at].x, g.nodes[next].y - g.nodes[at].y);
+      chain.push(k);
+      if (len >= MIN_STUB_M) return;
+      prev = k;
+      at = next;
+      if (at === start) return;
+    }
+    for (const k of chain) drop.add(k);
+  });
+  return drop.size ? filterEdges(g, (k) => !drop.has(k)) : g;
+}

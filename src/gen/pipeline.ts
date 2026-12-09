@@ -9,6 +9,8 @@ import { shapeWater } from "./water";
 import { buildDensity } from "./density";
 import { buildPrimaryRoads } from "./roads/primary";
 import { buildZoning } from "./zoning";
+import { buildLocalStreets } from "./roads/local";
+import type { RoadGraph } from "./roads/graph";
 
 interface StageContext {
   params: CityParams;
@@ -17,7 +19,7 @@ interface StageContext {
   rng: (name: string) => Rng;
   city: Partial<City>;
   /** Intermediate data passed between stages, not part of the result. */
-  scratch: { grid?: { cellM: number; cols: number; rows: number }; base?: Float32Array };
+  scratch: { grid?: { cellM: number; cols: number; rows: number }; base?: Float32Array; primary?: RoadGraph };
 }
 
 interface Stage {
@@ -82,6 +84,7 @@ export const STAGES: readonly Stage[] = [
     weight: 6,
     run: (ctx) => {
       const g = buildPrimaryRoads(ctx.city.terrain!, ctx.city.density!, ctx.city.bounds!, ctx.params, ctx.rng("primary-roads"));
+      ctx.scratch.primary = g;
       ctx.city.roads = { nodes: g.nodes, edges: g.edges };
     },
   },
@@ -91,6 +94,16 @@ export const STAGES: readonly Stage[] = [
     weight: 3,
     run: (ctx) => {
       ctx.city.zoning = buildZoning(ctx.city.terrain!, ctx.city.density!, ctx.city.roads!, ctx.params, ctx.rng("zoning"));
+    },
+  },
+  {
+    id: "local-streets",
+    label: "Laying out local streets",
+    weight: 8,
+    run: (ctx) => {
+      const c = ctx.city;
+      const g = buildLocalStreets(ctx.scratch.primary!, c.terrain!, c.density!, c.zoning!, c.bounds!, ctx.params, ctx.rng("local-streets"));
+      c.roads = { nodes: g.nodes, edges: g.edges };
     },
   },
   {
