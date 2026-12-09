@@ -32,7 +32,13 @@ Add `?slow=3000` to the URL to insert a 3 s blocking stage in the worker, to che
 
 4. **Centres and density** (`src/gen/density.ts`): the main centre goes on broad flat land, preferring the waterfront and the middle of the map; sub-centres (City centres slider) sit a few km out and apart. Density follows the negative-exponential model from urban economics, D(r) = D0·e^(−b·r), summed over centres, with b from 0.15 to 0.8 per km (Density falloff slider). It is zero on water, cut back on slopes over 5% and almost nil over 25%, and scaled so the total equals the population exactly. Land value adds a waterfront premium.
 
-The map shows elevation tint plus hillshade (drawn 2x steeper so gentle city slopes are visible) and a 1 km grid. The *Map overlay* menu shows population density or land value on an orange ramp with a legend, and dots mark the centres.
+5. **Highways and arterials** (`src/gen/roads/`): a planar road graph (every crossing is a node, endpoints snap within 12 m, no overlapping or sliver-angle duplicates).
+   - *Highways*: one, or two above 60,000 people, cross the map on a least-cost route over terrain, passing 0.5 to 1.2 km from downtown, then smoothed into long curves without steepening the ground or straying onto water. They cross other roads on overpasses.
+   - *Arterials*: at grid regularity 35% and up, a section-line lattice (one-mile lines where people live, half-mile lines in the dense core), bent into organic curves as regularity drops; below 35%, radial roads and rings. Each road stops at steep ground or tries a sideways detour, and bridges water up to 600 m only on main lines.
+   - *Elevations*: roads follow the ground, then relax until no edge exceeds its class grade (6% highway, 8% arterial; AASHTO). Bridges sit 8 m above the water.
+   - Every centre gets a road node, joined to the network; stray fragments are dropped.
+
+The map shows elevation tint plus hillshade (drawn 2x steeper so gentle city slopes are visible) and a 1 km grid. The *Map overlay* menu shows population density or land value on an orange ramp with a legend, and dots mark the centres. Roads are drawn at their real paved width: 35 m highways (4 lanes, shoulders, median) and 18 m arterials (4 lanes plus a turn lane), with darker casings on bridges.
 
 ## Units
 

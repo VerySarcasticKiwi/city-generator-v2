@@ -7,6 +7,7 @@ import type { Bounds, City, GenerateOptions, ProgressEvent } from "./types";
 import { baseHeights, gridFor } from "./terrain";
 import { shapeWater } from "./water";
 import { buildDensity } from "./density";
+import { buildPrimaryRoads } from "./roads/primary";
 
 interface StageContext {
   params: CityParams;
@@ -72,6 +73,15 @@ export const STAGES: readonly Stage[] = [
     weight: 2,
     run: (ctx) => {
       ctx.city.density = buildDensity(ctx.city.terrain!, ctx.params, ctx.rng("density"));
+    },
+  },
+  {
+    id: "primary-roads",
+    label: "Laying out highways and arterials",
+    weight: 6,
+    run: (ctx) => {
+      const g = buildPrimaryRoads(ctx.city.terrain!, ctx.city.density!, ctx.city.bounds!, ctx.params, ctx.rng("primary-roads"));
+      ctx.city.roads = { nodes: g.nodes, edges: g.edges };
     },
   },
   {

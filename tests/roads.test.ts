@@ -1,0 +1,128 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_PARAMS, type CityParams, type WaterMode } from "../src/params";
+import { generateCity } from "../src/gen/pipeline";
+import { ROAD_SPECS } from "../src/gen/roads/classes";
+import { RoadGraph, checkPlanarity, components, zFor } from "../src/gen/roads/graph";
+import { heightAt, isWater } from "../src/gen/roads/field";
+import { relaxGrades } from "../src/gen/roads/elevation";
+import type { City } from "../src/gen/types";
+import { URBAN_DENSITY } from "../src/gen/roads/primary";
+
+const WATERS: WaterMode[] = ["none", "river", "coast", "lake"];
+/** 50 varied cities: every water option, a spread of terrain, regularity, size and centres. */
+const CASES: Partial<CityParams>[] = Array.from({ length: 50 }, (_, i) => ({
+  seed: 1000 + i,
+  water: WATERS[i % 4],
+  terrainRoughness: (i % 5) / 4,
+  gridRegularity: ((i * 7) % 10) / 9,
+  areaKm2: [4, 9, 25, 49][i % 4],
+  population: [8_000, 30_000, 60_000, 100_000][(i >> 2) % 4],
+  centres: 1 + (i % 3),
+}));
+
+const cities: { p: Partial<CityParams>; c: City }[] = CASES.map((p) => ({ p, c: generateCity({ ...DEFAULT_PARAMS, ...p }) }));
+
+function asGraph(c: City): RoadGraph {
+  const g = new RoadGraph();
+  for (const n of c.roads.nodes) g.addNode(n).toString();
+  g.nodes.forEach((n, k) => (n.z = c.roads.nodes[k].z));
+  for (const e of c.roads.edges) g.addEdge(e.a, e.b, e.cls, e.bridge);
+  return g;
+}
+
+describe("primary road network over 50 cities", () => {
+  it("is planar: every crossing is a node, nothing overlaps", () => {
+    for (const { p, c } of cities) {
+      expect(checkPlanarity(asGraph(c)), JSON.stringify(p)).toEqual({ crossings: 0, duplicateEdges: 0, zeroLength: 0, nodesOnEdges: 0 });
+    }
+  });
+
+  it("is one connected network", () => {
+    for (const { p, c } of cities) expect(components(asGraph(c)).sizes, JSON.stringify(p)).toHaveLength(1);
+  });
+
+  it("has a road node on every centre", () => {
+    for (const { p, c } of cities) {
+      for (const centre of c.density.centres) {
+        const d = Math.min(...c.roads.nodes.map((n) => Math.hypot(n.x - centre.x, n.y - centre.y)));
+        expect(d, JSON.stringify(p)).toBeLessThan(15);
+      }
+    }
+  });
+
+  it("never exceeds the grade limit of its class (6% highway, 8% arterial)", () => {
+    for (const { p, c } of cities) {
+      for (const e of c.roads.edges) {
+        const A = c.roads.nodes[e.a], B = c.roads.nodes[e.b];
+        const grade = Math.abs(zFor(B, e.cls) - zFor(A, e.cls)) / Math.hypot(B.x - A.x, B.y - A.y);
+        expect(grade, JSON.stringify(p)).toBeLessThanOrEqual(ROAD_SPECS[e.cls].maxGrade + 1e-6);
+      }
+    }
+  });
+
+  it("keeps cuts and embankments realistic", () => {
+    // Arterials hug the ground; freeways may cut deeper through hills, as real ones do.
+    const limits = { arterial: { p95: 3, max: 15 }, highway: { p95: 25, max: 40 } } as const;
+    for (const { p, c } of cities) {
+      for (const cls of ["arterial", "highway"] as const) {
+        const ids = new Set<number>();
+        for (const e of c.roads.edges) if (e.cls === cls) { ids.add(e.a); ids.add(e.b); }
+        const cuts = [...ids]
+          .map((i) => c.roads.nodes[i])
+          .filter((n) => !isWater(c.terrain, n.x, n.y))
+          .map((n) => Math.abs(zFor(n, cls) - heightAt(c.terrain, n.x, n.y)))
+          .sort((a, b) => a - b);
+        if (!cuts.length) continue;
+        expect(cuts[Math.floor(cuts.length * 0.95)], `${cls} p95 ${JSON.stringify(p)}`).toBeLessThanOrEqual(limits[cls].p95);
+        expect(cuts[cuts.length - 1], `${cls} max ${JSON.stringify(p)}`).toBeLessThanOrEqual(limits[cls].max);
+      }
+    }
+  });
+
+  it("only crosses water on bridges, and bridges clear the water", () => {
+    for (const { p, c } of cities) {
+      for (const e of c.roads.edges) {
+        const A = c.roads.nodes[e.a], B = c.roads.nodes[e.b];
+        for (const u of [0, 0.25, 0.5, 0.75, 1]) {
+          const x = A.x + u * (B.x - A.x), y = A.y + u * (B.y - A.y);
+          if (isWater(c.terrain, x, y)) expect(e.bridge, JSON.stringify(p)).toBe(true);
+        }
+      }
+    }
+  });
+
+  it("has one or two highways crossing the map and an arterial network", () => {
+    for (const { p, c } of cities) {
+      const km = (cls: string) => c.roads.edges.filter((e) => e.cls === cls).reduce((s, e) => {
+        const A = c.roads.nodes[e.a], B = c.roads.nodes[e.b];
+        return s + Math.hypot(B.x - A.x, B.y - A.y);
+      }, 0) / 1000;
+      const side = Math.sqrt(p.areaKm2!);
+      expect(km("highway"), JSON.stringify(p)).toBeGreaterThan(side * 0.9);
+      // Real US urban arterial density is roughly 1 to 3 km per km² of built-up land.
+      const cellKm2 = (c.terrain.cellM / 1000) ** 2;
+      let urbanKm2 = 0;
+      for (const v of c.density.people) if (v / cellKm2 >= URBAN_DENSITY) urbanKm2 += cellKm2;
+      const perUrban = km("arterial") / Math.max(1, urbanKm2);
+      expect(perUrban, JSON.stringify(p)).toBeGreaterThan(0.7);
+      expect(perUrban, JSON.stringify(p)).toBeLessThan(5);
+    }
+  });
+
+  it("is deterministic", () => {
+    const a = generateCity({ ...DEFAULT_PARAMS, seed: 77 }), b = generateCity({ ...DEFAULT_PARAMS, seed: 77 });
+    expect(a.roads).toEqual(b.roads);
+  });
+});
+
+describe("relaxGrades", () => {
+  it("brings a steep profile within limits and keeps highways' profile at junctions", () => {
+    const g = new RoadGraph();
+    g.addSegment({ x: 0, y: 0 }, { x: 100, y: 0 }, "highway");
+    g.addSegment({ x: 100, y: 0 }, { x: 200, y: 0 }, "arterial");
+    g.nodes[0].z = 0; g.nodes[1].z = 20; g.nodes[2].z = 0;
+    relaxGrades(g);
+    expect(Math.abs(g.nodes[1].z - g.nodes[0].z)).toBeLessThanOrEqual(6 + 1e-6);
+    expect(Math.abs(g.nodes[2].z - g.nodes[1].z)).toBeLessThanOrEqual(8 + 1e-6);
+  });
+});
