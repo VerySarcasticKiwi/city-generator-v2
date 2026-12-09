@@ -17,6 +17,7 @@ self.onmessage = (e: MessageEvent<WorkerRequest>) => {
       city.terrain.water.buffer,
       city.density.people.buffer,
       city.density.landValue.buffer,
+      city.zoning.zone.buffer,
     ];
     post({ type: "done", id: req.id, city, elapsedMs: performance.now() - t0 }, transfer);
   } catch (err) {

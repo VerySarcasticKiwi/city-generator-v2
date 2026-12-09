@@ -2,6 +2,7 @@ import type { CityParams } from "../params";
 import type { Terrain } from "./terrain";
 import type { DensityField } from "./density";
 import type { RoadGraph } from "./roads/graph";
+import type { Zoning } from "./zoning";
 
 /** World coordinates are metres. x grows east, y grows north, origin at the south-west corner. */
 export interface Bounds {
@@ -16,6 +17,7 @@ export interface City {
   terrain: Terrain;
   density: DensityField;
   roads: RoadNetwork;
+  zoning: Zoning;
 }
 
 /** Plain-data road network (survives postMessage). */

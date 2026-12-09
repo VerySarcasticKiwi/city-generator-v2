@@ -42,7 +42,20 @@ function applyOverlay() {
   const kind = overlaySelect.value as OverlayKind;
   const img = map.setOverlay(kind);
   legend.hidden = !img;
-  if (img) {
+  legend.classList.toggle("categorical", !!img?.categories);
+  const cats = legend.querySelector<HTMLUListElement>(".cats")!;
+  cats.innerHTML = "";
+  if (img?.categories) {
+    legend.querySelector(".title")!.textContent = "Zoning";
+    for (const c of img.categories) {
+      const li = document.createElement("li");
+      const sw = document.createElement("span");
+      sw.className = "sw";
+      sw.style.background = c.color;
+      li.append(sw, document.createTextNode(c.label));
+      cats.append(li);
+    }
+  } else if (img) {
     legend.querySelector(".title")!.textContent = kind === "density" ? "Population density (people/km²)" : "Land value (relative)";
     legend.querySelector(".hi")!.textContent = kind === "density" ? img.max.toLocaleString("en-US") : "High";
     legend.querySelector(".lo")!.textContent = kind === "density" ? "0" : "Low";

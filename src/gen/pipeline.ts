@@ -8,6 +8,7 @@ import { baseHeights, gridFor } from "./terrain";
 import { shapeWater } from "./water";
 import { buildDensity } from "./density";
 import { buildPrimaryRoads } from "./roads/primary";
+import { buildZoning } from "./zoning";
 
 interface StageContext {
   params: CityParams;
@@ -82,6 +83,14 @@ export const STAGES: readonly Stage[] = [
     run: (ctx) => {
       const g = buildPrimaryRoads(ctx.city.terrain!, ctx.city.density!, ctx.city.bounds!, ctx.params, ctx.rng("primary-roads"));
       ctx.city.roads = { nodes: g.nodes, edges: g.edges };
+    },
+  },
+  {
+    id: "zoning",
+    label: "Zoning districts",
+    weight: 3,
+    run: (ctx) => {
+      ctx.city.zoning = buildZoning(ctx.city.terrain!, ctx.city.density!, ctx.city.roads!, ctx.params, ctx.rng("zoning"));
     },
   },
   {

@@ -38,7 +38,9 @@ Add `?slow=3000` to the URL to insert a 3 s blocking stage in the worker, to che
    - *Elevations*: roads follow the ground, then relax until no edge exceeds its class grade (6% highway, 8% arterial; AASHTO). Bridges sit 8 m above the water.
    - Every centre gets a road node, joined to the network; stray fragments are dropped.
 
-The map shows elevation tint plus hillshade (drawn 2x steeper so gentle city slopes are visible) and a 1 km grid. The *Map overlay* menu shows population density or land value on an orange ramp with a legend, and dots mark the centres. Roads are drawn at their real paved width: 35 m highways (4 lanes, shoulders, median) and 18 m arterials (4 lanes plus a turn lane), with darker casings on bridges.
+6. **Zoning** (`src/gen/zoning.ts`): one zone per land cell, allocated in the order real towns sort land. Downtown grows from the main centre over the best land values (0.2 km² for small towns up to 1 km² at 100,000 people), with a 250 m mixed-use ring and main-street nodes at sub-centres. Industry takes flat, cheaper land near highways and working water, at least 500 m from downtown, up to the Industrial share. Parks take unbuildable slopes, the steepest and lowest-lying land, and shorelines, plus neighbourhood parks, up to the Green space share. Commercial strips run one lot (90 m) deep along arterials, favouring busy intersections. The rest is housing by density: apartments above 3,000 people/km², small-lot homes above 1,200, suburbs below. The urban edge moves out with the Suburban sprawl slider; beyond it is rural. A majority filter turns speckles into coherent districts.
+
+The map shows elevation tint plus hillshade (drawn 2x steeper so gentle city slopes are visible) and a 1 km grid. The *Map overlay* menu shows population density or land value on an orange ramp, or zoning in US planning colours (APA LBCS), each with a legend, and dots mark the centres. Roads are drawn at their real paved width: 35 m highways (4 lanes, shoulders, median) and 18 m arterials (4 lanes plus a turn lane), with darker casings on bridges.
 
 ## Units
 
