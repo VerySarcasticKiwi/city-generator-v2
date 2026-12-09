@@ -51,7 +51,7 @@ export const ZONE_LABELS: Record<ZoneId, string> = {
   7: "Industrial",
   8: "Parks",
   9: "Rural",
-  10: "Rail & airport",
+  10: "Rail, port & airport",
 };
 
 export interface Zoning {

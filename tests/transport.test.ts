@@ -7,12 +7,14 @@ import { heightAt, isWater } from "../src/gen/roads/field";
 import { ZONE } from "../src/gen/zoning";
 import { RAIL_MAX_GRADE } from "../src/gen/special/rail";
 import { RUNWAY_MAX_GRADE, airportLayout } from "../src/gen/special/airport";
+import { WATER } from "../src/gen/terrain";
 
 const CASES: Partial<CityParams>[] = [
   { seed: 1 },
   { seed: 4, water: "coast" },
   { seed: 6, terrainRoughness: 0.9 },
   { seed: 5, population: 10_000, areaKm2: 10 },
+  { seed: 12, water: "lake" },
 ];
 const cities = CASES.map((p) => ({ p, c: generateCity({ ...DEFAULT_PARAMS, ...p }, { until: "buildings" }) }));
 const tag = (p: Partial<CityParams>) => JSON.stringify(p);
@@ -152,6 +154,54 @@ describe("airport", () => {
         const [A, B] = a.axis;
         expect(at((A[0] + B[0]) / 2, (A[1] + B[1]) / 2), tag(p)).toBe(ZONE.transport);
       }
+    }
+  });
+});
+
+describe("port", () => {
+  const open = (c: (typeof cities)[0]["c"], x: number, y: number) => {
+    const t = c.terrain;
+    const w = t.water[Math.floor(y / t.cellM) * t.cols + Math.floor(x / t.cellM)];
+    return w === WATER.sea || w === WATER.lake;
+  };
+
+  it("is built on the coast and big lakes, not on rivers or inland", () => {
+    for (const { p, c } of cities) {
+      const shore = p.water === "coast" || p.water === "lake";
+      if (!shore) expect(c.transport.port, tag(p)).toBeNull();
+    }
+    expect(cities.filter(({ c }) => c.transport.port).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("faces open water with its cranes and piers, on mostly dry land, away from downtown", () => {
+    for (const { p, c } of cities) {
+      const port = c.transport.port;
+      if (!port) continue;
+      for (const k of port.cranes) expect(open(c, k.tip[0], k.tip[1]), tag(p)).toBe(true);
+      for (const pier of port.piers) {
+        const mid: [number, number] = [(pier[0][0] + pier[1][0] + pier[2][0] + pier[3][0]) / 4, (pier[0][1] + pier[1][1] + pier[2][1] + pier[3][1]) / 4];
+        expect(open(c, mid[0], mid[1]), tag(p)).toBe(true);
+      }
+      const cx = port.site.reduce((s, q) => s + q[0], 0) / 4, cy = port.site.reduce((s, q) => s + q[1], 0) / 4;
+      expect(open(c, cx, cy), tag(p)).toBe(false);
+      const centre = c.density.centres[0];
+      expect(Math.hypot(cx - centre.x, cy - centre.y), tag(p)).toBeGreaterThan(1000);
+      for (const s of port.stacks) expect(pointInRing([s.x, s.y], port.site), tag(p)).toBe(true);
+    }
+  });
+
+  it("keeps local streets, lots and other districts out", () => {
+    for (const { p, c } of cities) {
+      const port = c.transport.port;
+      if (!port) continue;
+      const { nodes, edges } = c.roads;
+      for (const e of edges) {
+        if (e.cls !== "local") continue;
+        const A = nodes[e.a], B = nodes[e.b];
+        expect(pointInRing([(A.x + B.x) / 2, (A.y + B.y) / 2], port.site), tag(p)).toBe(false);
+      }
+      for (const q of c.parcels.slice(0, 4000)) expect(q.outer.every((v) => pointInRing(v, port.site)), tag(p)).toBe(false);
+      if (c.transport.airport) for (const v of c.transport.airport.site) expect(pointInRing(v, port.site), tag(p)).toBe(false);
     }
   });
 });
