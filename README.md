@@ -34,7 +34,7 @@ Add `?slow=3000` to the URL to insert a 3 s blocking stage in the worker, to che
 
 5. **Highways and arterials** (`src/gen/roads/`): a planar road graph (every crossing is a node, endpoints snap within 12 m, no overlapping or sliver-angle duplicates).
    - *Highways*: one, or two above 60,000 people, cross the map on a least-cost route over terrain, passing 0.5 to 1.2 km from downtown, then smoothed into long curves without steepening the ground or straying onto water. They cross other roads on overpasses.
-   - *Arterials*: at grid regularity 35% and up, a section-line lattice (one-mile lines where people live, half-mile lines in the dense core), bent into organic curves as regularity drops; below 35%, radial roads and rings. Each road stops at steep ground or tries a sideways detour, and bridges water up to 600 m only on main lines.
+   - *Arterials*: at grid regularity 35% and up, a section-line lattice (one-mile lines where people live, half-mile lines in the dense core), bent into organic curves as regularity drops; below 35%, curving radial roads tied together by staggered cross streets that follow the ground (no ring roads, as in older organic towns). Each road stops at steep ground or tries a sideways detour, and bridges water up to 600 m only on main lines.
    - *Elevations*: roads follow the ground, then relax until no edge exceeds its class grade (6% highway, 8% arterial; AASHTO). Bridges sit 8 m above the water.
    - Every centre gets a road node, joined to the network; stray fragments are dropped.
 

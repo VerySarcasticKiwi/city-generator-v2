@@ -127,29 +127,54 @@ function addRadial(ctx: Ctx, params: CityParams): void {
   const n = 5 + Math.round(((0.35 - params.gridRegularity) / 0.35) * 3);
   const start = rng.range(0, Math.PI * 2);
   const diag = Math.hypot(ctx.W, ctx.H);
+  const radials: Pt[][] = [];
   for (let i = 0; i < n; i++) {
     const heading = start + (i * 2 * Math.PI) / n + rng.range(-0.2, 0.2);
     const pts = walkAgent(ctx, main, heading, Math.ceil(diag / STEP_M));
     growAlong(ctx, pts, { threshold: i < 2 ? 0 : URBAN_DENSITY, bridges: i < 3, lateral: null });
+    radials.push(pts);
   }
-  const wobble = new Noise2D(rng);
-  for (const radius of [1000, 2000, 3200]) {
-    const steps = Math.ceil((2 * Math.PI * radius) / STEP_M);
-    const ring: Pt[] = [];
-    for (let s = 0; s <= steps; s++) {
-      const a = (s / steps) * Math.PI * 2;
-      const rr = radius * (1 + 0.12 * wobble.noise(Math.cos(a) * 1.3 + radius, Math.sin(a) * 1.3));
-      ring.push({ x: main.x + Math.cos(a) * rr, y: main.y + Math.sin(a) * rr });
+  addRadialConnectors(ctx, radials);
+}
+
+/** Older, organic towns have no ring roads: neighbouring radials are tied together by cross
+ * streets that meet them at different distances (staggered T-junctions) and wind with the ground.
+ * Each pair of adjacent radials gets up to two connectors, at independently chosen distances,
+ * routed over the terrain, kept only where people live. */
+function addRadialConnectors(ctx: Ctx, radials: Pt[][]): void {
+  const { rng, g, t, d } = ctx;
+  const onRoad = (p: Pt) => g.nearestNode(p, SNAP_M_ON_ROAD) >= 0;
+  const pointAt = (pts: Pt[], dist: number) => pts[Math.min(pts.length - 1, Math.round(dist / STEP_M))];
+  for (let i = 0; i < radials.length; i++) {
+    const A = radials[i], B = radials[(i + 1) % radials.length];
+    for (const base of [rng.range(800, 1400), rng.range(1900, 2900)]) {
+      // Different distance on each side, so connectors are not arcs of a circle.
+      const p = pointAt(A, base * rng.range(0.85, 1.15));
+      const q = pointAt(B, base * rng.range(0.85, 1.15));
+      if (!p || !q || !onRoad(p) || !onRoad(q)) continue;
+      const straight = Math.hypot(q.x - p.x, q.y - p.y);
+      if (straight < 300 || straight > 3000) continue;
+      const path = route(t, d, p, q, ctx.W, ctx.H, { cellM: 30, maxGrade: ROAD_SPECS.arterial.maxGrade * 0.8, waterCost: 50, densityAvoid: 0 });
+      const coarse = resample(path, STEP_M);
+      const pts = relaxCurve(coarse, 12, (q) => !isWater(t, q.x, q.y));
+      const length = pts.length * STEP_M;
+      if (length > straight * 1.8) continue; // too much of a detour to be a real cross street
+      const mid = pts[pts.length >> 1];
+      if (densityAt(t, d, mid.x, mid.y) < URBAN_DENSITY * 1.5) continue;
+      growAlong(ctx, pts, { threshold: URBAN_DENSITY, bridges: false, lateral: null });
     }
-    growAlong(ctx, ring, { threshold: URBAN_DENSITY * 1.6, bridges: false, lateral: null });
   }
 }
+
+/** A radial point counts as built if a road node sits within this distance. */
+const SNAP_M_ON_ROAD = 15;
 
 /** Steers a road outward, choosing at each step the heading with the gentlest grade that stays
  * close to the intended direction. */
 function walkAgent(ctx: Ctx, from: Pt, heading: number, steps: number): Pt[] {
   const pts = [from];
   let h = heading, p = from;
+  const drift = new Noise2D(ctx.rng);
   const max = ROAD_SPECS.arterial.maxGrade;
   for (let s = 0; s < steps; s++) {
     let best: { score: number; h: number; q: Pt } | null = null;
@@ -160,7 +185,11 @@ function walkAgent(ctx: Ctx, from: Pt, heading: number, steps: number): Pt[] {
       const grade = wet ? 0 : Math.abs(heightAt(ctx.t, q.x, q.y) - heightAt(ctx.t, p.x, p.y)) / STEP_M;
       let dev = Math.abs(nh - heading) % (2 * Math.PI);
       if (dev > Math.PI) dev = 2 * Math.PI - dev;
-      const score = grade / max + 0.25 * Math.abs(dh) / 0.42 + 0.8 * dev / (Math.PI / 4) + (wet ? 0.5 : 0);
+      // The goal heading wanders slowly (old roads followed property lines and ridges).
+      const want = 0.35 * drift.noise(s / 25, 0.5);
+      let off = nh - (heading + want);
+      off = Math.atan2(Math.sin(off), Math.cos(off));
+      const score = grade / max + 0.25 * Math.abs(dh) / 0.42 + 0.4 * Math.abs(off) / (Math.PI / 4) + 0.6 * Math.max(0, dev - 0.5) + (wet ? 0.5 : 0);
       if (!best || score < best.score) best = { score, h: nh, q };
     }
     h = best!.h;
