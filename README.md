@@ -59,6 +59,15 @@ The buttons at the top right switch between the flat map and a 2.5D view without
 - **Share links** (`src/share.ts`): the address bar always holds the seed and every parameter (`?v=1&seed=…&pop=…`), so reloading or sending the page rebuilds the identical city. **Copy link** also stores the view: 2D or 2.5D, centre, zoom, tilt and turn. Hand-edited values are clamped to the slider ranges. `v` is the link format version.
 - **PNG export** (`src/export/png.ts`): **Save PNG** re-renders the current view off screen at 1×, 2× or 4× the map size, limited by the GPU's largest texture. Detail such as markings and rails is chosen for the finer resolution. A scale bar and a caption with the seed, population and area are added in the corner.
 
+## CI and deployment
+
+- **CI** (`.github/workflows/ci.yml`) runs on every pull request and every push to main. It runs a type check, the unit tests and the production build, then the end-to-end browser test: views, share-link round trip and PNG export. Its screenshots and PNGs are uploaded as an artifact.
+- **Deploy** (`.github/workflows/deploy.yml`) publishes `dist/` to GitHub Pages after CI passes on main. The site is static and client-only (`base: "./"`), so it works at any path. Two one-time settings are needed:
+  1. **Pages:** in Settings > Pages, set Source to "GitHub Actions".
+  2. **Block failing merges:** in Settings > Branches, add a rule for `main` that requires the "CI / test" check.
+
+  GitHub only offers both on public repositories or with GitHub Pro. While the repository is private on the free plan, the deploy job skips itself.
+
 ## Performance
 
 Measured on the largest allowed city (100,000 people, 70 km², coast: 31,000 buildings, 109,000 trees):
