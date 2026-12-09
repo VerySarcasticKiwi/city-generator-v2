@@ -30,6 +30,19 @@
       </div>
     </aside>
     <main id="map" aria-label="City map">
+      <div id="view-controls" role="toolbar" aria-label="View">
+        <div class="seg">
+          <button id="view-2d" type="button" aria-pressed="true">2D</button>
+          <button id="view-3d" type="button" aria-pressed="false">2.5D</button>
+        </div>
+        <div class="orbit" hidden>
+          <button id="rot-left" type="button" aria-label="Turn left" title="Turn left">⟲</button>
+          <button id="rot-right" type="button" aria-label="Turn right" title="Turn right">⟳</button>
+          <button id="tilt-more" type="button" aria-label="Tilt more" title="Tilt more">◢</button>
+          <button id="tilt-less" type="button" aria-label="Tilt less" title="Tilt less">◣</button>
+        </div>
+        <p class="hint" hidden>Shift-drag or right-drag to turn and tilt</p>
+      </div>
       <div id="scale-bar" aria-hidden="true"><div class="bar"></div><span class="label"></span></div>
       <div id="legend" hidden>
         <div class="title"></div>

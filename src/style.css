@@ -28,3 +28,10 @@ button:disabled { cursor: default; }
 #legend .cats li { display: flex; align-items: center; gap: 5px; color: #1d2430; }
 #legend .cats .sw { width: 12px; height: 12px; border-radius: 2px; flex: none; box-shadow: inset 0 0 0 1px rgba(0,0,0,.15); }
 #legend.categorical .ramp, #legend.categorical .ticks { display: none; }
+#view-controls { position: absolute; top: 12px; right: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+#view-controls .seg, #view-controls .orbit { display: flex; background: #fff; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,.25); overflow: hidden; }
+#view-controls .orbit[hidden], #view-controls .hint[hidden] { display: none; }
+#view-controls button { flex: none; min-width: 40px; padding: 6px 10px; border: none; border-right: 1px solid #d5d9de; background: #fff; color: #1d2430; }
+#view-controls button:last-child { border-right: none; }
+#view-controls button[aria-pressed="true"] { background: #1d2430; color: #fff; }
+#view-controls .hint { margin: 0; font-size: 12px; background: rgba(255,255,255,.85); padding: 3px 6px; border-radius: 3px; color: #4a5566; }

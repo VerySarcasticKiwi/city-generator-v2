@@ -46,9 +46,10 @@ interface Rule {
 }
 
 /** US building types by zone. Setbacks follow typical zoning codes; floor heights are 3 m for
- * homes, 3.5 to 4 m for offices and shops, 8 m for single-storey industrial sheds. */
+ * homes, 3.5 to 4.5 m for offices and shops, 8 m for single-storey industrial sheds, so a
+ * 10-floor building stands 30 to 40 m. */
 export const BUILDING_RULES: Partial<Record<number, Rule>> = {
-  [ZONE.cbd]: { kind: "office", front: [0.3, 0.6], side: 0.3, rear: 3, width: [8, Infinity], depth: [30, 60], floors: [2, 60], floorM: 4 },
+  [ZONE.cbd]: { kind: "office", front: [0.3, 0.6], side: 0.3, rear: 3, width: [8, Infinity], depth: [30, 60], floors: [2, 60], floorM: 3.8 },
   [ZONE.mixed]: { kind: "mixed", front: [0.3, 1], side: 0.3, rear: 6, width: [8, Infinity], depth: [12, 25], floors: [2, 6], floorM: 3.5 },
   [ZONE.resHigh]: { kind: "apartment", front: [5, 8], side: 3, rear: 6, width: [15, 45], depth: [12, 18], floors: [2, 12], floorM: 3 },
   [ZONE.resLow]: { kind: "house", front: [4, 7], side: 1, rear: 6, width: [6, 11], depth: [9, 14], floors: [1, 3], floorM: 3 },

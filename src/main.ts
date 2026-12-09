@@ -4,12 +4,16 @@ import { CancelledError, GeneratorClient } from "./gen/client";
 import { MapView } from "./render/MapView";
 import { buildParamForm } from "./ui/Sliders";
 import { pickScaleBar } from "./ui/scaleBar";
+import { bindViewControls } from "./ui/ViewToggle";
 import { RAMP_CSS, type OverlayKind } from "./render/overlays";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 const map = new MapView($("map"));
 const client = new GeneratorClient();
+bindViewControls(map);
+// Test hook for the end-to-end checks.
+(window as unknown as { __map: MapView }).__map = map;
 
 const derived = $<HTMLParagraphElement>("derived");
 const generateBtn = $<HTMLButtonElement>("generate");
