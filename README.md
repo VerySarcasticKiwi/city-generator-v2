@@ -49,9 +49,25 @@ The map shows elevation tint plus hillshade (drawn 2x steeper so gentle city slo
 
 ## 2D and 2.5D views
 
-The buttons at the top right switch between the flat map and a 2.5D view without regenerating. In 2.5D buildings rise to their true height (houses 3 m a floor with 6:12 gable or hip roofs, offices 3.8 m a floor, sheds 8 m), lit by a mid-afternoon sun from the south-south-west that casts shadows. Drag to pan, scroll to zoom (both keep the ground under the pointer fixed), and Shift-drag or right-drag to turn and tilt (up to 60°), or use the turn and tilt buttons. All buildings are one merged mesh, a single draw call; the largest allowed city stays under a million triangles.
+The buttons at the top right switch between the flat map and a 2.5D view without regenerating. In 2.5D buildings rise to their true height (houses 3 m a floor with 6:12 gable or hip roofs, offices 3.8 m a floor, sheds 8 m), lit by an afternoon sun from the west-south-west that casts shadows. Drag to pan, scroll to zoom (both keep the ground under the pointer fixed), and Shift-drag or right-drag to turn and tilt (up to 60°), or use the turn and tilt buttons. 
 
 `npm run e2e` builds the app and drives it in headless Chromium: generate, switch views, turn, tilt, pan, and check that nothing regenerates and no errors are logged. Screenshots go to `e2e/out/`.
+
+## Performance
+
+Measured on the largest allowed city (100,000 people, 70 km², coast: 31,000 buildings, 109,000 trees):
+
+| View | Triangles per frame | Draw calls |
+|---|---|---|
+| 2D, whole city | 1.75 M | 310 |
+| 2D, zoomed in (0.5 m/px) | 0.25 M | 52 |
+| 2.5D, whole city | 2.1 M (was 22 M) | 660 |
+| 2.5D, zoomed in (0.5 m/px) | 2.4 M | 170 |
+
+- **Spatial tiles** (`src/render/tiles.ts`): roads, lots, buildings and rail are split into 1.5 km tiles, and trees into 750 m tiles. A zoomed-in view only draws the tiles on screen.
+- **Level of detail for trees** (`NatureLayer.ts`): crowns have 80 faces close up and 20 at mid zoom. Beyond 2.5 m per pixel they have 8 faces, with no trunks and no shadows. Each level is built the first time it is needed.
+- **Shadows:** the shadow camera follows the view, plus 300 m for long tower shadows. Shadows are sharp when zoomed in, and the shadow pass skips tiles that are off screen.
+- **Memory:** the generator finishes the largest city inside a 192 MB heap, and the page holds about 215 MB in 2.5D, within the 512 MB budget (`src/gen/budget.ts`). On a device that reports little memory (`navigator.deviceMemory`), large sizes show a warning under the sliders. An allocation failure in the worker reads "Ran out of memory… try a smaller area" rather than a raw error.
 
 ## Textures
 

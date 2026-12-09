@@ -1,6 +1,7 @@
 import "./style.css";
 import { DEFAULT_PARAMS, deriveInfo } from "./params";
 import { CancelledError, GeneratorClient } from "./gen/client";
+import { friendlyError, memoryWarning } from "./gen/budget";
 import { MapView } from "./render/MapView";
 import { buildParamForm } from "./ui/Sliders";
 import { pickScaleBar } from "./ui/scaleBar";
@@ -24,8 +25,10 @@ const progressLabel = $<HTMLSpanElement>("progress-label");
 
 const form = buildParamForm($("params"), DEFAULT_PARAMS, (p) => {
   const info = deriveInfo(p);
-  derived.textContent = `Density: ${Math.round(info.densityPerKm2).toLocaleString("en-US")} people/km².` + (info.warning ? ` ${info.warning}` : "");
-  derived.classList.toggle("warn", !!info.warning);
+  const mem = memoryWarning(p, (navigator as Navigator & { deviceMemory?: number }).deviceMemory);
+  const warning = [info.warning, mem].filter(Boolean).join(" ");
+  derived.textContent = `Density: ${Math.round(info.densityPerKm2).toLocaleString("en-US")} people/km².` + (warning ? ` ${warning}` : "");
+  derived.classList.toggle("warn", !!warning);
 });
 
 // Scale bar
@@ -92,7 +95,7 @@ async function generate() {
     applyOverlay();
     progressLabel.textContent = `Generated in ${(elapsedMs / 1000).toFixed(2)} s`;
   } catch (e) {
-    progressLabel.textContent = e instanceof CancelledError ? "Cancelled" : `Error: ${(e as Error).message}`;
+    progressLabel.textContent = e instanceof CancelledError ? "Cancelled" : `Error: ${friendlyError((e as Error).message)}`;
   } finally {
     setBusy(false);
   }
