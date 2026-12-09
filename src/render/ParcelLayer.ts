@@ -11,21 +11,25 @@ export const PARCEL_FILL: Record<number, number> = {
   [ZONE.resHigh]: 0xe6ddd0,
   [ZONE.resLow]: 0xece5d8,
   [ZONE.suburban]: 0xefeadf,
-  [ZONE.commercial]: 0xecd8d2,
-  [ZONE.industrial]: 0xdfd7e2,
+  // Paved: retail lots are mostly parking, industrial lots are yards.
+  [ZONE.commercial]: 0xb9b9b7,
+  [ZONE.industrial]: 0xcac7c1,
   [ZONE.park]: 0xc5e0ab,
   [ZONE.rural]: 0xe6e8cc,
 };
 const LINE = 0xb9ae9c;
+/** Downtown lots with no building are surface parking, as in most small US downtowns. */
+const PARKING = 0xa3a6aa;
 /** Property lines show below this many metres per screen pixel. */
 export const LOT_LINES_MAX_MPP = 2.5;
 
 /** `ground` (browser only) is a subtle texture tile of `groundTileM` metres laid over the fills. */
-export function buildParcelLayer(parcels: Parcel[], ground?: THREE.Texture, groundTileM = 20): { group: THREE.Group; lines: THREE.LineSegments } {
+export function buildParcelLayer(parcels: Parcel[], ground?: THREE.Texture, groundTileM = 20, built?: Set<number>): { group: THREE.Group; lines: THREE.LineSegments } {
   const pos: number[] = [], col: number[] = [], line: number[] = [];
   const c = new THREE.Color();
-  for (const p of parcels) {
-    c.setHex(PARCEL_FILL[p.zone] ?? 0xeeeeee, THREE.SRGBColorSpace);
+  parcels.forEach((p, i) => {
+    const parking = built && !built.has(i) && (p.zone === ZONE.cbd || p.zone === ZONE.mixed);
+    c.setHex(parking ? PARKING : PARCEL_FILL[p.zone] ?? 0xeeeeee, THREE.SRGBColorSpace);
     const contour = p.outer.map(([x, y]) => new THREE.Vector2(x, y));
     const holes = p.holes.map((h) => h.map(([x, y]) => new THREE.Vector2(x, y)));
     const all = [...contour, ...holes.flat()];
@@ -41,7 +45,7 @@ export function buildParcelLayer(parcels: Parcel[], ground?: THREE.Texture, grou
         line.push(a[0], a[1], 0.06, b[0], b[1], 0.06);
       }
     }
-  }
+  });
   const fillGeo = new THREE.BufferGeometry();
   fillGeo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   fillGeo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
