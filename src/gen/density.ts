@@ -8,6 +8,7 @@ import type { CityParams } from "../params";
 import type { Rng } from "./rng";
 import { Noise2D } from "./noise";
 import { WATER, type Terrain } from "./terrain";
+import { distanceTransform } from "./raster";
 
 export interface Centre {
   x: number;
@@ -58,40 +59,9 @@ export function slopeSuitability(s: number): number {
   return 0.05;
 }
 
-/** Distance in metres from each cell to the nearest water cell (two-pass chamfer transform). */
+/** Distance in metres from each cell to the nearest water cell. */
 export function distanceToWater(t: Terrain): Float32Array {
-  const { cols, rows, cellM, water } = t;
-  const INF = 1e9;
-  const d = new Float32Array(cols * rows);
-  for (let k = 0; k < d.length; k++) d[k] = water[k] === WATER.land ? INF : 0;
-  const a = cellM, b = cellM * Math.SQRT2;
-  for (let j = 0; j < rows; j++) {
-    for (let i = 0; i < cols; i++) {
-      const k = j * cols + i;
-      let v = d[k];
-      if (i > 0) v = Math.min(v, d[k - 1] + a);
-      if (j > 0) {
-        v = Math.min(v, d[k - cols] + a);
-        if (i > 0) v = Math.min(v, d[k - cols - 1] + b);
-        if (i < cols - 1) v = Math.min(v, d[k - cols + 1] + b);
-      }
-      d[k] = v;
-    }
-  }
-  for (let j = rows - 1; j >= 0; j--) {
-    for (let i = cols - 1; i >= 0; i--) {
-      const k = j * cols + i;
-      let v = d[k];
-      if (i < cols - 1) v = Math.min(v, d[k + 1] + a);
-      if (j < rows - 1) {
-        v = Math.min(v, d[k + cols] + a);
-        if (i < cols - 1) v = Math.min(v, d[k + cols + 1] + b);
-        if (i > 0) v = Math.min(v, d[k + cols - 1] + b);
-      }
-      d[k] = v;
-    }
-  }
-  return d;
+  return distanceTransform((k) => t.water[k] !== WATER.land, t.cols, t.rows, t.cellM);
 }
 
 /** Smooth 0..1 bonus for land near water: peaks 100 to 600 m from the shore. */

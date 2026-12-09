@@ -124,7 +124,7 @@ Details, acceptance criteria and verification are in `tasks/todo.md`.
 ### Phase 2: Road network (highest risk, done early)
 - [x] Task 3: Population density field and city centres
 - [x] Task 4: Highways and arterials grown over terrain
-- [ ] Task 5: District and zoning map
+- [x] Task 5: District and zoning map
 - [ ] Task 6: Local streets in district-specific styles
 - [ ] Task 7: Realism metrics harness for road networks
 

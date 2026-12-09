@@ -2,8 +2,9 @@
  * Orange, because blue already means water on this map. */
 
 import type { City } from "../gen/types";
+import { ZONE_LABELS, type ZoneId } from "../gen/zoning";
 
-export type OverlayKind = "none" | "density" | "landValue";
+export type OverlayKind = "none" | "density" | "landValue" | "zoning";
 
 /** Orange ramp, light to dark, ending at a deep burnt orange. */
 const RAMP: [number, number, number][] = [
@@ -37,9 +38,48 @@ export interface OverlayImage {
   /** Legend: value at the dark end, and its label. */
   max: number;
   unit: string;
+  /** For categorical overlays: legend entries in display order. */
+  categories?: { label: string; color: string }[];
+}
+
+/** Zoning colours follow the US planning convention (APA Land-Based Classification Standards):
+ * yellows for housing, darker with density; reds for commerce; purple for industry; green for parks. */
+export const ZONE_COLORS: Record<Exclude<ZoneId, 0>, [number, number, number]> = {
+  1: [0x8b, 0x1a, 0x1a],
+  2: [0xd9, 0x76, 0x3a],
+  3: [0xc9, 0x9a, 0x1e],
+  4: [0xe8, 0xd0, 0x5c],
+  5: [0xf6, 0xec, 0xae],
+  6: [0xdc, 0x4a, 0x4a],
+  7: [0x8e, 0x6b, 0xb8],
+  8: [0x4f, 0x9a, 0x45],
+  9: [0xe4, 0xe8, 0xd6],
+};
+const ZONE_ORDER: Exclude<ZoneId, 0>[] = [1, 2, 6, 3, 4, 5, 7, 8, 9];
+
+function zoningImage(city: City): OverlayImage {
+  const zone = city.zoning.zone;
+  const pixels = new Uint8ClampedArray(zone.length * 4);
+  for (let k = 0; k < zone.length; k++) {
+    const z = zone[k] as ZoneId;
+    if (z === 0) continue;
+    const c = ZONE_COLORS[z];
+    const o = k * 4;
+    pixels[o] = c[0];
+    pixels[o + 1] = c[1];
+    pixels[o + 2] = c[2];
+    pixels[o + 3] = z === 9 ? 90 : 215;
+  }
+  return {
+    pixels,
+    max: 1,
+    unit: "",
+    categories: ZONE_ORDER.map((z) => ({ label: ZONE_LABELS[z], color: `rgb(${ZONE_COLORS[z].join(",")})` })),
+  };
 }
 
 export function overlayImage(city: City, kind: Exclude<OverlayKind, "none">): OverlayImage {
+  if (kind === "zoning") return zoningImage(city);
   const { cols, rows, cellM } = city.terrain;
   const src = kind === "density" ? city.density.people : city.density.landValue;
   const factor = kind === "density" ? 1e6 / (cellM * cellM) : 1; // people per cell -> per km²
