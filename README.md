@@ -21,6 +21,17 @@ Add `?slow=3000` to the URL to insert a 3 s blocking stage in the worker, to che
 - `src/render/MapView.ts` Three.js orthographic map: drag to pan, wheel or pinch to zoom, double-click to fit.
 - `src/ui/` slider panel and scale bar.
 
+## Generation stages so far
+
+1. **City limits**: a square of the requested area.
+2. **Terrain** (`src/gen/terrain.ts`): fractal gradient noise on a grid of 10 m cells or coarser (never more than 600 cells per side). Total relief runs from about 5 m (roughness 0) to 150 m (roughness 1).
+3. **Water** (`src/gen/water.ts`):
+   - *Coast*: land tilts toward one side; 20 to 35% of the map becomes sea, all connected to the map edge.
+   - *Lake*: a carved basin filled from its lowest point to 3 to 7% of the map.
+   - *River*: a least-cost route along low ground from one edge to the opposite one, with meanders about 11x the channel width (as in real rivers), 40 to 130 m wide. The water surface never rises downstream, and the banks are graded down to it.
+
+The map shows elevation tint plus hillshade (drawn 2x steeper so gentle city slopes are visible) and a 1 km grid.
+
 ## Units
 
 1 world unit = 1 metre. x grows east, y grows north, origin at the south-west corner of the city.

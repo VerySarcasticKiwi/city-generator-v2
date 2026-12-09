@@ -3,6 +3,7 @@
 
 import * as THREE from "three";
 import type { City } from "../gen/types";
+import { shadeTerrain } from "./terrainShading";
 
 export interface ViewState {
   /** Centre of the view in world metres. */
@@ -49,12 +50,19 @@ export class MapView {
     disposeGroup(this.cityGroup);
     const { widthM: w, heightM: h } = city.bounds;
 
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: 0xf4f1e8 }));
-    ground.position.set(w / 2, h / 2, 0);
+    const t = city.terrain;
+    const tex = new THREE.DataTexture(shadeTerrain(t), t.cols, t.rows, THREE.RGBAFormat);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearFilter;
+    tex.needsUpdate = true;
+    // The grid can overhang the city limits by part of a cell; size the plane to the grid.
+    const gw = t.cols * t.cellM, gh = t.rows * t.cellM;
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(gw, gh), new THREE.MeshBasicMaterial({ map: tex }));
+    ground.position.set(gw / 2, gh / 2, 0);
     this.cityGroup.add(ground);
 
-    this.cityGroup.add(gridLines(w, h, 100, 0xe6e1d3, 0.1));
-    this.cityGroup.add(gridLines(w, h, 1000, 0xc9c1aa, 0.2));
+    this.cityGroup.add(gridLines(w, h, 1000, 0x8a8f86, 0.2, 0.35));
 
     const outline = new THREE.LineLoop(
       new THREE.BufferGeometry().setFromPoints([
@@ -177,11 +185,14 @@ function distance(p: { x: number; y: number }[]): number {
   return Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
 }
 
-function gridLines(w: number, h: number, step: number, color: number, z: number): THREE.LineSegments {
+function gridLines(w: number, h: number, step: number, color: number, z: number, opacity = 1): THREE.LineSegments {
   const pts: THREE.Vector3[] = [];
   for (let x = step; x < w; x += step) pts.push(new THREE.Vector3(x, 0, z), new THREE.Vector3(x, h, z));
   for (let y = step; y < h; y += step) pts.push(new THREE.Vector3(0, y, z), new THREE.Vector3(w, y, z));
-  return new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color }));
+  return new THREE.LineSegments(
+    new THREE.BufferGeometry().setFromPoints(pts),
+    new THREE.LineBasicMaterial({ color, transparent: opacity < 1, opacity }),
+  );
 }
 
 function disposeGroup(g: THREE.Group): void {
@@ -190,7 +201,10 @@ function disposeGroup(g: THREE.Group): void {
     if (child instanceof THREE.Mesh || child instanceof THREE.Line) {
       child.geometry.dispose();
       const m = child.material;
-      (Array.isArray(m) ? m : [m]).forEach((x) => x.dispose());
+      for (const mat of Array.isArray(m) ? m : [m]) {
+        if ("map" in mat && mat.map instanceof THREE.Texture) mat.map.dispose();
+        mat.dispose();
+      }
     }
   }
 }
