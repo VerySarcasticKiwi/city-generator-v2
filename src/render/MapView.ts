@@ -10,6 +10,7 @@ import { buildRoadMesh, MARKINGS_MAX_MPP } from "./roads/RoadMesh";
 import { buildParcelLayer, LOT_LINES_MAX_MPP } from "./ParcelLayer";
 import { buildBuildingLayer } from "./BuildingLayer";
 import { buildExtrusion } from "./Extrusion";
+import { texture, TILE } from "./textures";
 import { overlayImage, type OverlayImage, type OverlayKind } from "./overlays";
 
 export interface ViewState {
@@ -110,7 +111,7 @@ export class MapView {
       new THREE.LineBasicMaterial({ color: 0x5b6472 }),
     );
     this.cityGroup.add(outline);
-    const lots = buildParcelLayer(city.parcels);
+    const lots = buildParcelLayer(city.parcels, this.tex("ground"), TILE.ground[0]);
     this.lotLines = lots.lines;
     this.cityGroup.add(lots.group);
     const bl = buildBuildingLayer(city.buildings);
@@ -120,7 +121,7 @@ export class MapView {
     this.buildings3d = null; // built on first switch to 2.5D
     this.shadowPlane = null;
     this.setupSun(w, h);
-    const roads = buildRoadMesh(city.roads);
+    const roads = buildRoadMesh(city.roads, (n) => this.tex(n), (n) => TILE[n]);
     this.roadMarkings = roads.markings;
     this.cityGroup.add(roads.group);
     this.overlayMesh = null; // disposed with the group; the caller re-applies the overlay
@@ -152,7 +153,7 @@ export class MapView {
   private applyMode(): void {
     const is3d = this.mode === "3d";
     if (is3d && this.city && !this.buildings3d) {
-      this.buildings3d = buildExtrusion(this.city.buildings).mesh;
+      this.buildings3d = buildExtrusion(this.city.buildings, (name) => new THREE.MeshLambertMaterial({ vertexColors: true, map: this.tex(name) })).mesh;
       this.cityGroup.add(this.buildings3d);
       const { widthM: w, heightM: h } = this.city.bounds;
       this.shadowPlane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.ShadowMaterial({ opacity: 0.28 }));
@@ -165,6 +166,10 @@ export class MapView {
     if (this.buildings2d) this.buildings2d.visible = !is3d;
     this.renderer.shadowMap.enabled = is3d;
     this.requestRender();
+  }
+
+  private tex(name: string): THREE.Texture {
+    return texture(name, this.renderer.capabilities.getMaxAnisotropy());
   }
 
   private setupSun(w: number, h: number): void {

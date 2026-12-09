@@ -20,7 +20,8 @@ const LINE = 0xb9ae9c;
 /** Property lines show below this many metres per screen pixel. */
 export const LOT_LINES_MAX_MPP = 2.5;
 
-export function buildParcelLayer(parcels: Parcel[]): { group: THREE.Group; lines: THREE.LineSegments } {
+/** `ground` (browser only) is a subtle texture tile of `groundTileM` metres laid over the fills. */
+export function buildParcelLayer(parcels: Parcel[], ground?: THREE.Texture, groundTileM = 20): { group: THREE.Group; lines: THREE.LineSegments } {
   const pos: number[] = [], col: number[] = [], line: number[] = [];
   const c = new THREE.Color();
   for (const p of parcels) {
@@ -44,7 +45,15 @@ export function buildParcelLayer(parcels: Parcel[]): { group: THREE.Group; lines
   const fillGeo = new THREE.BufferGeometry();
   fillGeo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   fillGeo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
-  const fill = new THREE.Mesh(fillGeo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.8, depthWrite: false }));
+  if (ground) {
+    const uv = new Float32Array((pos.length / 3) * 2);
+    for (let i = 0, j = 0; i < pos.length; i += 3, j += 2) {
+      uv[j] = pos[i] / groundTileM;
+      uv[j + 1] = pos[i + 1] / groundTileM;
+    }
+    fillGeo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+  }
+  const fill = new THREE.Mesh(fillGeo, new THREE.MeshBasicMaterial({ vertexColors: true, map: ground ?? null, transparent: true, opacity: 0.8, depthWrite: false }));
   const lineGeo = new THREE.BufferGeometry();
   lineGeo.setAttribute("position", new THREE.Float32BufferAttribute(line, 3));
   const lines = new THREE.LineSegments(lineGeo, new THREE.LineBasicMaterial({ color: LINE }));

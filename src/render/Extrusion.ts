@@ -1,99 +1,167 @@
 /** 2.5D buildings: footprints extruded to their true height, with gable or hip roofs on houses
- * and flat roofs elsewhere. Everything goes into one merged, flat-shaded mesh, so even the
- * largest city is a single draw call. */
+ * and flat roofs elsewhere. Each facade type and roof type is one group of a single merged,
+ * flat-shaded mesh (a handful of draw calls for the whole city).
+ *
+ * UVs are in metres divided by each texture's real tile size: walls use distance along the
+ * footprint perimeter and height above ground, pitched roofs distance along the eaves and up the
+ * slope, flat roofs plan position. So textures are never stretched and storeys line up with the
+ * window rows on every building. */
 
 import * as THREE from "three";
 import type { Building, BuildingKind } from "../gen/buildings";
 import type { P2, Ring } from "../gen/geom";
+import { FACADE_OF, TILE } from "./textures";
 
 /** Roof pitch for houses: 6 in 12, the common US pitch (about 27°). */
 export const ROOF_PITCH = 0.5;
 
 const WALL: Record<BuildingKind, number[]> = {
-  house: [0xeee6d6, 0xe4dccb, 0xf2efe8, 0xd9d4c8, 0xe8dcc4],
-  apartment: [0xd9cbb4, 0xcfc2ae, 0xe1d6c2],
+  house: [0xeee6d6, 0xe4dccb, 0xf2efe8, 0xd9d4c8, 0xe8dcc4, 0xc9d3d6],
+  apartment: [0xd9cbb4, 0xcfc2ae, 0xe1d6c2, 0xc8b9a6],
   office: [0x8fa3b5, 0x9aa9b8, 0x7f93a6, 0xb4bcc4],
-  mixed: [0xc39a7f, 0xb98c74, 0xd2b49b],
-  retail: [0xe0d6c4, 0xd6cdbd],
-  industrial: [0xc4c8cc, 0xb9bec4, 0xcfd2d4],
-  farm: [0xd8c9a8, 0xc9b28c],
+  mixed: [0xb7856a, 0xa9765f, 0xc29a80],
+  retail: [0xe0d6c4, 0xd6cdbd, 0xe6e1d8],
+  industrial: [0xc4c8cc, 0xb9bec4, 0xcfd2d4, 0xa9b4bd],
+  farm: [0xb5523b, 0xd8c9a8, 0xe9e4da],
 };
 const PITCHED_ROOF = [0x6b4a3a, 0x5a5f66, 0x7a3b2e, 0x3f4a56, 0x7c6a5a];
 const FLAT_ROOF = [0x9da3a8, 0xa8adb1, 0x8f969c];
+
+/** Materials in group order: one per facade type, then the two roof types. */
+export const EXTRUSION_MATERIALS: string[] = [...new Set(Object.values(FACADE_OF)), "roof-shingle", "roof-gravel"];
 
 export interface ExtrusionStats {
   triangles: number;
 }
 
-export function buildExtrusion(buildings: Building[]): { mesh: THREE.Mesh; stats: ExtrusionStats } {
-  const pos: number[] = [], col: number[] = [];
+interface Bucket {
+  pos: number[];
+  col: number[];
+  uv: number[];
+}
+
+export function buildExtrusionGeometry(buildings: Building[]): { geometry: THREE.BufferGeometry; stats: ExtrusionStats } {
+  const buckets = new Map<string, Bucket>(EXTRUSION_MATERIALS.map((m) => [m, { pos: [], col: [], uv: [] }]));
   const c = new THREE.Color();
-  const tri = (a: number[], b: number[], d: number[], color: THREE.Color) => {
-    pos.push(...a, ...b, ...d);
-    for (let k = 0; k < 3; k++) col.push(color.r, color.g, color.b);
+  type V = { p: [number, number, number]; uv: [number, number] };
+  const tri = (mat: string, a: V, b: V, d: V, color: THREE.Color) => {
+    const bk = buckets.get(mat)!;
+    for (const v of [a, b, d]) {
+      bk.pos.push(v.p[0], v.p[1], v.p[2]);
+      bk.col.push(color.r, color.g, color.b);
+      bk.uv.push(v.uv[0], v.uv[1]);
+    }
   };
-  const quad = (a: number[], b: number[], d: number[], e: number[], color: THREE.Color) => {
-    tri(a, b, d, color);
-    tri(a, d, e, color);
+  const quad = (mat: string, a: V, b: V, d: V, e: V, color: THREE.Color) => {
+    tri(mat, a, b, d, color);
+    tri(mat, a, d, e, color);
   };
 
   buildings.forEach((b, i) => {
-    const wall = pick(WALL[b.kind], i);
+    const facade = FACADE_OF[b.kind];
+    const [fw, fh] = TILE[facade];
+    const wallHex = pick(WALL[b.kind], i);
     const ring = ccw(b.outer);
     const h = b.heightM;
-    c.setHex(wall, THREE.SRGBColorSpace);
+    // Walls: u = distance along the perimeter, v = height, both in tiles.
+    const perim: number[] = [0];
+    for (let k = 0; k < ring.length; k++) perim.push(perim[k] + dist(ring[k], ring[(k + 1) % ring.length]));
+    const wv = (p: P2, s: number, z: number): V => ({ p: [p[0], p[1], z], uv: [s / fw, z / fh] });
+    c.setHex(wallHex, THREE.SRGBColorSpace);
     for (let k = 0; k < ring.length; k++) {
       const p = ring[k], q = ring[(k + 1) % ring.length];
-      quad([p[0], p[1], 0], [q[0], q[1], 0], [q[0], q[1], h], [p[0], p[1], h], c);
+      quad(facade, wv(p, perim[k], 0), wv(q, perim[k + 1], 0), wv(q, perim[k + 1], h), wv(p, perim[k], h), c);
     }
+
     const pitched = b.roof !== "flat" && ring.length === 4;
     if (!pitched) {
+      const [rw, rh] = TILE["roof-gravel"];
+      const rv = (p: P2): V => ({ p: [p[0], p[1], h], uv: [p[0] / rw, p[1] / rh] });
       c.setHex(pick(FLAT_ROOF, i), THREE.SRGBColorSpace);
       const contour = ring.map(([x, y]) => new THREE.Vector2(x, y));
       for (const t of THREE.ShapeUtils.triangulateShape(contour, [])) {
         const [p, q, r] = t.map((k) => ring[k]);
         const up = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]) >= 0;
-        tri([...p, h], [...(up ? q : r), h], [...(up ? r : q), h], c);
+        tri("roof-gravel", rv(p), rv(up ? q : r), rv(up ? r : q), c);
       }
       return;
     }
-    // Rectangle: corners 0..3; the ridge runs along the longer pair of sides.
-    const side = (k: number) => Math.hypot(ring[(k + 1) % 4][0] - ring[k][0], ring[(k + 1) % 4][1] - ring[k][1]);
-    const s = side(0) >= side(1) ? 0 : 1; // ring[s]→ring[s+1] is a long side
-    const [A, B, C, D] = [0, 1, 2, 3].map((k) => ring[(s + k) % 4]);
+    // Rectangle: the ridge runs along the longer pair of sides.
+    const side = (k: number) => dist(ring[k], ring[(k + 1) % 4]);
+    const s = side(0) >= side(1) ? 0 : 1;
+    const idx = [0, 1, 2, 3].map((k) => (s + k) % 4);
+    const [A, B, C, D] = idx.map((k) => ring[k]);
     const short = side((s + 1) % 4);
     const rise = (short / 2) * ROOF_PITCH;
     const mid = (p: P2, q: P2): P2 => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
-    let r0 = mid(D, A), r1 = mid(B, C); // ridge ends over the short sides
+    let r0 = mid(D, A), r1 = mid(B, C);
     if (b.roof === "hip") {
-      const len = Math.hypot(r1[0] - r0[0], r1[1] - r0[1]);
-      const inset = Math.min(short / 2, len * 0.45) / len;
+      const L = dist(r0, r1);
+      const inset = Math.min(short / 2, L * 0.45) / L;
       const u: P2 = [r1[0] - r0[0], r1[1] - r0[1]];
       r0 = [r0[0] + u[0] * inset, r0[1] + u[1] * inset];
       r1 = [r1[0] - u[0] * inset, r1[1] - u[1] * inset];
     }
     const top = h + rise;
+    const [sw, sh] = TILE["roof-shingle"];
+    // Roof face UVs: u along its eave, v up the slope from the eave (true distance in the plane
+    // of the face, so steeper hip ends are not stretched).
+    const face = (e0: P2, e1: P2) => {
+      const L = dist(e0, e1);
+      const ux = (e1[0] - e0[0]) / L, uy = (e1[1] - e0[1]) / L;
+      return (p: P2, z: number): V => ({
+        p: [p[0], p[1], z],
+        uv: [((p[0] - e0[0]) * ux + (p[1] - e0[1]) * uy) / sw, Math.hypot(-(p[0] - e0[0]) * uy + (p[1] - e0[1]) * ux, z - h) / sh],
+      });
+    };
     c.setHex(pick(PITCHED_ROOF, i * 7 + 3), THREE.SRGBColorSpace);
-    quad([...A, h], [...B, h], [...r1, top], [...r0, top], c);
-    quad([...C, h], [...D, h], [...r0, top], [...r1, top], c);
+    const fAB = face(A, B), fCD = face(C, D);
+    quad("roof-shingle", fAB(A, h), fAB(B, h), fAB(r1, top), fAB(r0, top), c);
+    quad("roof-shingle", fCD(C, h), fCD(D, h), fCD(r0, top), fCD(r1, top), c);
     if (b.roof === "hip") {
-      tri([...B, h], [...C, h], [...r1, top], c);
-      tri([...D, h], [...A, h], [...r0, top], c);
+      const fBC = face(B, C), fDA = face(D, A);
+      tri("roof-shingle", fBC(B, h), fBC(C, h), fBC(r1, top), c);
+      tri("roof-shingle", fDA(D, h), fDA(A, h), fDA(r0, top), c);
     } else {
-      c.setHex(wall, THREE.SRGBColorSpace); // gable ends are wall
-      tri([...B, h], [...C, h], [...r1, top], c);
-      tri([...D, h], [...A, h], [...r0, top], c);
+      // Gable ends are wall, continuing the perimeter UVs.
+      c.setHex(wallHex, THREE.SRGBColorSpace);
+      const sB = perim[idx[1]], sD = perim[idx[3]];
+      tri(facade, wv(B, sB, h), wv(C, sB + short, h), wv(r1, sB + short / 2, top), c);
+      tri(facade, wv(D, sD, h), wv(A, sD + short, h), wv(r0, sD + short / 2, top), c);
     }
   });
 
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
-  geo.computeVertexNormals(); // non-indexed: each triangle gets its own face normal
-  const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }));
+  let n = 0;
+  for (const bk of buckets.values()) n += bk.pos.length;
+  const pos = new Float32Array(n), col = new Float32Array(n), uv = new Float32Array((n / 3) * 2);
+  const geometry = new THREE.BufferGeometry();
+  let at = 0;
+  EXTRUSION_MATERIALS.forEach((m, k) => {
+    const bk = buckets.get(m)!;
+    geometry.addGroup(at / 3, bk.pos.length / 3, k);
+    pos.set(bk.pos, at);
+    col.set(bk.col, at);
+    uv.set(bk.uv, (at / 3) * 2);
+    at += bk.pos.length;
+  });
+  geometry.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  geometry.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  geometry.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+  geometry.computeVertexNormals(); // non-indexed: each triangle gets its own face normal
+  return { geometry, stats: { triangles: n / 9 } };
+}
+
+/** The textured mesh. `material` makes the material for a texture name (see EXTRUSION_MATERIALS). */
+export function buildExtrusion(buildings: Building[], material: (name: string) => THREE.Material): { mesh: THREE.Mesh; stats: ExtrusionStats } {
+  const { geometry, stats } = buildExtrusionGeometry(buildings);
+  const mesh = new THREE.Mesh(geometry, EXTRUSION_MATERIALS.map(material));
   mesh.castShadow = true;
   mesh.receiveShadow = true;
-  return { mesh, stats: { triangles: pos.length / 9 } };
+  return { mesh, stats };
+}
+
+function dist(a: P2, b: P2): number {
+  return Math.hypot(b[0] - a[0], b[1] - a[1]);
 }
 
 function ccw(r: Ring): Ring {
