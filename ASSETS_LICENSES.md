@@ -1,0 +1,39 @@
+# Assets and licences
+
+## Textures
+
+Every texture is procedural: drawn on a canvas at start-up by `src/render/textures.ts`. No image
+files are shipped and no third-party artwork is used, so there is nothing to attribute. They are
+part of this project's own code.
+
+| Texture | Real tile size | What it shows | Source |
+|---|---|---|---|
+| `facade-house` | 4 × 3 m | Lap siding, one framed window per storey | Procedural |
+| `facade-farm` | 4 × 3 m | Board-and-batten siding, window | Procedural |
+| `facade-apartment` | 3.5 × 3 m | Render with floor slab line, window | Procedural |
+| `facade-office` | 1.5 × 3.8 m | Glass curtain wall with mullions and spandrel | Procedural |
+| `facade-mixed` | 4 × 3.5 m | Running-bond brick, two windows | Procedural |
+| `facade-retail` | 6 × 4.5 m | Tilt-up concrete panels, parapet, storefront | Procedural |
+| `facade-industrial` | 2 × 8 m | Corrugated metal cladding, concrete plinth | Procedural |
+| `roof-shingle` | 2 × 2 m | Staggered asphalt shingle courses | Procedural |
+| `roof-gravel` | 6 × 6 m | Gravel-ballast flat roof | Procedural |
+| `asphalt` | 6 × 6 m | Asphalt speckle | Procedural |
+| `concrete` | 3 × 3 m | Sidewalk slabs with 1.5 m joints | Procedural |
+| `grass` | 5 × 5 m | Grass blades | Procedural |
+| `ground` | 20 × 20 m | Subtle ground variation under lot colours | Procedural |
+
+If CC0 photo textures are added later (for example from ambientCG or Poly Haven), list each file
+here with its source URL and licence.
+
+## Code libraries
+
+| Library | Use | Licence |
+|---|---|---|
+| [three](https://github.com/mrdoob/three.js) | WebGL rendering | MIT |
+| [polygon-clipping](https://github.com/mfogel/polygon-clipping) | Boolean operations for blocks and lots | MIT |
+
+## Data
+
+Reference street statistics in `tools/reference/` (when fetched) are derived from
+OpenStreetMap data, © OpenStreetMap contributors, available under the Open Database Licence
+(ODbL). Only aggregate statistics are stored.

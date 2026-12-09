@@ -50,6 +50,10 @@ The buttons at the top right switch between the flat map and a 2.5D view without
 
 `npm run e2e` builds the app and drives it in headless Chromium: generate, switch views, turn, tilt, pan, and check that nothing regenerates and no errors are logged. Screenshots go to `e2e/out/`.
 
+## Textures
+
+All textures are procedural (`src/render/textures.ts`, listed in `ASSETS_LICENSES.md`): facades for each building type (siding and windows on houses, render on apartments, glass curtain walls on offices, brick on mixed-use, tilt-up panels and storefronts on retail, corrugated metal on industry), shingle and gravel roofs, asphalt, concrete sidewalk slabs and grass. Each is a tile of known real size and every mesh carries UVs in metres over that size, so window rows match storeys and nothing is stretched, from cottages to towers. Mesh colours tint the textures, so buildings vary.
+
 ## Realism metrics
 
 `npm run metrics` generates cities over several seeds (`SEEDS=10` by default) at default, grid and organic settings and prints street network statistics next to the reference cities: junction mix (dead ends, 3-way, 4-way), mean degree, junction and street density per km² of built-up land, mean segment length, median block area, and street orientation entropy and order (Boeing 2019). The agreed rule is that a city passes when every metric falls within the range the reference cities span; the command exits non-zero when the default settings fail.

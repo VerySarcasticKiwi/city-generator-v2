@@ -257,13 +257,13 @@ Plan: `tasks/plan.md`. Commands assume Vite + Vitest + Playwright (to confirm on
 **Description:** Texture atlas from CC0 sources for facades, roofs, grass, asphalt, concrete and water, with per-building variation and world-space UVs so textures stay to scale. Licence file for every asset.
 
 **Acceptance criteria:**
-- [ ] Texel density is consistent (no stretched textures) across building sizes
-- [ ] Facade style varies by zone
-- [ ] `ASSETS_LICENSES.md` lists every asset
+- [x] Texel density is consistent (no stretched textures) across building sizes
+- [x] Facade style varies by zone
+- [x] `ASSETS_LICENSES.md` lists every asset
 
 **Verification:**
-- [ ] Build succeeds: `npm run build`
-- [ ] Manual check: visual review at 3 zoom levels
+- [x] Build succeeds: `npm run build`
+- [x] Manual check: visual review at 3 zoom levels
 
 **Dependencies:** Task 10
 

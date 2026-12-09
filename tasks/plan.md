@@ -139,7 +139,7 @@ Details, acceptance criteria and verification are in `tasks/todo.md`.
 
 ### Phase 4: Realism and textures
 - [x] Task 11: Roads rendered to scale with lanes, sidewalks and markings
-- [ ] Task 12: Building, roof and ground textures
+- [x] Task 12: Building, roof and ground textures (procedural)
 - [ ] Task 13: Special districts: parks, industrial, port, airport, rail
 
 ### Checkpoint 4: Visual quality review with K
