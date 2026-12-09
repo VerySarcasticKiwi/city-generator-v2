@@ -1,0 +1,20 @@
+:root { font-family: system-ui, sans-serif; color: #1d2430; background: #eef0f2; }
+* { box-sizing: border-box; }
+body { margin: 0; height: 100vh; display: grid; grid-template-columns: 320px 1fr; }
+#panel { overflow-y: auto; padding: 16px; background: #fff; border-right: 1px solid #d5d9de; }
+h1 { font-size: 18px; margin: 0 0 12px; }
+.field { margin-bottom: 12px; }
+.field label { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; }
+.field output { font-variant-numeric: tabular-nums; color: #4a5566; }
+.field input[type="range"], .field select, .field input[type="number"] { width: 100%; }
+#derived { font-size: 13px; color: #4a5566; min-height: 2.6em; }
+#derived.warn { color: #9a3b00; }
+.actions { display: flex; gap: 8px; }
+button { flex: 1; padding: 8px; font: inherit; cursor: pointer; }
+button:disabled { cursor: default; }
+#progress { margin-top: 12px; font-size: 13px; }
+#progress progress { width: 100%; }
+#map { position: relative; overflow: hidden; cursor: grab; touch-action: none; }
+#map canvas { display: block; }
+#scale-bar { position: absolute; left: 16px; bottom: 16px; font-size: 12px; background: rgba(255,255,255,.85); padding: 4px 6px; border-radius: 3px; }
+#scale-bar .bar { height: 6px; border: 2px solid #1d2430; border-top: none; margin-bottom: 2px; }
