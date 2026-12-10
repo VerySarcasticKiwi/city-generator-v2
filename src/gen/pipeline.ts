@@ -12,7 +12,7 @@ import { buildPrimaryRoads } from "./roads/primary";
 import { buildZoning } from "./zoning";
 import { buildLocalStreets } from "./roads/local";
 import type { RoadGraph } from "./roads/graph";
-import { buildBlocks } from "./blocks";
+import { EDGE_LOT_DEPTH_M, buildBlocks } from "./blocks";
 import { buildParcels } from "./parcels";
 import { buildBuildings, pointInRing } from "./buildings";
 import type { Ring } from "./geom";
@@ -145,11 +145,16 @@ export const STAGES: readonly Stage[] = [
     run: (ctx) => {
       const c = ctx.city;
       const t = c.terrain!, z = c.zoning!;
-      c.blocks = buildBlocks(ctx.scratch.streets!, c.transport!.reserved);
       const plain = (x: number, y: number) => {
         const k = cellIndex(t, x, y);
         return t.water[k] !== WATER.land ? ZONE.none : z.zone[k];
       };
+      // Lots along town-edge streets run as deep as the district's lots do.
+      const edgeDepth = (x: number, y: number) => {
+        const zz = plain(x, y);
+        return zz === ZONE.industrial ? 150 : zz === ZONE.commercial ? 90 : EDGE_LOT_DEPTH_M;
+      };
+      c.blocks = buildBlocks(ctx.scratch.streets!, c.transport!.reserved, c.bounds!, edgeDepth);
       // Lots carved beside the tracks or the airfield take the neighbouring district's zone
       // (industry if there is none): the transport zone itself holds no private lots.
       const zoneAt = (x: number, y: number) => {
@@ -161,7 +166,10 @@ export const STAGES: readonly Stage[] = [
         }
         return ZONE.industrial;
       };
-      c.parcels = buildParcels(c.blocks, zoneAt, ctx.rng("parcels"));
+      // Bands of lots along streets at the town edge stop where the district does: no lots in
+      // parks or farmland beyond it.
+      const outside = new Set<number>([ZONE.none, ZONE.park, ZONE.rural]);
+      c.parcels = buildParcels(c.blocks, zoneAt, ctx.rng("parcels")).filter((p) => !(c.blocks![p.block].edge && outside.has(p.zone)));
     },
   },
   {

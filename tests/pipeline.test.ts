@@ -9,7 +9,7 @@ describe("generateCity", () => {
       const p = { ...DEFAULT_PARAMS, seed };
       expect(JSON.stringify(generateCity(p))).toBe(JSON.stringify(generateCity(p)));
     }
-  });
+  }, 180_000); // eight full default cities
 
   it("produces bounds in metres matching the area", () => {
     const city = generateCity({ ...DEFAULT_PARAMS, areaKm2: 25 });

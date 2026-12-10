@@ -5,7 +5,12 @@
  * cut away with round corners at junctions and a turning circle at cul-de-sacs, leaving the
  * private land that parcels are drawn on. A block side that faces a highway is not street
  * frontage: lots are not reached from freeways. Land held by the railway or the airport is cut out
- * too, and block sides along it are not frontage either. */
+ * too, and block sides along it are not frontage either.
+ *
+ * Streets that run out from the edge of town into open country have no enclosed block beside
+ * them, yet real ones are lined with houses. For those, the land within a lot depth of the street
+ * (EDGE_LOT_DEPTH_M beyond the right-of-way) becomes a block of its own, so the town edge has
+ * houses along its last streets instead of empty cul-de-sacs. */
 
 import polygonClipping, { type MultiPolygon, type Polygon } from "polygon-clipping";
 import { extractFaces } from "./roads/faces";
@@ -21,8 +26,12 @@ export interface Block {
   areaM2: number;
   /** Per outer edge i (from outer[i] to outer[i+1]): true where it faces a street lots can use. */
   frontage: boolean[];
+  /** A band of lots along a street at the edge of town, not an enclosed block. */
+  edge?: true;
 }
 
+/** Depth of the band of lots laid along a street that has open country on both sides, m. */
+export const EDGE_LOT_DEPTH_M = 45;
 /** Land left over smaller than this is a traffic-island sliver, not a block. */
 export const MIN_BLOCK_M2 = 150;
 /** Verge between pavement edge and right-of-way line at a cul-de-sac. */
@@ -30,7 +39,11 @@ const BULB_VERGE_M = 3;
 /** Consecutive sides within 1° of the run's direction are treated as one straight street. */
 const COLLINEAR_COS = Math.cos(Math.PI / 180);
 
-export function buildBlocks(g: RoadGraph, reserved: Ring[] = []): Block[] {
+export function buildBlocks(
+  g: RoadGraph, reserved: Ring[] = [], bounds?: { widthM: number; heightM: number },
+  /** Lot depth for a band along a town-edge street at (x, y); EDGE_LOT_DEPTH_M if not given. */
+  edgeDepth: (x: number, y: number) => number = () => EDGE_LOT_DEPTH_M,
+): Block[] {
   const held = reserved.map((r) => {
     const xs = r.map((p) => p[0]), ys = r.map((p) => p[1]);
     return { ring: closed(r), x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
@@ -122,7 +135,110 @@ export function buildBlocks(g: RoadGraph, reserved: Ring[] = []): Block[] {
       blocks.push({ id: blocks.length, outer, holes: poly.slice(1).map((h) => openRing(h as Ring)), areaM2, frontage });
     }
   }
+  blocks.push(...edgeBlocks(g, hw, nodeR, deg, held, blocks.length, bounds, edgeDepth));
   return blocks;
+}
+
+/** Blocks along local streets that lie in the unbounded face of the network (see the header). */
+function edgeBlocks(
+  g: RoadGraph, hw: (k: number) => number, nodeR: Float64Array, deg: Uint16Array,
+  held: { ring: Ring; x0: number; y0: number; x1: number; y1: number }[], firstId: number,
+  bounds?: { widthM: number; heightM: number },
+  edgeDepth: (x: number, y: number) => number = () => EDGE_LOT_DEPTH_M,
+): Block[] {
+  const faces = extractFaces(g);
+  const P = (n: number): P2 => [g.nodes[n].x, g.nodes[n].y];
+  const key = (a: number, b: number) => (a < b ? `${a},${b}` : `${b},${a}`);
+  const edgeOf = new Map<string, number>();
+  g.edges.forEach((e, k) => edgeOf.set(key(e.a, e.b), k));
+  // Local edges with the open country on at least one side.
+  const open = new Set<number>();
+  const bounded: { ring: Ring; x0: number; y0: number; x1: number; y1: number }[] = [];
+  for (const f of faces) {
+    if (f.area > 1) {
+      const ring = f.nodes.map(P);
+      const xs = ring.map((p) => p[0]), ys = ring.map((p) => p[1]);
+      bounded.push({ ring: closed(ring), x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) });
+      continue;
+    }
+    if (f.area >= -1) continue;
+    for (let i = 0; i < f.nodes.length; i++) {
+      const k = edgeOf.get(key(f.nodes[i], f.nodes[(i + 1) % f.nodes.length]));
+      if (k !== undefined && g.edges[k].cls === "local") open.add(k);
+    }
+  }
+  if (!open.size) return [];
+  // Group the open edges into connected pieces and lay a band of lots along each.
+  const byNode = new Map<number, number[]>();
+  for (const k of open) for (const n of [g.edges[k].a, g.edges[k].b]) byNode.set(n, [...(byNode.get(n) ?? []), k]);
+  const seen = new Set<number>();
+  const out: Block[] = [];
+  const reach = (k: number) => {
+    const a = g.nodes[g.edges[k].a], b = g.nodes[g.edges[k].b];
+    return hw(k) + edgeDepth((a.x + b.x) / 2, (a.y + b.y) / 2);
+  };
+  const W = bounds?.widthM ?? Infinity, H = bounds?.heightM ?? Infinity;
+  const done: { land: Polygon[]; x0: number; y0: number; x1: number; y1: number }[] = [];
+  for (const start of open) {
+    if (seen.has(start)) continue;
+    const group: number[] = [];
+    const stack = [start];
+    seen.add(start);
+    while (stack.length) {
+      const k = stack.pop()!;
+      group.push(k);
+      for (const n of [g.edges[k].a, g.edges[k].b]) for (const k2 of byNode.get(n) ?? []) if (!seen.has(k2)) { seen.add(k2); stack.push(k2); }
+    }
+    const band: Polygon[] = [];
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const k of group) {
+      const e = g.edges[k], a = P(e.a), b = P(e.b), r = reach(k);
+      band.push([closed(strip(a, b, r))]);
+      // Round the joints and ends; a straight pass-through needs no disc.
+      for (const n of [e.a, e.b]) if (deg[n] !== 2) band.push([closed(disc(P(n), r, 12))]);
+      x0 = Math.min(x0, a[0] - r, b[0] - r); y0 = Math.min(y0, a[1] - r, b[1] - r);
+      x1 = Math.max(x1, a[0] + r, b[0] + r); y1 = Math.max(y1, a[1] + r, b[1] + r);
+    }
+    x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(W, x1); y1 = Math.min(H, y1);
+    if (x1 <= x0 || y1 <= y0) continue;
+    const rect: Polygon = [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]];
+    // Take out every road's right-of-way, enclosed blocks and held land nearby.
+    const cut: Polygon[] = [];
+    const near = g.edgesNear(x0 - 50, y0 - 50, x1 + 50, y1 + 50);
+    for (const k of near) cut.push([closed(strip(P(g.edges[k].a), P(g.edges[k].b), hw(k)))]);
+    const nodes = new Set<number>();
+    for (const k of near) { nodes.add(g.edges[k].a); nodes.add(g.edges[k].b); }
+    for (const n of nodes) cut.push([closed(disc(P(n), nodeR[n], deg[n] === 2 ? 8 : 12))]);
+    for (const b of bounded) if (b.x1 > x0 && b.x0 < x1 && b.y1 > y0 && b.y0 < y1) cut.push([b.ring]);
+    const heldHere = held.filter((h) => h.x1 > x0 && h.x0 < x1 && h.y1 > y0 && h.y0 < y1).map((h) => h.ring);
+    for (const h of heldHere) cut.push([h]);
+    // Bands of separate streets can meet; land already given to one is not given again.
+    for (const d of done) if (d.x1 > x0 && d.x0 < x1 && d.y1 > y0 && d.y0 < y1) cut.push(...d.land);
+    let land: MultiPolygon;
+    try {
+      const union = polygonClipping.intersection(polygonClipping.union(band[0], ...band.slice(1)), rect);
+      land = polygonClipping.difference(union, ...cut);
+    } catch {
+      continue;
+    }
+    if (land.length) done.push({ land: land as Polygon[], x0, y0, x1, y1 });
+    const roads = near.filter((k) => g.edges[k].cls !== "highway");
+    for (const poly of land) {
+      const outer = openRing(poly[0] as Ring);
+      const areaM2 = ringArea(outer) - poly.slice(1).reduce((s, h) => s + Math.abs(ringArea(openRing(h as Ring))), 0);
+      if (outer.length < 3 || areaM2 < MIN_BLOCK_M2) continue;
+      // Only the sides on a street's right-of-way line are frontage; the back line is not.
+      const frontage = outer.map((p, i) => {
+        const q = outer[(i + 1) % outer.length];
+        const mid: P2 = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+        if (heldHere.some((h) => nearRing(mid, h, 0.5))) return false;
+        return roads.some((k) => distToSegment(mid, P(g.edges[k].a), P(g.edges[k].b)) < hw(k) + 1.5);
+      });
+      if (!frontage.some(Boolean)) continue;
+      out.push({ id: firstId + out.length, outer, holes: poly.slice(1).map((h) => openRing(h as Ring)), areaM2, frontage, edge: true });
+    }
+  }
+  return out;
 }
 
 function nearRing(p: P2, r: Ring, eps: number): boolean {

@@ -108,7 +108,7 @@ export function buildLocalStreets(
   joinDangles(ctx);
   let g = ctx.g;
   if (limits.near) g = trimNear(g, limits.near);
-  g = keepComponentNear(pruneStubs(g, ctx.W, ctx.H), ctx.origin);
+  g = keepComponentNear(pruneOpenCountry(pruneStubs(g, ctx.W, ctx.H), ctx), ctx.origin);
   assignElevations(g, t);
   return g;
 }
@@ -472,6 +472,54 @@ function trimNear(g: RoadGraph, near: (p: Pt, r: number) => boolean): RoadGraph 
 }
 
 /* ---------------- Clean-up ---------------- */
+
+/** Zones whose land can line a street with lots. */
+const BUILT = new Set<number>([ZONE.cbd, ZONE.mixed, ZONE.resHigh, ZONE.resLow, ZONE.suburban, ZONE.commercial, ZONE.industrial]);
+
+/** Streets at the edge of town with open land on both sides (no enclosed block) get a band of
+ * lots in `buildBlocks`, but only where the district reaches. Dead-end streets there with park,
+ * farmland or water on both sides would stay empty, so they are trimmed back from their ends.
+ * Streets on a loop are never touched. */
+function pruneOpenCountry(g: RoadGraph, ctx: Ctx): RoadGraph {
+  const halfOut = new Map<number, number>();
+  const key = (a: number, b: number) => (a < b ? a * 4_000_000 + b : b * 4_000_000 + a);
+  for (const f of extractFaces(g)) {
+    if (f.area >= 0) continue;
+    const n = f.nodes.length;
+    for (let i = 0; i < n; i++) {
+      const k = key(f.nodes[i], f.nodes[(i + 1) % n]);
+      halfOut.set(k, (halfOut.get(k) ?? 0) + 1);
+    }
+  }
+  const builtBeside = (k: number) => {
+    const A = g.nodes[g.edges[k].a], B = g.nodes[g.edges[k].b];
+    const len = Math.hypot(B.x - A.x, B.y - A.y) || 1;
+    const nx = -(B.y - A.y) / len, ny = (B.x - A.x) / len;
+    for (const u of [0.25, 0.5, 0.75]) for (const side of [35, -35]) {
+      const x = A.x + (B.x - A.x) * u + nx * side, y = A.y + (B.y - A.y) * u + ny * side;
+      if (x > 0 && y > 0 && x < ctx.W && y < ctx.H && !isWater(ctx.t, x, y) && BUILT.has(ctx.z.zone[cellIndex(ctx.t, x, y)])) return true;
+    }
+    return false;
+  };
+  const prunable = (k: number) => g.edges[k].cls === "local" && (halfOut.get(key(g.edges[k].a, g.edges[k].b)) ?? 0) >= 2 && !builtBeside(k);
+  const live: number[][] = g.nodes.map(() => []);
+  g.edges.forEach((e, k) => { live[e.a].push(k); live[e.b].push(k); });
+  const drop = new Set<number>();
+  const queue: number[] = [];
+  live.forEach((l, v) => { if (l.length === 1) queue.push(v); });
+  while (queue.length) {
+    const v = queue.pop()!;
+    if (live[v].length !== 1) continue;
+    const k = live[v][0];
+    if (!prunable(k)) continue;
+    drop.add(k);
+    const e = g.edges[k], u = e.a === v ? e.b : e.a;
+    live[v] = [];
+    live[u] = live[u].filter((x) => x !== k);
+    if (live[u].length === 1) queue.push(u);
+  }
+  return drop.size ? filterEdges(g, (k) => !drop.has(k)) : g;
+}
 
 /** Extends local dead ends straight ahead by up to 70 m to meet a nearby street (never a highway). */
 function joinDangles(ctx: Ctx): void {

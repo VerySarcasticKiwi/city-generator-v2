@@ -12,7 +12,7 @@
 
 import type { RoadNetwork } from "../../gen/types";
 import type { RoadClass } from "../../gen/roads/classes";
-import { CUL_DE_SAC_PAVED_RADIUS_M } from "../../gen/roads/classes";
+import { CUL_DE_SAC_PAVED_RADIUS_M, ROAD_SPECS } from "../../gen/roads/classes";
 import type { P2 } from "../../gen/geom";
 import { CORNER_RADIUS_M, CROSS_SECTIONS, DASH_M, GAP_M, LINE_W, type Surface } from "./crossSections";
 
@@ -59,6 +59,8 @@ export interface RoadGeometry {
 }
 
 const Z_CLASS: Record<RoadClass, number> = { local: 0.4, arterial: 0.43, highway: 0.5 };
+/** Highway embankment grass: above lots and rail land, below every road surface. */
+const Z_HIGHWAY_VERGE = 0.3;
 const Z_SURFACE: Record<Surface | "junction" | "mark", number> = { verge: 0, sidewalk: 0.002, median: 0.002, asphalt: 0.004, junction: 0.005, mark: 0.008 };
 const CURVE_STEPS = 6;
 
@@ -170,6 +172,24 @@ export function buildRoadGeometry(net: RoadNetwork): RoadGeometry {
       }
     }
   }
+
+  // Highways keep a 90 m right-of-way: grass embankments either side of the shoulders, drawn
+  // under every other road so crossing streets and ramps sit on top.
+  const hwOuter = ROAD_SPECS.highway.rightOfWayM / 2 - 1;
+  ways.forEach((w) => {
+    if (w.cls !== "highway") return;
+    const run = cut(w, 0, w.lengthM);
+    if (run.pts.length < 2) return;
+    const normals = miterNormals(run.pts);
+    const h = CROSS_SECTIONS.highway.halfOuter;
+    for (const sign of [1, -1]) {
+      for (let k = 0; k + 1 < run.pts.length; k++) {
+        if (run.bridge[k]) continue;
+        const a = run.pts[k], b = run.pts[k + 1], na = normals[k], nb = normals[k + 1];
+        quad("verge", Z_HIGHWAY_VERGE, add(a, mul(na, sign * h)), add(b, mul(nb, sign * h)), add(b, mul(nb, sign * hwOuter)), add(a, mul(na, sign * hwOuter)));
+      }
+    }
+  });
 
   // Ribbons for each way's bands, then lane markings.
   ways.forEach((w) => {
