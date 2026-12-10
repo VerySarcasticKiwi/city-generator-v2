@@ -142,7 +142,7 @@ export function nightLights(city: City): Light[] {
   return out;
 }
 
-const SPILL: Partial<Record<string, number>> = { mall: 0.16, garage: 0.08, stadium: 0.22, arena: 0.14, theatre: 0.14, college: 0.06, dorm: 0.05, retail: 0.12, office: 0.1, mixed: 0.08, terminal: 0.12, station: 0.1, apartment: 0.04, church: 0.08 };
+const SPILL: Partial<Record<string, number>> = { mall: 0.16, garage: 0.08, stadium: 0.22, arena: 0.14, theatre: 0.14, college: 0.06, dorm: 0.05, plant: 0.12, retail: 0.12, office: 0.1, mixed: 0.08, terminal: 0.12, station: 0.1, apartment: 0.04, church: 0.08 };
 
 function centroid(r: Ring): P2 {
   let x = 0, y = 0;

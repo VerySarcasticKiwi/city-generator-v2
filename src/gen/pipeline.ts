@@ -15,8 +15,8 @@ import type { RoadGraph } from "./roads/graph";
 import { EDGE_LOT_DEPTH_M, buildBlocks } from "./blocks";
 import { buildParcels, OLD_TOWN_LOT, PARCEL_RULES } from "./parcels";
 import { buildBuildings, pointInRing, type Building } from "./buildings";
-import { addChurches, addGarages, plazaTrees, rehouse, siteLandmarks } from "./special/landmarks";
-import type { Ring } from "./geom";
+import { addChurches, addFactories, addGarages, plazaTrees, rehouse, siteLandmarks } from "./special/landmarks";
+import { distToSegment, type Ring } from "./geom";
 import { buildCityTrees, buildParks } from "./special/parks";
 import { WATER } from "./terrain";
 import { ZONE } from "./zoning";
@@ -27,7 +27,7 @@ import { nameCity } from "./names";
 import { insideOldTown, placeChurch, planOldTown } from "./oldtown";
 import { transportBuildings } from "./special/structures";
 import { campusBarriers, campusTrees, connectDrive, grownSite, layOutCampus, siteCampus } from "./special/campus";
-import { rasterizeRings } from "./raster";
+import { distanceTransform, rasterizeRings } from "./raster";
 
 interface StageContext {
   params: CityParams;
@@ -208,7 +208,17 @@ export const STAGES: readonly Stage[] = [
       c.parcels = buildParcels(c.blocks, zoneAt, ctx.rng("parcels"), ruleAt).filter((p) => !(c.blocks![p.block].edge && outside.has(p.zone)));
       // Landmarks that take a whole block replace its lots before buildings and residents are placed.
       const centre = c.density!.centres[0];
-      const sites = siteLandmarks(c.blocks, c.parcels, c.interchanges ?? [], ctx.params, [centre.x, centre.y], ctx.rng);
+      // Power plants want cooling water (a river, lake or the sea within 350 m) or the railway.
+      const wet = distanceTransform((k) => t.water[k] !== WATER.land, t.cols, t.rows, t.cellM);
+      const rail = c.transport!.rail?.main ?? [];
+      const plantSite = (p: [number, number]) => {
+        const dW = wet[cellIndex(t, p[0], p[1])];
+        let dR = Infinity;
+        for (let k = 0; k + 1 < rail.length; k++) dR = Math.min(dR, distToSegment(p, [rail[k].x, rail[k].y], [rail[k + 1].x, rail[k + 1].y]));
+        const out = Math.hypot(p[0] - centre.x, p[1] - centre.y);
+        return { score: Math.min(dW, dR) - 0.15 * out, water: dW < 350, rail: dR < 250 };
+      };
+      const sites = siteLandmarks(c.blocks, c.parcels, c.interchanges ?? [], ctx.params, [centre.x, centre.y], ctx.rng, plantSite);
       c.parcels = sites.parcels;
       c.landmarks = sites.landmarks;
       ctx.scratch.landmarkBuildings = sites.buildings;
@@ -230,6 +240,7 @@ export const STAGES: readonly Stage[] = [
       houses = kept;
       addGarages(houses, c.parcels!, c.terrain!, c.density!, ctx.params, ctx.rng("garages"));
       if (!ot) houses = addChurches(houses, c.parcels!, ctx.params, ctx.rng("churches"));
+      houses = addFactories(houses, c.parcels!, ctx.rng("factories"));
       // Students in the residence halls are part of the population: everyone else's share shrinks.
       const beds = c.campus?.beds ?? 0;
       if (beds) {

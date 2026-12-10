@@ -24,9 +24,11 @@ export type BuildingKind =
   | "mall" | "garage" | "stadium" | "arena" | "theatre"
   // University campus (special/campus.ts): academic halls, library and tower; residence halls.
   | "college" | "dorm"
+  // Power plant halls, boilers, tanks and cooling towers; chimneys (plants and factories).
+  | "plant" | "chimney"
   // Transport structures (special/structures.ts), not on private lots.
   | "station" | "terminal" | "hangar";
-export type RoofKind = "flat" | "gable" | "hip";
+export type RoofKind = "flat" | "gable" | "hip" | "sawtooth";
 
 export interface Building {
   outer: Ring;
@@ -41,6 +43,12 @@ export interface Building {
   footprintM2: number;
   /** Roof rise over half-span, when not the kind's usual pitch (a church spire). */
   pitch?: number;
+  /** Height the walls start at, m (a part standing on another, as the top of a cooling tower). */
+  baseM?: number;
+  /** Size of the top outline relative to the base, about its centroid (tapering stacks). */
+  topScale?: number;
+  /** Roof colour, when not the usual (sRGB hex). */
+  roofHex?: number;
 }
 
 interface Rule {

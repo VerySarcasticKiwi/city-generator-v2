@@ -504,6 +504,9 @@ export function nameCity(city: City, rng: Rng): CityNames {
     } else if (l.kind === "arena") {
       const name = nm.pick([`${cityName} Arena`, `${cityName} Civic Center`, `${nm.pick(SURNAMES)} Center`, `${cityName} Events Center`]);
       places.push({ name, kind: "landmark", x: l.x, y: l.y, sizeM: 200 });
+    } else if (l.kind === "plant") {
+      const name = nm.pick([`${cityName} Generating Station`, `${nm.pick(SURNAMES)} Power Plant`, `${nm.pick(NATURE)} Energy Center`, `${cityName} Power Station`]);
+      places.push({ name, kind: "landmark", x: l.x, y: l.y, sizeM: 250 });
     } else if (l.kind === "theatre") {
       const name = nm.pick([`${cityName} Performing Arts Center`, "Orpheum Theatre", `${nm.pick(SURNAMES)} Hall`, `${cityName} Opera House`, "Paramount Theatre"]);
       places.push({ name, kind: "landmark", x: l.x, y: l.y, sizeM: 120 });

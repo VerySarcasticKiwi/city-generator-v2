@@ -26,12 +26,12 @@ import { distToSegment, ringArea, ringCentroid, type P2, type Ring } from "../ge
 import type { Tree } from "./parks";
 import { ZONE } from "../zoning";
 
-export type LandmarkKind = "mall" | "stadium" | "arena" | "theatre";
+export type LandmarkKind = "mall" | "stadium" | "arena" | "theatre" | "plant";
 
 /** Open ground drawn on a landmark's lot: a playing field, or a paved plaza. */
 export interface LandmarkGround {
   ring: Ring;
-  kind: "field" | "plaza";
+  kind: "field" | "plaza" | "yard" | "coal";
   /** For a field, the direction of its long axis (unit). */
   dir?: P2;
 }
@@ -76,7 +76,7 @@ export interface LandmarkSites {
 /** A landmark laid out on a block, before its lot index is known. */
 interface Plan {
   kind: LandmarkKind;
-  parts: { ring: Ring; heightM: number; floors: number; kind: Building["kind"]; roof?: Building["roof"] }[];
+  parts: { ring: Ring; heightM: number; floors: number; kind: Building["kind"]; roof?: Building["roof"]; extra?: Partial<Building> }[];
   parking: Ring[];
   ground: LandmarkGround[];
   dir: P2;
@@ -90,6 +90,9 @@ interface Candidate { b: Block; score: number }
  * performing arts centre downtown), each on a block of its own, and replaces those blocks' lots. */
 export function siteLandmarks(
   blocks: Block[], parcels: Parcel[], interchanges: Interchange[], params: CityParams, centre: P2, rng: (name: string) => Rng,
+  /** For a power plant: how a spot suits one (lower is better: near water or the railway), and
+   * what it is near. */
+  plantSite: (p: P2) => { score: number; water: boolean; rail: boolean } = () => ({ score: 0, water: false, rail: false }),
 ): LandmarkSites {
   const byBlock = new Map<number, number[]>();
   parcels.forEach((p, i) => {
@@ -151,6 +154,27 @@ export function siteLandmarks(
     place(cands, (b) => layOutTheatre(b, r));
   }
 
+  // Power plant: on industrial land, by water (for cooling) or the railway (for coal).
+  if (params.population >= PLANT_MIN_POPULATION) {
+    const r = rng("plant");
+    const cands = blocksFor(40_000, 600_000, PLANT_ZONES, 0.6).map((b) => {
+      const at = plantSite(ringCentroid(b.outer));
+      return { b, score: at.score, at };
+    });
+    cands.sort((p, q) => p.score - q.score || p.b.id - q.b.id);
+    // A big town's plant burns coal brought by rail, if a block by the tracks holds one.
+    const tries: [typeof cands, "coal" | "gas"][] = params.population >= COAL_MIN_POPULATION ? [[cands.filter((c) => c.at.rail), "coal"], [cands, "gas"]] : [[cands, "gas"]];
+    search: for (const [list, kind] of tries) {
+      for (const { b, at } of list) {
+        const plan = layOutPlant(b, kind, !at.water, r);
+        if (!plan) continue;
+        used.add(b.id);
+        plans.push({ b, plan });
+        break search;
+      }
+    }
+  }
+
   if (!plans.length) return { landmarks: [], parcels, buildings: [] };
   const kept = parcels.filter((p) => !used.has(p.block));
   const landmarks: Landmark[] = [];
@@ -165,7 +189,7 @@ export function siteLandmarks(
     for (const part of plan.parts) {
       buildings.push({
         outer: part.ring, kind: part.kind, roof: part.roof ?? "flat", floors: part.floors, heightM: part.heightM,
-        residents: 0, parcel, zone: plan.zone, footprintM2: Math.abs(ringArea(part.ring)),
+        residents: 0, parcel, zone: plan.zone, footprintM2: Math.abs(ringArea(part.ring)), ...part.extra,
       });
     }
     landmarks.push({ kind: plan.kind, site: b.outer, parking: plan.parking, ground: plan.ground, dir: plan.dir, parcel, x: plan.label[0], y: plan.label[1] });
@@ -543,4 +567,106 @@ export function rehouse(dropped: Building[], kept: Building[]): void {
     for (const { h } of near) h.b.residents += d.residents / near.length;
     d.residents = 0;
   }
+}
+
+/* ---------------- Power plant ---------------- */
+
+export const PLANT_MIN_POPULATION = 30_000;
+const COAL_MIN_POPULATION = 60_000;
+const PLANT_ZONES = new Set<number>([ZONE.industrial, ZONE.rural]);
+
+/** A power station laid out along the block's longest street side. Gas: a combined-cycle plant
+ * (turbine hall, two heat-recovery boilers with 60 m stacks, tanks, and a bank of mechanical-draft
+ * cooling cells unless it draws cooling water from a river or lake). Coal: a 60 m boiler house
+ * behind the turbine hall, a 150 m tapering chimney, the coal pile by the tracks, and two
+ * hyperbolic cooling towers about 110 m high. Both have a substation yard on the street. */
+function layOutPlant(b: Block, kind: "gas" | "coal", cooling: boolean, rng: Rng): Plan | null {
+  const GREY = 0x8e9399;
+  for (const which of [0, 1, 2]) {
+    const f = frame(b, which);
+    if (!f) continue;
+    const span = f.s1 - f.s0;
+    const need = kind === "coal" ? 330 : cooling ? 260 : 190;
+    if (span < need + 30) continue;
+    for (const k of [0.5, 0.3, 0.7, 0.15, 0.85]) {
+      const s0 = f.s0 + 15 + k * (span - need - 30);
+      const box = (a0: number, a1: number, n0: number, n1: number) => f.rect(s0 + a0, s0 + a1, n0, n1);
+      const round = (sa: number, nb: number, r: number, n = 20): Ring => Array.from({ length: n }, (_, i) => {
+        const t = (2 * Math.PI * i) / n;
+        return f.at(s0 + sa + r * Math.cos(t), nb + r * Math.sin(t));
+      });
+      const parts: Plan["parts"] = [];
+      const ground: LandmarkGround[] = [];
+      // Substation on the street, transformers in a row.
+      const yard = box(0, 55, 15, 60);
+      ground.push({ ring: yard, kind: "yard" });
+      for (let j = 0; j < 3; j++) parts.push({ ring: box(8 + j * 16, 16 + j * 16, 32, 38), heightM: 6, floors: 1, kind: "plant" });
+      if (kind === "gas") {
+        parts.push({ ring: box(70, 150, 20, 52), heightM: 24, floors: 3, kind: "plant", extra: { roofHex: GREY } });
+        parts.push({ ring: box(75, 105, 62, 76), heightM: 30, floors: 1, kind: "plant" }, { ring: box(115, 145, 62, 76), heightM: 30, floors: 1, kind: "plant" });
+        parts.push({ ring: round(90, 86, 3.5), heightM: 60, floors: 1, kind: "chimney", extra: { topScale: 0.85 } });
+        parts.push({ ring: round(130, 86, 3.5), heightM: 60, floors: 1, kind: "chimney", extra: { topScale: 0.85 } });
+        parts.push({ ring: round(170, 30, 9), heightM: 13, floors: 1, kind: "plant", extra: { roofHex: 0xd9dadb } });
+        parts.push({ ring: round(170, 56, 9), heightM: 13, floors: 1, kind: "plant", extra: { roofHex: 0xd9dadb } });
+        if (cooling) parts.push({ ring: box(195, 255, 20, 42), heightM: 15, floors: 1, kind: "plant", extra: { roofHex: 0x5d646b } });
+      } else {
+        parts.push({ ring: box(70, 170, 15, 45), heightM: 30, floors: 4, kind: "plant", extra: { roofHex: GREY } });
+        parts.push({ ring: box(80, 140, 45, 95), heightM: 62, floors: 6, kind: "plant" });
+        parts.push({ ring: round(165, 80, 9, 24), heightM: 150, floors: 1, kind: "chimney", extra: { topScale: 0.55 } });
+        ground.push({ ring: box(70, 175, 110, 165), kind: "coal" });
+        // Hyperbolic towers: a waist two-thirds of the way up, flaring a little to the lip.
+        // Radius against height (fractions of the base radius): a hyperboloid, its throat at 80%.
+        const PROFILE: [number, number][] = [[0, 1], [0.28, 0.8], [0.55, 0.67], [0.8, 0.6], [1, 0.64]];
+        for (const sa of [235, 310]) {
+          const R = 36, H = 108;
+          for (let j = 0; j + 1 < PROFILE.length; j++) {
+            const [z0, r0] = PROFILE[j], [z1, r1] = PROFILE[j + 1];
+            const lip = j + 2 === PROFILE.length ? { roofHex: 0x3b3f42 } : {}; // looking down into the open top
+            parts.push({ ring: round(sa, 70, R * r0, 28), heightM: H * z1, floors: 1, kind: "plant", extra: { baseM: H * z0, topScale: r1 / r0, ...lip } });
+          }
+        }
+      }
+      // Every part on the block, clear of the edge; the stacked tower tops sit on their bases.
+      if (!parts.every((p) => fits(b, p.ring, 8)) || !ground.every((g) => fits(b, g.ring, 4))) continue;
+      void rng;
+      const hall = parts[3];
+      return { kind: "plant", zone: ZONE.industrial, dir: f.u, parking: [], ground, label: ringCentroid(hall.ring), parts };
+    }
+  }
+  return null;
+}
+
+/* ---------------- Factories ---------------- */
+
+/** Gives some of the industrial sheds a sawtooth (north-light) roof, as on older factories and
+ * workshops, and puts a chimney beside some of the bigger ones. */
+export function addFactories(buildings: Building[], parcels: Parcel[], rng: Rng): Building[] {
+  const out: Building[] = [];
+  for (const b of buildings) {
+    out.push(b);
+    if (b.kind !== "industrial" || b.outer.length !== 4 || b.footprintM2 < 1200) continue;
+    const sides = [0, 1].map((k) => Math.hypot(b.outer[k + 1][0] - b.outer[k][0], b.outer[k + 1][1] - b.outer[k][1]));
+    if (Math.min(...sides) < 20) continue;
+    const r = rng.next();
+    if (r < 0.4) b.roof = "sawtooth";
+    if (b.footprintM2 < 2000 || rng.next() > 0.3) continue;
+    // A round chimney a few metres off one corner, inside the lot.
+    const lot = parcels[b.parcel];
+    const c = ringCentroid(b.outer);
+    const rad = rng.range(1.6, 2.4);
+    for (const k of [0, 1, 2, 3]) {
+      const p = b.outer[k];
+      const dx = p[0] - c[0], dy = p[1] - c[1], L = Math.hypot(dx, dy) || 1;
+      const at: P2 = [p[0] + (dx / L) * (rad + 4), p[1] + (dy / L) * (rad + 4)];
+      const ring: Ring = Array.from({ length: 14 }, (_, i) => {
+        const t = (2 * Math.PI * i) / 14;
+        return [at[0] + rad * Math.cos(t), at[1] + rad * Math.sin(t)] as P2;
+      });
+      if (!insideWithMargin(ring, lot.outer, 1.5) || ring.some((q) => pointInRing(q, b.outer))) continue;
+      const h = rng.range(25, 45);
+      out.push({ outer: ring, kind: "chimney", roof: "flat", floors: 1, heightM: h, residents: 0, parcel: b.parcel, zone: b.zone, footprintM2: Math.abs(ringArea(ring)), topScale: 0.7 });
+      break;
+    }
+  }
+  return out;
 }
