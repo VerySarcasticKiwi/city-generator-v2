@@ -1,0 +1,29 @@
+{
+  "name": "Bend, OR",
+  "source": {
+    "bbox": [
+      44.035742220625224,
+      -121.346550658013,
+      44.080657779374775,
+      -121.28404934198699
+    ],
+    "fetched": "2026-12-10",
+    "overpassQuery": "[out:json][timeout:120];way[\"highway\"~\"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street)$\"](44.03574,-121.34655,44.08066,-121.28405);out geom;"
+  },
+  "stats": {
+    "streetNodes": 1676,
+    "deadEndShare": 0.16885441527446302,
+    "threeWayShare": 0.5894988066825776,
+    "fourWayShare": 0.24164677804295942,
+    "meanDegree": 2.905727923627685,
+    "builtKm2": 24.49375,
+    "intersectionDensity": 58.46389385047206,
+    "streetDensity": 11.433216132523363,
+    "meanSegmentM": 109.64852687783637,
+    "blockMedianM2": 12467.258396518475,
+    "blockP25M2": 6378.408719170082,
+    "blockP75M2": 19649.964920982653,
+    "orientationEntropy": 2.9901205650281573,
+    "orientationOrder": 0.4671981633318155
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "name": "Santa Barbara, CA",
+  "source": {
+    "bbox": [
+      34.398342220625224,
+      -119.72542457533181,
+      34.443257779374775,
+      -119.67097542466819
+    ],
+    "fetched": "2026-12-10",
+    "overpassQuery": "[out:json][timeout:120];way[\"highway\"~\"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street)$\"](34.39834,-119.72542,34.44326,-119.67098);out geom;"
+  },
+  "stats": {
+    "streetNodes": 1227,
+    "deadEndShare": 0.18092909535452323,
+    "threeWayShare": 0.556642216788916,
+    "fourWayShare": 0.2624286878565607,
+    "meanDegree": 2.9005704971475144,
+    "builtKm2": 21.285,
+    "intersectionDensity": 48.484848484848484,
+    "streetDensity": 11.630783715074685,
+    "meanSegmentM": 132.24424752957515,
+    "blockMedianM2": 22865.660542617,
+    "blockP25M2": 12116.812819180966,
+    "blockP75M2": 25128.900487197996,
+    "orientationEntropy": 2.9468161659283196,
+    "orientationOrder": 0.4955817556603569
+  }
+}

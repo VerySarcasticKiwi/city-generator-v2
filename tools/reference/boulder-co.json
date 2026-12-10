@@ -1,0 +1,29 @@
+{
+  "name": "Boulder, CO",
+  "source": {
+    "bbox": [
+      39.995142220625226,
+      -105.30902410865556,
+      40.04005777937478,
+      -105.25037589134445
+    ],
+    "fetched": "2026-12-10",
+    "overpassQuery": "[out:json][timeout:120];way[\"highway\"~\"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street)$\"](39.99514,-105.30902,40.04006,-105.25038);out geom;"
+  },
+  "stats": {
+    "streetNodes": 1260,
+    "deadEndShare": 0.14444444444444443,
+    "threeWayShare": 0.55,
+    "fourWayShare": 0.3055555555555556,
+    "meanDegree": 3.026190476190476,
+    "builtKm2": 20.546875,
+    "intersectionDensity": 53.00076045627377,
+    "streetDensity": 11.365945463896763,
+    "meanSegmentM": 119.27204326021644,
+    "blockMedianM2": 13549.096639259293,
+    "blockP25M2": 4820.152565300305,
+    "blockP75M2": 21458.801512727827,
+    "orientationEntropy": 2.7844323326191844,
+    "orientationOrder": 0.595096841122409
+  }
+}
