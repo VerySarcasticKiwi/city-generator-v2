@@ -13,7 +13,7 @@ import { buildZoning } from "./zoning";
 import { buildLocalStreets } from "./roads/local";
 import type { RoadGraph } from "./roads/graph";
 import { EDGE_LOT_DEPTH_M, buildBlocks } from "./blocks";
-import { buildParcels } from "./parcels";
+import { buildParcels, OLD_TOWN_LOT, PARCEL_RULES } from "./parcels";
 import { buildBuildings, pointInRing } from "./buildings";
 import type { Ring } from "./geom";
 import { buildCityTrees, buildParks } from "./special/parks";
@@ -23,7 +23,7 @@ import { cellIndex } from "./roads/field";
 import { barrierTest, buildTransport, clearanceLines, nearLinesTest } from "./special/transport";
 import { frontageLines } from "./special/rail";
 import { nameCity } from "./names";
-import { insideOldTown, planOldTown } from "./oldtown";
+import { insideOldTown, placeChurch, planOldTown } from "./oldtown";
 import { transportBuildings } from "./special/structures";
 
 interface StageContext {
@@ -187,7 +187,11 @@ export const STAGES: readonly Stage[] = [
       // Bands of lots along streets at the town edge stop where the district does: no lots in
       // parks or farmland beyond it.
       const outside = new Set<number>([ZONE.none, ZONE.park, ZONE.rural]);
-      c.parcels = buildParcels(c.blocks, zoneAt, ctx.rng("parcels")).filter((p) => !(c.blocks![p.block].edge && outside.has(p.zone)));
+      // Inside old walls, narrow medieval plots.
+      const ot = c.oldTown;
+      const ruleAt = (zone: number, x: number, y: number) =>
+        ot && (zone === ZONE.mixed || zone === ZONE.cbd) && insideOldTown(ot, x, y) ? OLD_TOWN_LOT : PARCEL_RULES[zone];
+      c.parcels = buildParcels(c.blocks, zoneAt, ctx.rng("parcels"), ruleAt).filter((p) => !(c.blocks![p.block].edge && outside.has(p.zone)));
     },
   },
   {
@@ -196,7 +200,11 @@ export const STAGES: readonly Stage[] = [
     weight: 3,
     run: (ctx) => {
       const c = ctx.city;
-      c.buildings = [...buildBuildings(c.parcels!, c.terrain!, c.density!, ctx.params, ctx.rng("buildings")), ...transportBuildings(c.transport!)];
+      const ot = c.oldTown;
+      const old = ot ? (x: number, y: number) => insideOldTown(ot, x, y) : undefined;
+      let houses = buildBuildings(c.parcels!, c.terrain!, c.density!, ctx.params, ctx.rng("buildings"), old);
+      if (ot) houses = placeChurch(ot, c.roads!, houses, c.parcels!);
+      c.buildings = [...houses, ...transportBuildings(c.transport!)];
     },
   },
   {

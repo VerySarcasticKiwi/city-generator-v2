@@ -18,6 +18,8 @@ import { distToSegment, ringArea, ringCentroid, type P2, type Ring } from "./geo
 
 export type BuildingKind =
   | "house" | "apartment" | "office" | "mixed" | "retail" | "industrial" | "farm"
+  // Old towns: terraced town houses and the church on the market square.
+  | "townhouse" | "church"
   // Transport structures (special/structures.ts), not on private lots.
   | "station" | "terminal" | "hangar";
 export type RoofKind = "flat" | "gable" | "hip";
@@ -33,6 +35,8 @@ export interface Building {
   parcel: number;
   zone: number;
   footprintM2: number;
+  /** Roof rise over half-span, when not the kind's usual pitch (a church spire). */
+  pitch?: number;
 }
 
 interface Rule {
@@ -61,6 +65,10 @@ export const BUILDING_RULES: Partial<Record<number, Rule>> = {
   [ZONE.industrial]: { kind: "industrial", front: [10, 15], side: 5, rear: 8, width: [30, 120], depth: [25, 90], floors: [1, 1], floorM: 8 },
   [ZONE.rural]: { kind: "farm", front: [20, 40], side: 10, rear: 10, width: [10, 14], depth: [9, 12], floors: [1, 2], floorM: 3 },
 };
+/** Old-town houses: built to the street and to both side lot lines (party walls), so the
+ * houses join into continuous terraces, 3 to 5 storeys of 3.2 m, with a yard behind. */
+export const TOWNHOUSE_RULE: Rule = { kind: "townhouse", front: [0, 0.3], side: 0, rear: 3, width: [4, Infinity], depth: [9, 15], floors: [3, 5], floorM: 3.2 };
+
 /** Gross floor area per resident in apartments and mixed-use buildings, m² (US apartments
  * average about 90 m² for two people). */
 export const APARTMENT_M2_PER_PERSON = 45;
@@ -69,16 +77,22 @@ const RESIDENTIAL_SHARE: Partial<Record<number, number>> = {
   [ZONE.resLow]: 1, [ZONE.suburban]: 1, [ZONE.resHigh]: 1, [ZONE.mixed]: 0.7, [ZONE.rural]: 1, [ZONE.cbd]: 0.15,
 };
 
-export function buildBuildings(parcels: Parcel[], t: Terrain, d: DensityField, params: CityParams, rng: Rng): Building[] {
+/** `oldTown` marks lots inside an old town's walls (built as terraced town houses). */
+export function buildBuildings(
+  parcels: Parcel[], t: Terrain, d: DensityField, params: CityParams, rng: Rng,
+  oldTown: (x: number, y: number) => boolean = () => false,
+): Building[] {
   const out: Building[] = [];
+  const isOld = parcels.map((p) => (p.zone === ZONE.mixed || p.zone === ZONE.cbd) && oldTown(...ringCentroid(p.outer)));
+  const ruleOf = (pi: number) => (isOld[pi] ? TOWNHOUSE_RULE : BUILDING_RULES[parcels[pi].zone]);
   for (let pi = 0; pi < parcels.length; pi++) {
     const lot = parcels[pi];
-    const rule = BUILDING_RULES[lot.zone];
+    const rule = ruleOf(pi);
     if (!rule) continue;
     const ring = place(lot, rule, rng);
     if (!ring) continue;
     const footprintM2 = Math.abs(ringArea(ring));
-    const roof: RoofKind = rule.kind === "house" || rule.kind === "farm" ? (rng.next() < 0.7 ? "gable" : "hip") : "flat";
+    const roof: RoofKind = rule.kind === "townhouse" ? "gable" : rule.kind === "house" || rule.kind === "farm" ? (rng.next() < 0.7 ? "gable" : "hip") : "flat";
     out.push({ outer: ring, kind: rule.kind, roof, floors: rule.floors[0], heightM: 0, residents: 0, parcel: pi, zone: lot.zone, footprintM2 });
   }
 
@@ -98,7 +112,7 @@ export function buildBuildings(parcels: Parcel[], t: Terrain, d: DensityField, p
   const rank = (v: number) => (cbdValues.length ? upperBound(cbdValues, v) / cbdValues.length : 0);
 
   out.forEach((b, k) => {
-    const rule = BUILDING_RULES[b.zone]!;
+    const rule = ruleOf(b.parcel)!;
     b.residents = demand[k] * scale;
     const maxF = Math.min(rule.floors[1], params.maxFloors);
     let floors = rule.floors[0];
@@ -111,6 +125,9 @@ export function buildBuildings(parcels: Parcel[], t: Terrain, d: DensityField, p
       // Most downtown blocks are 2 to 6 floors; only the top few percent of land value get towers.
       const r = rank(lvAt(t, d, parcels[b.parcel]));
       floors = Math.round(2 + 4 * r + (maxF - 6) * Math.pow(r, 12) * rng.range(0.6, 1));
+    } else if (b.kind === "townhouse") {
+      // Old houses are as tall as they were built, whatever the density says today.
+      floors = rng.int(3, 5);
     } else if (b.kind === "retail") {
       floors = rng.next() < 0.15 ? 2 : 1;
     }
@@ -138,6 +155,15 @@ function upperBound(sorted: number[], v: number): number {
 /** Footprint rectangle aligned to the lot's main street side, inside the setbacks. Shrinks
  * towards the middle of the buildable area until it fits irregular lots; null if it never does. */
 function place(lot: Parcel, rule: Rule, rng: Rng): Ring | null {
+  // Town houses fill their plot's whole street front, wall to wall with the neighbours, so the
+  // houses read as one terrace; the plot's back is the yard.
+  if (rule.kind === "townhouse") {
+    const depth = rng.range(rule.depth[0], rule.depth[1]);
+    for (const front of frontEdges(lot)) {
+      const ring = frontStrip(lot.outer, front, depth);
+      if (ring && ring.length === 4 && Math.abs(ringArea(ring)) >= 30) return ring;
+    }
+  }
   // Try the street sides longest first: a corner lot faces whichever street leaves room.
   for (const front of frontEdges(lot)) {
     const ring = placeFacing(lot.outer, front, rule, rng);
@@ -170,6 +196,41 @@ function placeFacing(r: Ring, front: [P2, P2], rule: Rule, rng: Rng): Ring | nul
     if (insideWithMargin(rect, r, Math.min(rule.side, 0.3))) return ringArea(rect) < 0 ? rect.reverse() : rect;
   }
   return null;
+}
+
+/** The part of a lot within `depth` of its street side, with near-straight corners removed. */
+function frontStrip(r: Ring, front: [P2, P2], depth: number): Ring | null {
+  const [a, u] = front;
+  const n: P2 = [-u[1], u[0]];
+  const t = (p: P2) => (p[0] - a[0]) * n[0] + (p[1] - a[1]) * n[1] - depth;
+  const out: P2[] = [];
+  for (let i = 0; i < r.length; i++) {
+    const p = r[i], q = r[(i + 1) % r.length];
+    const tp = t(p), tq = t(q);
+    if (tp <= 0) out.push(p);
+    if ((tp < 0 && tq > 0) || (tp > 0 && tq < 0)) {
+      const s = tp / (tp - tq);
+      out.push([p[0] + s * (q[0] - p[0]), p[1] + s * (q[1] - p[1])]);
+    }
+  }
+  // Drop corners that barely turn (curved lane fronts are cut into many short pieces).
+  let ring = out;
+  for (let changed = true; changed && ring.length > 3; ) {
+    changed = false;
+    for (let i = 0; i < ring.length; i++) {
+      const p = ring[(i + ring.length - 1) % ring.length], c = ring[i], q = ring[(i + 1) % ring.length];
+      const a1 = Math.atan2(c[1] - p[1], c[0] - p[0]), a2 = Math.atan2(q[1] - c[1], q[0] - c[0]);
+      let d = Math.abs(a2 - a1) % (2 * Math.PI);
+      if (d > Math.PI) d = 2 * Math.PI - d;
+      if (d < (10 * Math.PI) / 180 || Math.hypot(c[0] - p[0], c[1] - p[1]) < 0.5) {
+        ring = ring.filter((_, k) => k !== i);
+        changed = true;
+        break;
+      }
+    }
+  }
+  if (ring.length < 3) return null;
+  return ringArea(ring) < 0 ? ring.reverse() : ring;
 }
 
 /** The lot's street sides, longest first, as start point and unit direction. */

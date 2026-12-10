@@ -54,7 +54,14 @@ const ON_EDGE_M = 0.05;
 export const VACANT_FACTOR = 4;
 const MAX_LEVEL = 30;
 
-export function buildParcels(blocks: Block[], zoneAt: (x: number, y: number) => number, rng: Rng): Parcel[] {
+/** Old-town lots: medieval burgage plots, narrow and deep, 6 to 10 m on the street. */
+export const OLD_TOWN_LOT: ParcelRule = { frontageM: 8, maxDepthM: 32, minAreaM2: 60, maxAreaM2: 420 };
+
+/** `ruleAt` can override the zone's lot rule at a point (an old town's narrow plots). */
+export function buildParcels(
+  blocks: Block[], zoneAt: (x: number, y: number) => number, rng: Rng,
+  ruleAt: (zone: number, x: number, y: number) => ParcelRule | undefined = (zone) => PARCEL_RULES[zone],
+): Parcel[] {
   const out: Parcel[] = [];
   for (const b of blocks) {
     const streetEdges: [P2, P2][] = [];
@@ -68,13 +75,13 @@ export function buildParcels(blocks: Block[], zoneAt: (x: number, y: number) => 
       let zone = zoneAt(c[0], c[1]);
       // A lot cut by a neighbouring district's rule that is too small for its own zone keeps the
       // use of the district it was cut from.
-      const own = PARCEL_RULES[zone];
+      const own = ruleAt(zone, c[0], c[1]);
       if (own && parentZone !== ZONE.none && areaOf(poly) < own.minAreaM2) zone = parentZone;
       if (zone === ZONE.none) return;
       const areaM2 = areaOf(poly);
       // Land the streets don't reach deeply enough to divide is left vacant, as on the edges of
       // real towns, rather than drawn as one giant lot.
-      const rule = PARCEL_RULES[zone];
+      const rule = ruleAt(zone, c[0], c[1]);
       if (rule && areaM2 > VACANT_FACTOR * rule.maxAreaM2) return;
       const street = streetSides(poly[0], streetEdges);
       const frontageM = street.reduce((s, [p, q]) => s + Math.hypot(q[0] - p[0], q[1] - p[1]), 0);
@@ -83,7 +90,7 @@ export function buildParcels(blocks: Block[], zoneAt: (x: number, y: number) => 
     const split = (poly: Ring[], level: number, parentZone: number): void => {
       const c = ringCentroid(poly[0]);
       const zone = zoneAt(c[0], c[1]);
-      const rule = PARCEL_RULES[zone];
+      const rule = ruleAt(zone, c[0], c[1]);
       const area = areaOf(poly);
       if (!rule || area <= rule.maxAreaM2 || level >= MAX_LEVEL) return emit(poly, parentZone);
       // Too deep for one row of lots: cut the back land off parallel to the street. Back pieces
