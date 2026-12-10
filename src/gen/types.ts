@@ -8,6 +8,7 @@ import type { Parcel } from "./parcels";
 import type { Building } from "./buildings";
 import type { ParkFeatures, Tree } from "./special/parks";
 import type { Transport } from "./special/transport";
+import type { CityNames } from "./names";
 
 /** World coordinates are metres. x grows east, y grows north, origin at the south-west corner. */
 export interface Bounds {
@@ -30,6 +31,8 @@ export interface City {
   buildings: Building[];
   parks: ParkFeatures;
   trees: Tree[];
+  /** Names of the city, its streets, neighbourhoods, parks, water and landmarks. */
+  names: CityNames;
 }
 
 /** Plain-data road network (survives postMessage). */

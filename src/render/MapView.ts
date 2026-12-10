@@ -16,6 +16,8 @@ import { buildPortLayer, buildPortLayer3d } from "./PortLayer";
 import { tileGroup } from "./tiles";
 import { texture, TILE } from "./textures";
 import { overlayImage, type OverlayImage, type OverlayKind } from "./overlays";
+import { canvasMeasure, drawLabels, layoutLabels } from "./labels";
+import type { P2 } from "../gen/geom";
 
 export interface ViewState {
   /** Centre of the view in world metres. */
@@ -68,12 +70,19 @@ export class MapView {
   private city: City | null = null;
   private listeners: ((s: ViewState) => void)[] = [];
   private frame = 0;
+  /** Street and place names, drawn on a 2D canvas over the map. */
+  private labelCanvas = document.createElement("canvas");
+  private labelsOn = true;
+  private measure = canvasMeasure();
 
   constructor(private container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
     this.renderer.setPixelRatio(window.devicePixelRatio);
     this.renderer.setClearColor(0xdfe3e7);
     container.prepend(this.renderer.domElement);
+    this.labelCanvas.className = "label-layer";
+    this.labelCanvas.setAttribute("aria-hidden", "true");
+    this.renderer.domElement.after(this.labelCanvas);
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.scene.add(this.cityGroup);
     // Light for the 2.5D buildings (flat map layers are unlit). Sun from the south-south-west,
@@ -313,6 +322,49 @@ export class MapView {
     });
   }
 
+  /** Shows or hides street and place names (on screen and in PNG exports). */
+  setLabels(on: boolean): void {
+    this.labelsOn = on;
+    this.requestRender();
+  }
+
+  get labels(): boolean {
+    return this.labelsOn;
+  }
+
+  /** Labels for the current view at `k` output px per CSS px. */
+  private layout(w: number, h: number, k: number) {
+    if (!this.city?.names) return [];
+    const { clientWidth: vw, clientHeight: vh } = this.container;
+    const v = new THREE.Vector3();
+    const project = (x: number, y: number): P2 | null => {
+      v.set(x, y, 0).project(this.camera);
+      if (v.z < -1 || v.z > 1) return null;
+      return [((v.x + 1) / 2) * vw * k, ((1 - v.y) / 2) * vh * k];
+    };
+    // World box in view: the ground under the corners (the whole city when the far edge is sky).
+    const corners = [[0, 0], [vw, 0], [0, vh], [vw, vh]].map(([x, y]) => this.groundAt(x, y));
+    const { widthM: W, heightM: H } = this.city.bounds;
+    let view: [number, number, number, number] = [0, 0, W, H];
+    if (corners.every(Boolean)) {
+      const xs = corners.map((c) => c!.x), ys = corners.map((c) => c!.y);
+      view = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    }
+    return layoutLabels(this.city.names, { w, h, mpp: this.state.mpp, scale: k, project, measure: this.measure, view });
+  }
+
+  private drawLabelLayer(): void {
+    const c = this.labelCanvas;
+    const { clientWidth: vw, clientHeight: vh } = this.container;
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.round(vw * dpr), h = Math.round(vh * dpr);
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; c.style.width = `${vw}px`; c.style.height = `${vh}px`; }
+    const g = c.getContext("2d")!;
+    g.clearRect(0, 0, w, h);
+    if (!this.labelsOn) return;
+    drawLabels(g, this.layout(w, h, dpr));
+  }
+
   /** Fits the whole city in view with a margin. */
   fit(): void {
     if (!this.city) return;
@@ -420,6 +472,10 @@ export class MapView {
     // WebGL rows run bottom-up.
     for (let y = 0; y < h; y++) img.data.set(px.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
     canvas.getContext("2d")!.putImageData(img, 0, 0);
+    if (this.labelsOn) {
+      const g = canvas.getContext("2d")!;
+      drawLabels(g, this.layout(w, h, w / vw));
+    }
     return canvas;
   }
 
@@ -440,6 +496,7 @@ export class MapView {
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
       this.renderer.render(this.scene, this.camera);
+      this.drawLabelLayer();
     });
   }
 

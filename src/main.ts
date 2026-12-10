@@ -75,6 +75,9 @@ function applyOverlay() {
 }
 overlaySelect.addEventListener("change", applyOverlay);
 
+const labelsBox = $<HTMLInputElement>("labels");
+labelsBox.addEventListener("change", () => map.setLabels(labelsBox.checked));
+
 // Test hook: ?slow=3000 adds a 3 s blocking stage in the worker.
 const slowMs = Number(new URLSearchParams(location.search).get("slow")) || undefined;
 
@@ -92,6 +95,7 @@ function shareUrl(): string {
   return `${location.origin}${location.pathname}?${encodeShare(city, view)}`;
 }
 let generatedParams: ReturnType<typeof form.get> | null = null;
+let cityName = "";
 let pendingView: SharedView | undefined = shared?.view;
 
 async function generate() {
@@ -108,6 +112,7 @@ async function generate() {
     );
     map.setCity(city);
     generatedParams = city.params;
+    cityName = city.names?.city ?? "";
     if (pendingView) {
       const v = pendingView;
       pendingView = undefined;
@@ -116,7 +121,7 @@ async function generate() {
     }
     history.replaceState(null, "", `?${encodeShare(city.params)}`);
     applyOverlay();
-    progressLabel.textContent = `Generated in ${(elapsedMs / 1000).toFixed(2)} s`;
+    progressLabel.textContent = `Generated in ${(elapsedMs / 1000).toFixed(2)} s: ${cityName}`;
   } catch (e) {
     progressLabel.textContent = e instanceof CancelledError ? "Cancelled" : `Error: ${friendlyError((e as Error).message)}`;
   } finally {
@@ -154,7 +159,7 @@ exportBtn.addEventListener("click", async () => {
   try {
     const canvas = map.snapshot(scale);
     const k = canvas.width / $("map").clientWidth;
-    annotate(canvas, map.view.mpp / k, generatedParams);
+    annotate(canvas, map.view.mpp / k, generatedParams, cityName);
     await download(canvas, fileName(generatedParams, scale, map.viewMode));
     shareStatus.textContent = `Saved ${canvas.width} × ${canvas.height} PNG.`;
   } catch (e) {

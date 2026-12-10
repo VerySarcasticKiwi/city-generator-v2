@@ -7,11 +7,11 @@ import { pickScaleBar } from "../ui/scaleBar";
 export const PNG_SCALES = [1, 2, 4] as const;
 
 /** Adds the scale bar and caption to a rendered view. `mpp` is metres per output pixel. */
-export function annotate(canvas: HTMLCanvasElement, mpp: number, params: CityParams): void {
+export function annotate(canvas: HTMLCanvasElement, mpp: number, params: CityParams, cityName = ""): void {
   const g = canvas.getContext("2d")!;
   const k = Math.max(1, canvas.width / 1200);
   const bar = pickScaleBar(mpp, 120 * k);
-  const caption = `City Generator · seed ${params.seed} · ${params.population.toLocaleString("en-US")} people · ${params.areaKm2} km²`;
+  const caption = `${cityName ? `${cityName} · ` : ""}City Generator · seed ${params.seed} · ${params.population.toLocaleString("en-US")} people · ${params.areaKm2} km²`;
   g.font = `${Math.round(12 * k)}px system-ui, sans-serif`;
   const pad = 6 * k, x = 16 * k;
   const textW = Math.max(g.measureText(caption).width, bar.px);
