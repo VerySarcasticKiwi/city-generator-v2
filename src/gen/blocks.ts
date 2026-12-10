@@ -114,6 +114,10 @@ export function buildBlocks(
     const fx0 = Math.min(...xs), fy0 = Math.min(...ys), fx1 = Math.max(...xs), fy1 = Math.max(...ys);
     const heldHere = held.filter((h) => h.x1 > fx0 && h.x0 < fx1 && h.y1 > fy0 && h.y0 < fy1).map((h) => h.ring);
     for (const h of heldHere) cut.push([h]);
+    // A highway the face does not touch can still pass close by: where a ramp leaves it, the land
+    // beyond the ramp starts inside the highway's right-of-way.
+    const passing = g.edgesNear(fx0 - 50, fy0 - 50, fx1 + 50, fy1 + 50).filter((k) => g.edges[k].cls === "highway" && !edges.has(k));
+    for (const k of passing) cut.push([closed(strip(P(g.edges[k].a), P(g.edges[k].b), hw(k)))]);
 
     let land: MultiPolygon;
     try {
@@ -121,7 +125,7 @@ export function buildBlocks(
     } catch {
       continue; // degenerate face (numerical trouble in the clipper); leave it unbuilt
     }
-    const highwayEdges = [...edges].filter((k) => isLimitedAccess(g.edges[k].cls));
+    const highwayEdges = [...edges, ...passing].filter((k) => isLimitedAccess(g.edges[k].cls));
     for (const poly of land) {
       const outer = openRing(poly[0] as Ring);
       const areaM2 = ringArea(outer) - poly.slice(1).reduce((s, h) => s + Math.abs(ringArea(openRing(h as Ring))), 0);

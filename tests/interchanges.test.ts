@@ -70,8 +70,13 @@ describe("highway interchanges", () => {
       const cls = (v: number) => adj[v].map((k) => c.roads.edges[k].cls);
       let rampEdges = 0;
       for (const ic of c.interchanges) {
-        expect(ic.ramps.length, JSON.stringify(p)).toBe(ic.kind === "diamond" ? 4 : 2);
-        expect(ic.gores.length).toBe(ic.kind === "diamond" ? 2 : 1);
+        if (ic.kind === "cloverleaf") {
+          expect(ic.ramps.length, JSON.stringify(p)).toBeGreaterThanOrEqual(1);
+          expect(ic.ramps.length, JSON.stringify(p)).toBeLessThanOrEqual(8);
+        } else {
+          expect(ic.ramps.length, JSON.stringify(p)).toBe(ic.kind === "diamond" ? 4 : 2);
+          expect(ic.gores.length).toBe(ic.kind === "diamond" ? 2 : 1);
+        }
         rampEdges += ic.ramps.reduce((s, r) => s + r.length - 1, 0);
       }
       expect(c.roads.edges.filter((e) => e.cls === "ramp").length, JSON.stringify(p)).toBe(rampEdges);
@@ -120,10 +125,12 @@ describe("highway interchanges", () => {
 
   it("connects the highway to the streets: from every exit the whole street network is reachable", () => {
     for (const { p, c } of cities) {
-      if (!c.interchanges.length) continue;
+      if (!c.interchanges.some((ic) => ic.kind !== "cloverleaf")) continue;
       const adj = adjacency(c);
       // Walk the network without using the highway itself.
-      const start = c.roads.edges.find((e) => e.cls === "ramp")!.a;
+      const ic0 = c.interchanges.find((ic) => ic.kind !== "cloverleaf")!;
+      const t0 = ic0.ramps[0][ic0.ramps[0].length - 1];
+      const start = c.roads.nodes.findIndex((q) => Math.hypot(q.x - t0[0], q.y - t0[1]) < 0.01);
       const seen = new Uint8Array(c.roads.nodes.length);
       const stack = [start];
       seen[start] = 1;
@@ -137,6 +144,7 @@ describe("highway interchanges", () => {
         }
       }
       for (const ic of c.interchanges) {
+        if (ic.kind === "cloverleaf") continue; // highway to highway
         for (const r of ic.ramps) {
           const end = r[r.length - 1];
           const n = c.roads.nodes.findIndex((q) => Math.hypot(q.x - end[0], q.y - end[1]) < 0.01);
@@ -149,12 +157,43 @@ describe("highway interchanges", () => {
     }
   });
 
+  it("separates two crossing highways, with a cloverleaf of loops and outer connectors where it fits", () => {
+    let clovers = 0, loops = 0;
+    for (const { p, c } of cities) {
+      const adj = adjacency(c);
+      c.roads.nodes.forEach((n, v) => {
+        if (adj[v].filter((k) => c.roads.edges[k].cls === "highway").length === 4) expect(n.overpass, JSON.stringify(p)).toBe(true);
+      });
+      for (const ic of c.interchanges) {
+        if (ic.kind !== "cloverleaf") continue;
+        clovers++;
+
+        for (const r of ic.ramps) {
+          // Total turning: 180° to 300° for a loop, under 180° for an outer connector.
+          let turn = 0;
+          for (let k = 1; k + 1 < r.length; k++) {
+            const a = Math.atan2(r[k][1] - r[k - 1][1], r[k][0] - r[k - 1][0]), b = Math.atan2(r[k + 1][1] - r[k][1], r[k + 1][0] - r[k][0]);
+            let d = b - a;
+            while (d > Math.PI) d -= 2 * Math.PI;
+            while (d < -Math.PI) d += 2 * Math.PI;
+            turn += d;
+          }
+          const deg = Math.abs((turn * 180) / Math.PI);
+          if (deg > 180) loops++;
+          expect(deg, `${JSON.stringify(p)} turn`).toBeLessThan(330);
+        }
+      }
+    }
+    expect(clovers).toBeGreaterThanOrEqual(1);
+    expect(loops).toBeGreaterThanOrEqual(1);
+  });
+
   it("leaves the infields as grass: no lots or buildings between the ramps and the highway", () => {
     for (const p of [CASES[0], CASES[6]]) {
       const c = generateCity({ ...DEFAULT_PARAMS, ...p });
       expect(c.interchanges.length).toBeGreaterThan(0);
       for (const ic of c.interchanges) {
-        expect(ic.infields.length, JSON.stringify(p)).toBeGreaterThanOrEqual(ic.kind === "diamond" ? 4 : 2);
+        expect(ic.infields.length, JSON.stringify(p)).toBeGreaterThanOrEqual(ic.kind === "diamond" ? 4 : ic.kind === "half-diamond" ? 2 : 1);
         for (const f of ic.infields) {
           for (const lot of c.parcels) {
             const xs = lot.outer.map((q) => q[0]), ys = lot.outer.map((q) => q[1]);

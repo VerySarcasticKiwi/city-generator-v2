@@ -23,13 +23,13 @@ import { ROAD_SPECS, type RoadClass } from "./classes";
 
 export interface Interchange {
   /** A half diamond has the two ramps toward one direction only, where the other two do not fit. */
-  kind: "diamond" | "half-diamond";
+  kind: "diamond" | "half-diamond" | "cloverleaf";
   /** Where the highway crosses the arterial. */
   x: number;
   y: number;
   /** US-style exit number (miles along the highway). */
   exit: number;
-  /** Where each off-ramp leaves the highway, for exit signs. */
+  /** Where each off-ramp leaves the highway, for exit signs (a cloverleaf signs its outer ramps). */
   gores: P2[];
   /** Ramp centrelines, gore to cross street. */
   ramps: P2[][];
@@ -278,7 +278,146 @@ function build(g: RoadGraph, plan: Plan, use: Plan["ramps"]): Interchange | null
   return { kind: use.length === 4 ? "diamond" : "half-diamond", x: X.x, y: X.y, exit: 0, gores, ramps, infields: [] };
 }
 
-/** Adds diamond interchanges to the network and returns them. */
+/* ---------------- Cloverleaf ---------------- */
+
+/** Loop ramp radius, metres: loops are designed for 25 to 30 mph, radius 45 to 75 m (AASHTO);
+ * a wide quadrant of a skewed crossing needs a bigger loop, and gets none past the maximum. */
+const LOOP_R_MIN_M = 55;
+const LOOP_R_MAX_M = 120;
+/** Highway centreline to loop ramp centreline at its nearest, metres. */
+const LOOP_CLEAR_M = 30;
+/** Clear distance from the other highway's centreline to where a loop leaves or joins, metres. */
+const LOOP_GORE_CLEAR_M = 32;
+/** Outer connectors keep this far outside a loop, centreline to centreline, metres. */
+const OUTER_CLEAR_M = 32;
+
+interface CloverRamp { a: number; da: number; b: number; db: number; path: Pt[]; loop: boolean }
+
+const ang = (v: Pt) => Math.atan2(v.y, v.x);
+
+/** Lays out a cloverleaf where two highways cross at node x: in each quadrant a 270° loop for the
+ * left turn and an outer connector round it for the right turn. Quadrants where a ramp would
+ * cross water, another road, the railway or the map edge keep only what fits (a partial
+ * cloverleaf). Returns the arms' edges and the ramps to build. */
+function planCloverleaf(g: RoadGraph, t: Terrain, x: number, W: number, H: number, keepOut: (p: Pt) => boolean): { arms: Pt[]; ramps: CloverRamp[] } | null {
+  const X = g.nodes[x];
+  const hw = g.adj[x].filter((e) => g.edges[e].cls === "highway");
+  if (hw.length !== 4 || g.adj[x].length !== 4) return null;
+  const arms = hw.map((e) => { const ed = g.edges[e]; const o = g.nodes[ed.a === x ? ed.b : ed.a]; return { e, d: unit({ x: o.x - X.x, y: o.y - X.y }) }; })
+    .sort((p, q) => ang(p.d) - ang(q.d));
+  const ramps: CloverRamp[] = [];
+  const at = (i: number, dist: number) => walk(g, x, arms[i].e, dist);
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4;
+    const da = arms[i].d, db = arms[j].d;
+    let theta = ang(db) - ang(da);
+    if (theta < 0) theta += 2 * Math.PI;
+    if (theta < (40 * Math.PI) / 180 || theta > (140 * Math.PI) / 180) continue;
+    const half = theta / 2;
+    const m = unit({ x: da.x + db.x, y: da.y + db.y });
+    const na = { x: -da.y, y: da.x }, nb = { x: db.y, y: -db.x }; // into the quadrant
+    const gl = Math.max(45, LOOP_GORE_CLEAR_M / Math.sin(theta));
+    // The circle touches lines LOOP_CLEAR_M off each highway, far enough out that the ramp can
+    // leave the highway at no more than about 30°; a wide (obtuse) quadrant needs a bigger loop.
+    const R = Math.max(LOOP_R_MIN_M, (gl + LOOP_CLEAR_M / Math.tan(Math.PI / 6)) * Math.tan(half) - LOOP_CLEAR_M);
+    const D = (R + LOOP_CLEAR_M) / Math.sin(half);
+    const C = add(X, m, D);
+    const loopFits = R <= LOOP_R_MAX_M;
+    // Loop: leaves arm a just past the bridge, swings out round the far side of the circle (about
+    // 270°) and joins arm b just before the bridge.
+    const pa = ang({ x: -na.x, y: -na.y }), pb = ang({ x: -nb.x, y: -nb.y }), pf = ang(m);
+    const mod = (v: number) => ((v % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+    const ccw = mod(pf - pa) < mod(pb - pa);
+    const sweep = ccw ? mod(pb - pa) : 2 * Math.PI - mod(pb - pa);
+    const steps = Math.ceil(sweep / (Math.PI / 12));
+    const arc: Pt[] = [];
+    for (let k = 0; k <= steps; k++) {
+      const phi = pa + (ccw ? 1 : -1) * (sweep * k) / steps;
+      arc.push({ x: C.x + R * Math.cos(phi), y: C.y + R * Math.sin(phi) });
+    }
+    const ga = at(i, gl), gb = at(j, gl);
+    if (ga && gb && loopFits) ramps.push({ a: i, da: gl, b: j, db: gl, path: chaikin([ga.p, ...arc, gb.p], 2), loop: true });
+    // Outer connector: leaves arm a well out, sweeps round outside the loop, joins arm b.
+    const foot = D * Math.cos(half);
+    for (const [s1, far] of [[foot + R + 40, 50], [foot + R + 90, 80]]) {
+      const so = s1 + 160;
+      const oa = at(i, so), ob = at(j, so);
+      if (!oa || !ob) break;
+      const path = chaikin([oa.p, add(add(X, da, s1), na, 40), add(X, m, D + R + far), add(add(X, db, s1), nb, 40), ob.p], 3);
+      const clear = path.every((q) => Math.hypot(q.x - C.x, q.y - C.y) >= R + OUTER_CLEAR_M);
+      if (!clear) continue;
+      ramps.push({ a: i, da: so, b: j, db: so, path, loop: false });
+      break;
+    }
+  }
+  // Each ramp must stay on dry land inside the map, cross no other road and keep clear of the
+  // railway; ramps of one cloverleaf must not cross each other.
+  const ok = ramps.filter((r) => {
+    if (!r.path.every((q) => q.x >= MARGIN_M && q.y >= MARGIN_M && q.x <= W - MARGIN_M && q.y <= H - MARGIN_M)) return false;
+    if (!clearOf(r.path, keepOut)) return false;
+    const G = r.path[0], T = r.path[r.path.length - 1];
+    for (let k = 0; k + 1 < r.path.length; k++) {
+      const a = r.path[k], b = r.path[k + 1];
+      if (segmentWet(t, a, b)) return false;
+      for (const e of g.edgesNear(Math.min(a.x, b.x) - 1, Math.min(a.y, b.y) - 1, Math.max(a.x, b.x) + 1, Math.max(a.y, b.y) + 1)) {
+        const ed = g.edges[e];
+        const hit = segIntersect(a, b, g.nodes[ed.a], g.nodes[ed.b]);
+        if (!hit) continue;
+        const q = { x: a.x + (b.x - a.x) * hit.t, y: a.y + (b.y - a.y) * hit.t };
+        if (Math.hypot(q.x - G.x, q.y - G.y) < 1 || Math.hypot(q.x - T.x, q.y - T.y) < 1) continue;
+        return false;
+      }
+    }
+    return true;
+  });
+  const keep = ok.filter((r, i) => ok.every((q, j) => i === j || !pathsCross(r.path.slice(1, -1), q.path.slice(1, -1))));
+  return { arms: arms.map((a) => a.d), ramps: keep };
+}
+
+/** Splits the highways where a cloverleaf's ramps join (ramps from both sides share a node) and
+ * lays the ramps. */
+function buildCloverleaf(g: RoadGraph, x: number, plan: { arms: Pt[]; ramps: CloverRamp[] }): Interchange {
+  const X = g.nodes[x];
+  const armEdge = (d: Pt) => g.adj[x].reduce((best, e) => {
+    const ed = g.edges[e], o = g.nodes[ed.a === x ? ed.b : ed.a];
+    const v = unit({ x: o.x - X.x, y: o.y - X.y });
+    const s = v.x * d.x + v.y * d.y;
+    return s > best.s ? { e, s } : best;
+  }, { e: -1, s: -2 }).e;
+  // One node per arm and distance (within 15 m), made before any ramp is laid.
+  const nodeFor = new Map<string, number>();
+  const want: { arm: number; dist: number }[] = [];
+  for (const r of plan.ramps) want.push({ arm: r.a, dist: r.da }, { arm: r.b, dist: r.db });
+  want.sort((p, q) => p.arm - q.arm || p.dist - q.dist);
+  for (const w of want) {
+    const key = `${w.arm}:${Math.round(w.dist)}`;
+    if (nodeFor.has(key)) continue;
+    const walked = walk(g, x, armEdge(plan.arms[w.arm]), w.dist);
+    if (!walked) continue;
+    let n = -1;
+    const ed = g.edges[walked.edge];
+    for (const c of [ed.a, ed.b]) {
+      const P = g.nodes[c];
+      if (Math.hypot(P.x - walked.p.x, P.y - walked.p.y) < 15 && g.adj[c].every((e) => isLimitedAccess(g.edges[e].cls))) n = c;
+    }
+    if (n < 0) n = g.splitEdge(walked.edge, walked.p);
+    nodeFor.set(key, n);
+  }
+  const ramps: P2[][] = [], gores: P2[] = [];
+  for (const r of plan.ramps) {
+    const na = nodeFor.get(`${r.a}:${Math.round(r.da)}`), nb = nodeFor.get(`${r.b}:${Math.round(r.db)}`);
+    if (na === undefined || nb === undefined) continue;
+    const ids = [na, ...r.path.slice(1, -1).map((q) => g.addNode(q)), nb];
+    for (let k = 0; k + 1 < ids.length; k++) g.addEdge(ids[k], ids[k + 1], "ramp", false);
+    const pts = ids.map((n): P2 => [g.nodes[n].x, g.nodes[n].y]);
+    ramps.push(pts);
+    if (!r.loop) gores.push(pts[0]);
+  }
+  return { kind: "cloverleaf", x: X.x, y: X.y, exit: 0, gores, ramps, infields: [] };
+}
+
+/** Adds interchanges to the network and returns them: a cloverleaf where two highways cross,
+ * then diamonds where highways cross arterials. */
 export function addInterchanges(
   g: RoadGraph, t: Terrain, d: DensityField, W: number, H: number, rng: Rng,
   /** True where a ramp must not go (near the railway, an airfield or a port). */
@@ -297,10 +436,20 @@ export function addInterchanges(
   g.edges.forEach((e, k) => { if (e.cls === "highway") { hwAdj[e.a].push(k); hwAdj[e.b].push(k); } });
   const routeOf = highwayRoutes(g, hwAdj);
   const routeAt = new Map(cand.map((c) => [c.x, routeOf(hwAdj[c.x][0])]));
+  const crossings = g.nodes.map((_, n) => n).filter((n) => hwAdj[n].length === 4 && g.adj[n].length === 4);
+  const routesAt = new Map(crossings.map((n) => [n, [...new Set(hwAdj[n].map(routeOf))]]));
 
-  // Each interchange is laid before the next is planned, so later ramps see earlier ones.
   const out: Interchange[] = [];
   const placed: { x: number; y: number; r: number }[] = [];
+  // Where two highways cross: a cloverleaf, as far as one fits. It counts as an exit on both.
+  for (const n of crossings) {
+    const plan = planCloverleaf(g, t, n, W, H, keepOut);
+    if (!plan || !plan.ramps.length) continue;
+    out.push(buildCloverleaf(g, n, plan));
+    for (const r of routesAt.get(n)!) placed.push({ x: g.nodes[n].x, y: g.nodes[n].y, r });
+  }
+
+  // Each interchange is laid before the next is planned, so later ramps see earlier ones.
   for (const c of cand) {
     const P = g.nodes[c.x], r = routeAt.get(c.x)!;
     if (placed.some((q) => q.r === r && Math.hypot(q.x - P.x, q.y - P.y) < EXIT_SPACING_M)) continue;

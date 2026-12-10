@@ -31,6 +31,8 @@ export interface Way {
   lengthM: number;
   /** Trim at each end, metres along the way. */
   trim: [number, number];
+  /** Drawn this much above its class: the upper highway where two highways cross. */
+  lift?: number;
 }
 
 export interface Arm {
@@ -93,7 +95,8 @@ export function buildRoadGeometry(net: RoadNetwork): RoadGeometry {
   const ways = buildWays(net);
   const P = (n: number): P2 => [net.nodes[n].x, net.nodes[n].y];
   const deg = new Uint16Array(net.nodes.length);
-  for (const e of net.edges) { deg[e.a]++; deg[e.b]++; }
+  const onHighway = new Uint8Array(net.nodes.length);
+  for (const e of net.edges) { deg[e.a]++; deg[e.b]++; if (e.cls === "highway") onHighway[e.a] = onHighway[e.b] = 1; }
 
   // Way ends grouped by node.
   const ends = new Map<number, { way: number; atStart: boolean }[]>();
@@ -108,6 +111,8 @@ export function buildRoadGeometry(net: RoadNetwork): RoadGeometry {
   const junctions: Junction[] = [];
   for (const [node, list] of ends) {
     if (list.length < 2) continue; // dead end (cul-de-sac) or a lone way end at an overpass
+    // Ramps end under the highway they leave: no junction pavement there.
+    if (list.every(({ way }) => ways[way].cls === "ramp") && onHighway[node]) continue;
     const c = P(node);
     const arms: Arm[] = list.map(({ way, atStart }) => {
       const w = ways[way];
@@ -206,7 +211,7 @@ export function buildRoadGeometry(net: RoadNetwork): RoadGeometry {
         for (let k = 0; k + 1 < run.pts.length; k++) {
           const bridge = run.bridge[k];
           const mat: Material = band.surface === "asphalt" ? asphaltOf(w.cls) : bridge && band.surface !== "median" ? "parapet" : band.surface;
-          const z = Z_CLASS[w.cls] + Z_SURFACE[band.surface];
+          const z = Z_CLASS[w.cls] + Z_SURFACE[band.surface] + (w.lift ?? 0);
           const a = run.pts[k], b = run.pts[k + 1], na = normals[k], nb = normals[k + 1];
           quad(mat, z, add(a, mul(na, o1)), add(b, mul(nb, o1)), add(b, mul(nb, o2)), add(a, mul(na, o2)));
         }
@@ -216,7 +221,7 @@ export function buildRoadGeometry(net: RoadNetwork): RoadGeometry {
     const mRun = cut(w, w.trim[0] + 6, w.lengthM - w.trim[1] - 6);
     if (mRun.pts.length < 2 || !xs.markings.length) return;
     const mN = miterNormals(mRun.pts);
-    const zM = Z_CLASS[w.cls] + Z_SURFACE.mark;
+    const zM = Z_CLASS[w.cls] + Z_SURFACE.mark + (w.lift ?? 0);
     for (const line of xs.markings) {
       const off = mRun.pts.map((p, k) => add(p, mul(mN[k], line.offset)));
       const mat: Material = line.color === "white" ? "mark-white" : "mark-yellow";
@@ -258,9 +263,21 @@ export function buildWays(net: RoadNetwork): Way[] {
     const same = inc[n].filter((x) => net.edges[x].cls === cls);
     if (inc[n].length === 2 && same.length === 2) return same[0] === k ? same[1] : same[0];
     if (net.nodes[n].overpass && same.length === 2 && (cls === "highway" || inc[n].length === 4)) return same[0] === k ? same[1] : same[0];
+    // Two highways crossing: each carries straight on.
+    if (net.nodes[n].overpass && cls === "highway" && same.length === 4) return straightest(n, k, same);
     // The main line runs straight through where a ramp leaves or joins it; the ramp ends there.
     if (cls === "highway" && same.length === 2 && inc[n].every((x) => isLimitedAccess(net.edges[x].cls))) return same[0] === k ? same[1] : same[0];
     return -1;
+  };
+  const dirFrom = (n: number, k: number): P2 => {
+    const e = net.edges[k], o = net.nodes[e.a === n ? e.b : e.a];
+    return unit([o.x - net.nodes[n].x, o.y - net.nodes[n].y]);
+  };
+  const straightest = (n: number, k: number, same: number[]): number => {
+    const d = dirFrom(n, k);
+    let best = -1, bd = -0.5;
+    for (const x of same) if (x !== k && -dot(d, dirFrom(n, x)) > bd) { bd = -dot(d, dirFrom(n, x)); best = x; }
+    return best;
   };
   const used = new Uint8Array(net.edges.length);
   const ways: Way[] = [];
@@ -298,6 +315,12 @@ export function buildWays(net: RoadNetwork): Way[] {
     let L = 0;
     for (let i = 0; i + 1 < pts.length; i++) L += len(sub(pts[i + 1], pts[i]));
     ways.push({ cls: e0.cls, nodes, pts, bridge: segs.map((s) => net.edges[s].bridge), lengthM: L, trim: [0, 0] });
+  });
+  // Where two highways cross, the one with the later edge ids bridges the other.
+  net.nodes.forEach((node, n) => {
+    if (!node.overpass || inc[n].filter((k) => net.edges[k].cls === "highway").length !== 4) return;
+    const through = ways.filter((w) => w.cls === "highway" && w.nodes.slice(1, -1).includes(n));
+    if (through.length === 2) through.sort((a, b) => Math.max(...a.nodes) - Math.max(...b.nodes))[1].lift = 0.02;
   });
   return ways;
 }

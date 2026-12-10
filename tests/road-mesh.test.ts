@@ -90,6 +90,23 @@ describe("road surface geometry", () => {
     expect(g.ways).toHaveLength(2);
   });
 
+  it("carries two crossing highways straight through, one bridging the other", () => {
+    const g = buildRoadGeometry({
+      nodes: [{ ...node(0, 0), overpass: true, zMinor: 0 }, node(-300, 10), node(300, -10), node(10, -300), node(-10, 300)],
+      edges: [{ a: 0, b: 1, cls: "highway", bridge: false }, { a: 0, b: 3, cls: "highway", bridge: false }, { a: 0, b: 2, cls: "highway", bridge: false }, { a: 0, b: 4, cls: "highway", bridge: false }],
+    });
+    expect(g.junctions).toHaveLength(0);
+    expect(g.ways).toHaveLength(2);
+    for (const w of g.ways) expect(w.nodes.length).toBe(3);
+    expect(g.ways.filter((w) => (w.lift ?? 0) > 0)).toHaveLength(1);
+  });
+
+  it("ends ramps under the highway they leave, with no junction pavement", () => {
+    const g = buildRoadGeometry(net([[0, 0], [-300, 0], [300, 0], [200, 30], [-200, -30]], [[1, 0, "highway"], [0, 2, "highway"], [0, 3, "ramp"], [0, 4, "ramp"]]));
+    expect(g.junctions).toHaveLength(0);
+    expect(g.ways.filter((w) => w.cls === "highway")).toHaveLength(1);
+  });
+
   it("builds clean junctions across a whole city", () => {
     const c = generateCity({ ...DEFAULT_PARAMS, seed: 31 }, { until: "local-streets" });
     const g = buildRoadGeometry(c.roads);
