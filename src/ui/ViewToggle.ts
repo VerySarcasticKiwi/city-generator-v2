@@ -2,8 +2,9 @@
 
 import type { MapView, ViewMode } from "../render/MapView";
 
-/** Returns a setter that switches the mode and keeps the buttons in step (used by share links). */
-export function bindViewControls(map: MapView): (mode: ViewMode) => void {
+/** Returns setters that switch the mode and night view and keep the buttons in step (used by
+ * share links). */
+export function bindViewControls(map: MapView): { setMode: (mode: ViewMode) => void; setNight: (on: boolean) => void } {
   const $ = (id: string) => document.getElementById(id) as HTMLButtonElement;
   const b2d = $("view-2d"), b3d = $("view-3d");
   const orbit = document.querySelector<HTMLDivElement>("#view-controls .orbit")!;
@@ -20,5 +21,12 @@ export function bindViewControls(map: MapView): (mode: ViewMode) => void {
   $("rot-right").addEventListener("click", () => map.orbit(30, 0));
   $("tilt-more").addEventListener("click", () => map.orbit(0, 10));
   $("tilt-less").addEventListener("click", () => map.orbit(0, -10));
-  return set;
+  const night = $("night");
+  const setNight = (on: boolean) => {
+    map.setNight(on);
+    night.setAttribute("aria-pressed", String(on));
+    document.body.classList.toggle("night", on);
+  };
+  night.addEventListener("click", () => setNight(!map.night));
+  return { setMode: set, setNight };
 }

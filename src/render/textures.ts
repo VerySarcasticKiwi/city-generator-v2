@@ -256,3 +256,37 @@ function windowAt(g: CanvasRenderingContext2D, m: (v: number) => number, x0: num
   g.fillStyle = frame; // glazing bar
   g.fillRect(m(x0 + ww / 2 - 0.03), h - m(y0 + wh), m(0.06), m(wh));
 }
+
+/** The glass in each facade tile, [x, sill height, width, height] in metres, matching DRAW. */
+const GLASS: Record<string, [number, number, number, number][]> = {
+  "facade-house": [[1.3, 0.9, 1.4, 1.5]],
+  "facade-farm": [[1.4, 0.9, 1.2, 1.4]],
+  "facade-apartment": [[0.7, 0.95, 2.1, 1.6]],
+  "facade-office": [[0.07, 0.95, 1.43, 2.85]],
+  "facade-mixed": [[0.8, 1.0, 1.0, 1.8], [2.4, 1.0, 1.0, 1.8]],
+  "facade-townhouse": [[1.1, 0.9, 1.0, 1.7]],
+  "facade-stone": [[1.6, 1.2, 0.8, 3.6]],
+  "facade-retail": [[0.4, 0, 2.2, 3]],
+};
+const maskCache = new Map<string, THREE.Texture>();
+
+/** White where a facade tile has glass, black elsewhere: the night window glow mask. */
+export function windowMask(name: string): THREE.Texture | null {
+  if (!GLASS[name]) return null;
+  const hit = maskCache.get(name);
+  if (hit) return hit;
+  const [tw, th] = TILE[name];
+  const ppm = 16, w = Math.round(tw * ppm), h = Math.round(th * ppm);
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const g = canvas.getContext("2d")!;
+  fill(g, w, h, "#000000");
+  g.fillStyle = "#ffffff";
+  const m = (v: number) => Math.round(v * ppm);
+  for (const [x0, y0, ww, wh] of GLASS[name]) g.fillRect(m(x0), h - m(y0 + wh), m(ww), m(wh));
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  maskCache.set(name, tex);
+  return tex;
+}

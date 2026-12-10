@@ -59,6 +59,12 @@ const STYLES = {
   river: style(12, 500, "#2b66a0", { italic: true, spacingPx: 1 }),
   landmark: style(11, 600, "#4b3f36"),
 };
+/** Night label colours, by day colour: light text on a dark halo. */
+const NIGHT_FILL: Record<string, string> = {
+  "#2b3038": "#f1f3f7", "#3b4048": "#e4e8ee", "#5a6069": "#b9c0cb", "#2f343b": "#e9ecf1", "#3d424a": "#d6dae1",
+  "#2e6a34": "#9fd3a4", "#2b66a0": "#8fbbe8", "#4b3f36": "#e8d6c4",
+};
+const NIGHT_HALO = "rgba(8,11,20,0.88)";
 const scaled = (s: LabelStyle, k: number): LabelStyle =>
   k === 1 ? s : { ...s, font: s.font.replace(/(\d+(?:\.\d+)?)px/, (_, n) => `${Number(n) * k}px`), haloPx: s.haloPx * k, spacingPx: s.spacingPx * k };
 
@@ -241,7 +247,7 @@ export function layoutLabels(names: CityNames, o: LayoutOptions): PlacedLabel[] 
 }
 
 /** Draws laid-out labels: a soft halo, then the text; shields in their route colours. */
-export function drawLabels(g: CanvasRenderingContext2D, labels: PlacedLabel[]): void {
+export function drawLabels(g: CanvasRenderingContext2D, labels: PlacedLabel[], night = false): void {
   g.save();
   g.textAlign = "center";
   g.textBaseline = "middle";
@@ -249,9 +255,9 @@ export function drawLabels(g: CanvasRenderingContext2D, labels: PlacedLabel[]): 
   for (const l of labels) {
     if (l.type === "shield") { drawShield(g, l); continue; }
     g.font = l.style.font;
-    g.strokeStyle = l.style.halo;
+    g.strokeStyle = night ? NIGHT_HALO : l.style.halo;
     g.lineWidth = l.style.haloPx;
-    g.fillStyle = l.style.fill;
+    g.fillStyle = night ? (NIGHT_FILL[l.style.fill] ?? "#e4e8ee") : l.style.fill;
     for (const pass of [0, 1]) {
       for (const gl of l.glyphs) {
         g.save();
