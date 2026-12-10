@@ -99,6 +99,7 @@ export const STAGES: readonly Stage[] = [
     weight: 6,
     run: (ctx) => {
       const g = buildPrimaryRoads(ctx.city.terrain!, ctx.city.density!, ctx.city.bounds!, ctx.params, ctx.rng("primary-roads"), ctx.city.oldTown);
+      ctx.city.interchanges = [];
       ctx.scratch.primary = g;
       ctx.city.roads = { nodes: g.nodes, edges: g.edges };
     },
@@ -109,7 +110,8 @@ export const STAGES: readonly Stage[] = [
     weight: 3,
     run: (ctx) => {
       const c = ctx.city;
-      const { transport, roads } = buildTransport(c.terrain!, c.density!, ctx.scratch.primary!, c.bounds!, ctx.params.population, ctx.rng, c.oldTown);
+      const { transport, roads, interchanges } = buildTransport(c.terrain!, c.density!, ctx.scratch.primary!, c.bounds!, ctx.params.population, ctx.rng, c.oldTown);
+      c.interchanges = interchanges;
       ctx.scratch.primary = roads;
       c.roads = { nodes: roads.nodes, edges: roads.edges };
       c.transport = transport;

@@ -20,7 +20,8 @@ export interface Glyph { ch: string; x: number; y: number; angle: number; w: num
 
 export type PlacedLabel =
   | { type: "glyphs"; text: string; style: LabelStyle; glyphs: Glyph[] }
-  | { type: "shield"; kind: "interstate" | "us"; ref: string; x: number; y: number; w: number; h: number; scale: number };
+  | { type: "shield"; kind: "interstate" | "us"; ref: string; x: number; y: number; w: number; h: number; scale: number }
+  | { type: "exit"; ref: string; x: number; y: number; w: number; h: number; scale: number };
 
 export interface LayoutOptions {
   /** Output size in px. */
@@ -39,7 +40,7 @@ export interface LayoutOptions {
 }
 
 /** Zoom limits (metres per CSS px) for each kind of label. */
-export const LABEL_MAX_MPP = { local: 1.1, arterial: 3.2, highway: 25, river: 10, district: 9, downtown: 7, park: 2.5, landmark: 5, water: 20 } as const;
+export const LABEL_MAX_MPP = { exit: 2.5, local: 1.1, arterial: 3.2, highway: 25, river: 10, district: 9, downtown: 7, park: 2.5, landmark: 5, water: 20 } as const;
 /** The city's own name shows when zoomed out past this. */
 export const CITY_NAME_MIN_MPP = 7;
 
@@ -229,6 +230,21 @@ export function layoutLabels(names: CityNames, o: LayoutOptions): PlacedLabel[] 
     if (p) point(names.city, STYLES.city, p[0], p[1]);
   }
   if (o.mpp <= LABEL_MAX_MPP.highway) for (const s of names.streets) if (s.cls === "highway" && s.shield && inView(bbox(s))) shields(s);
+  if (o.mpp <= LABEL_MAX_MPP.exit) {
+    // Green exit tabs at the gores ("EXIT 24"), as on US guide signs.
+    for (const e of names.exits ?? []) {
+      const q = pt(e.x, e.y);
+      if (!q) continue;
+      const ref = `EXIT ${e.exit}`;
+      const w = (o.measure(ref, `700 ${10 * k}px ${FAMILY}`) + 10 * k), h = 16 * k;
+      const [x, y] = q;
+      if (!onScreen(x, y, 12 * k)) continue;
+      const b: [number, number, number, number] = [x - w / 2 - 2 * k, y - h / 2 - 2 * k, x + w / 2 + 2 * k, y + h / 2 + 2 * k];
+      if (boxes.hits(b)) continue;
+      boxes.add(b);
+      out.push({ type: "exit", ref, x, y, w, h, scale: k });
+    }
+  }
   if (o.mpp < CITY_NAME_MIN_MPP) for (const p of places("downtown")) { const q = pt(p.x, p.y); if (q) point(p.name, STYLES.downtown, q[0], q[1]); }
   if (o.mpp <= LABEL_MAX_MPP.water) for (const p of places("water")) { const q = pt(p.x, p.y); if (q && visible(p, 50)) point(p.name, STYLES.water, q[0], q[1]); }
   if (o.mpp <= LABEL_MAX_MPP.district && o.mpp >= 1.2) for (const p of places("district")) { const q = pt(p.x, p.y); if (q && visible(p, 70)) point(p.name, STYLES.district, q[0], q[1]); }
@@ -254,6 +270,7 @@ export function drawLabels(g: CanvasRenderingContext2D, labels: PlacedLabel[], n
   g.lineJoin = "round";
   for (const l of labels) {
     if (l.type === "shield") { drawShield(g, l); continue; }
+    if (l.type === "exit") { drawExit(g, l); continue; }
     g.font = l.style.font;
     g.strokeStyle = night ? NIGHT_HALO : l.style.halo;
     g.lineWidth = l.style.haloPx;
@@ -269,6 +286,25 @@ export function drawLabels(g: CanvasRenderingContext2D, labels: PlacedLabel[], n
       }
     }
   }
+  g.restore();
+}
+
+/** Exit tab: white text on highway-sign green, white border, rounded corners. */
+function drawExit(g: CanvasRenderingContext2D, s: Extract<PlacedLabel, { type: "exit" }>): void {
+  const { x, y, w, h, scale: k } = s;
+  g.save();
+  g.beginPath();
+  g.roundRect(x - w / 2, y - h / 2, w, h, 3 * k);
+  g.fillStyle = "#1f6a3d";
+  g.fill();
+  g.lineWidth = 1.2 * k;
+  g.strokeStyle = "#ffffff";
+  g.stroke();
+  g.font = `700 ${10 * k}px ${FAMILY}`;
+  g.fillStyle = "#ffffff";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.fillText(s.ref, x, y + 0.5 * k);
   g.restore();
 }
 

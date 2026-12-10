@@ -2,7 +2,7 @@
  * Sources: AASHTO "Green Book" lane and shoulder widths and maximum grades for rolling terrain;
  * typical US cross-sections for a 4-lane interstate and a 4-lane arterial with a centre turn lane. */
 
-export type RoadClass = "highway" | "arterial" | "local" | "lane";
+export type RoadClass = "highway" | "ramp" | "arterial" | "local" | "lane";
 
 export interface RoadSpec {
   label: string;
@@ -18,6 +18,9 @@ export interface RoadSpec {
 export const ROAD_SPECS: Record<RoadClass, RoadSpec> = {
   // 2 × 2 lanes of 3.66 m, 3 m outer and 1.2 m inner shoulders, 12 m depressed median.
   highway: { label: "Highway", lanes: 4, pavementM: 35, rightOfWayM: 90, maxGrade: 0.06 },
+  // Interchange ramp: one 3.66 m lane with a 1.2 m left and 2.4 m right shoulder. Ramps may be a
+  // little steeper than the main line (AASHTO allows 6–8% on ramps).
+  ramp: { label: "Ramp", lanes: 1, pavementM: 7.3, rightOfWayM: 20, maxGrade: 0.07 },
   // 4 lanes of 3.4 m + 3.6 m centre turn lane + gutters.
   arterial: { label: "Arterial", lanes: 5, pavementM: 18, rightOfWayM: 30, maxGrade: 0.08 },
   // 2 travel lanes with parking both sides: 32 to 36 ft kerb to kerb in a 60 ft right of way.
@@ -32,4 +35,4 @@ export const ROAD_SPECS: Record<RoadClass, RoadSpec> = {
 export const CUL_DE_SAC_PAVED_RADIUS_M = 12;
 
 /** Higher rank wins when two classes share a node (e.g. which grade limit anchors a junction). */
-export const CLASS_RANK: Record<RoadClass, number> = { highway: 3, arterial: 2, local: 1, lane: 0 };
+export const CLASS_RANK: Record<RoadClass, number> = { highway: 3, arterial: 2, ramp: 1.5, local: 1, lane: 0 };

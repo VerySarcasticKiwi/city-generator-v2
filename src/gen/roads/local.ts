@@ -22,11 +22,12 @@ import type { Bounds } from "../types";
 import type { Rng } from "../rng";
 import { Noise2D } from "../noise";
 import { ZONE, type Zoning } from "../zoning";
-import { ROAD_SPECS } from "./classes";
+import { ROAD_SPECS, type RoadClass } from "./classes";
 import { cellIndex, heightAt, isWater, segmentWet } from "./field";
 import { RoadGraph, filterEdges, keepComponentNear, projT, segIntersect, type Pt } from "./graph";
 import { dominantAngle, extractFaces, ringCrossings } from "./faces";
 import { assignElevations } from "./elevation";
+import { isInfield, isLimitedAccess } from "./interchanges";
 import { LATTICE_M } from "./primary";
 import { oldTownLanes, type OldTown } from "../oldtown";
 import { pointInRing } from "../buildings";
@@ -144,7 +145,7 @@ function primaryRegions(g: RoadGraph, bounds: Bounds): Pt[][][] {
   const out: Pt[][][] = [];
   const outer: Pt[][] = [[{ x: 0, y: 0 }, { x: bounds.widthM, y: 0 }, { x: bounds.widthM, y: bounds.heightM }, { x: 0, y: bounds.heightM }]];
   for (const f of faces) {
-    if (f.area > 1) out.push([pts(f.nodes)]);
+    if (f.area > 1 && !isInfield(g, f.nodes)) out.push([pts(f.nodes)]);
     else if (f.area < -1) outer.push(pts(f.nodes));
   }
   out.push(outer);
@@ -236,14 +237,25 @@ function addLocal(ctx: Ctx, a: Pt, b: Pt): number[] | null {
   if (ctx.inOld(a) || ctx.inOld(b) || ctx.inOld({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })) return null;
   if (segmentWet(ctx.t, a, b) || crossesHighway(ctx.g, a, b) || ctx.blocked(a, b)) return null;
   // Ends snap onto nearby nodes, which can move them across the tracks where the line bends.
-  if (ctx.blocked(ctx.g.snapTarget(a), ctx.g.snapTarget(b))) return null;
+  const sa = ctx.g.snapTarget(a), sb = ctx.g.snapTarget(b);
+  if (ctx.blocked(sa, sb)) return null;
+  // Nor may it join a highway or a ramp: they have no driveways or side streets.
+  if (onLimitedAccess(ctx.g, sa) || onLimitedAccess(ctx.g, sb)) return null;
   return ctx.g.addSegment(a, b, "local");
+}
+
+function onLimitedAccess(g: RoadGraph, p: Pt): boolean {
+  for (const e of g.edgesNear(p.x - 1, p.y - 1, p.x + 1, p.y + 1)) {
+    const ed = g.edges[e];
+    if (isLimitedAccess(ed.cls) && distToSeg(p, g.nodes[ed.a], g.nodes[ed.b]) < 0.5) return true;
+  }
+  return false;
 }
 
 function crossesHighway(g: RoadGraph, a: Pt, b: Pt): boolean {
   for (const e of g.edgesNear(Math.min(a.x, b.x) - 1, Math.min(a.y, b.y) - 1, Math.max(a.x, b.x) + 1, Math.max(a.y, b.y) + 1)) {
     const ed = g.edges[e];
-    if (ed.cls !== "highway") continue;
+    if (!isLimitedAccess(ed.cls)) continue;
     if (segIntersect(a, b, g.nodes[ed.a], g.nodes[ed.b])) return true;
   }
   return false;
@@ -261,8 +273,8 @@ function nearParallelRoad(g: RoadGraph, p: Pt, dir: Pt, within: number, cos = Ma
   return false;
 }
 
-function closestOnRoad(g: RoadGraph, p: Pt, within: number, skipNode: number): { q: Pt; d: number; cls: string } | null {
-  let best: { q: Pt; d: number; cls: string } | null = null;
+function closestOnRoad(g: RoadGraph, p: Pt, within: number, skipNode: number): { q: Pt; d: number; cls: RoadClass } | null {
+  let best: { q: Pt; d: number; cls: RoadClass } | null = null;
   for (const e of g.edgesNear(p.x - within, p.y - within, p.x + within, p.y + within)) {
     const ed = g.edges[e];
     if (ed.a === skipNode || ed.b === skipNode) continue;
@@ -367,7 +379,7 @@ function voidSeeds(ctx: Ctx, zoneOk: (p: Pt) => boolean): Agent[] {
   for (const p of voids) {
     if (chosen.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 300)) continue;
     const hit = closestOnRoad(g, p, 500, -1);
-    if (!hit || hit.cls === "highway") continue;
+    if (!hit || isLimitedAccess(hit.cls)) continue;
     const d = hit.d || 1;
     const dir = { x: (p.x - hit.q.x) / d, y: (p.y - hit.q.y) / d };
     const first = { x: hit.q.x + dir.x * STEP_M, y: hit.q.y + dir.y * STEP_M };
@@ -400,7 +412,7 @@ function runAgents(ctx: Ctx, queue: Agent[], zoneOk: (p: Pt) => boolean, drift: 
       if (hit) {
         // Close to another street: loop into it, or stop here as a cul-de-sac.
         const ahead = Math.cos(Math.atan2(hit.q.y - cur.y, hit.q.x - cur.x) - h) > 0.5;
-        if (hit.cls !== "highway" && ahead && rng.next() < (hit.cls === "arterial" ? pConnect * 0.3 : pConnect)) addLocal(ctx, cur, hit.q);
+        if (!isLimitedAccess(hit.cls) && ahead && rng.next() < (hit.cls === "arterial" ? pConnect * 0.3 : pConnect)) addLocal(ctx, cur, hit.q);
         break;
       }
       const ids = addLocal(ctx, cur, next);
@@ -558,7 +570,7 @@ function joinDangles(ctx: Ctx): void {
     let best: { t: number; q: Pt } | null = null;
     for (const e of g.edgesNear(Math.min(P.x, far.x), Math.min(P.y, far.y), Math.max(P.x, far.x), Math.max(P.y, far.y))) {
       const f = g.edges[e];
-      if (f.a === v || f.b === v || f.cls === "highway") continue;
+      if (f.a === v || f.b === v || isLimitedAccess(f.cls)) continue;
       const hit = segIntersect(P, far, g.nodes[f.a], g.nodes[f.b]);
       if (hit && hit.t > 1e-6 && (!best || hit.t < best.t)) best = { t: hit.t, q: { x: P.x + (far.x - P.x) * hit.t, y: P.y + (far.y - P.y) * hit.t } };
     }

@@ -11,6 +11,7 @@ const PATH = 0xd9ccb0, POND = 0x7fb2d9, SHORE = 0x5f8fb5;
 const CANOPY = [0x4f7a3a, 0x5d8a44, 0x46703a, 0x6a9450];
 const CONIFER = [0x2f5a3a, 0x37633f];
 const TRUNK = 0x6b5440;
+const INFIELD = 0xb3c897;
 
 export function buildParkLayer(parks: ParkFeatures): THREE.Group {
   const group = new THREE.Group();
@@ -25,6 +26,16 @@ export function buildParkLayer(parks: ParkFeatures): THREE.Group {
   }
   group.add(mesh(pond, POND), mesh(shore, SHORE));
   return group;
+}
+
+/** Interchange infields: mown grass between the ramps and the highway. */
+export function buildInfieldLayer(rings: P2[][]): THREE.Mesh {
+  const pos: number[] = [];
+  for (const ring of rings) {
+    const contour = ring.map(([x, y]) => new THREE.Vector2(x, y));
+    for (const t of THREE.ShapeUtils.triangulateShape(contour, [])) for (const k of t) pos.push(ring[k][0], ring[k][1], 0.055);
+  }
+  return mesh(pos, INFIELD);
 }
 
 /** Canopy discs for the top-down map, in culled tiles. */

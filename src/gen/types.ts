@@ -10,6 +10,7 @@ import type { ParkFeatures, Tree } from "./special/parks";
 import type { Transport } from "./special/transport";
 import type { CityNames } from "./names";
 import type { OldTown } from "./oldtown";
+import type { Interchange } from "./roads/interchanges";
 
 /** World coordinates are metres. x grows east, y grows north, origin at the south-west corner. */
 export interface Bounds {
@@ -24,6 +25,8 @@ export interface City {
   terrain: Terrain;
   density: DensityField;
   roads: RoadNetwork;
+  /** Highway interchanges (their ramps are in `roads`). */
+  interchanges: Interchange[];
   /** Railway (main line, station, yard) and airport. */
   transport: Transport;
   zoning: Zoning;

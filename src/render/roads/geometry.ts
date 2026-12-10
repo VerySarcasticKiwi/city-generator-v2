@@ -12,12 +12,13 @@
 
 import type { RoadNetwork } from "../../gen/types";
 import type { RoadClass } from "../../gen/roads/classes";
-import { CUL_DE_SAC_PAVED_RADIUS_M, ROAD_SPECS } from "../../gen/roads/classes";
+import { CLASS_RANK, CUL_DE_SAC_PAVED_RADIUS_M, ROAD_SPECS } from "../../gen/roads/classes";
+import { isLimitedAccess } from "../../gen/roads/interchanges";
 import type { P2 } from "../../gen/geom";
 import { CORNER_RADIUS_M, CROSS_SECTIONS, DASH_M, GAP_M, LINE_W, type Surface } from "./crossSections";
 
 export type Material =
-  | "asphalt-local" | "asphalt-arterial" | "asphalt-highway" | "asphalt-lane"
+  | "asphalt-local" | "asphalt-arterial" | "asphalt-highway" | "asphalt-lane" | "asphalt-ramp"
   | "sidewalk" | "verge" | "median" | "parapet"
   | "mark-white" | "mark-yellow";
 
@@ -58,7 +59,9 @@ export interface RoadGeometry {
   tris: Map<Material, number[]>;
 }
 
-const Z_CLASS: Record<RoadClass, number> = { lane: 0.38, local: 0.4, arterial: 0.43, highway: 0.5 };
+/** Ramps lie just under the highway, so where one leaves the main line it runs out from under the
+ * highway's pavement, as a taper does. */
+const Z_CLASS: Record<RoadClass, number> = { lane: 0.38, local: 0.4, arterial: 0.43, ramp: 0.46, highway: 0.5 };
 /** Highway embankment grass: above lots and rail land, below every road surface. */
 const Z_HIGHWAY_VERGE = 0.3;
 const Z_SURFACE: Record<Surface | "junction" | "mark", number> = { verge: 0, sidewalk: 0.002, median: 0.002, asphalt: 0.004, junction: 0.005, mark: 0.008 };
@@ -152,7 +155,7 @@ export function buildRoadGeometry(net: RoadNetwork): RoadGeometry {
     // Corner aprons between two kerbed arms.
     arms.forEach((a, i) => {
       const b = arms[(i + 1) % m];
-      if (a.cls === "highway" || b.cls === "highway") return;
+      if (isLimitedAccess(a.cls) || isLimitedAccess(b.cls)) return;
       const ia = curve(a.left, inner[i], b.right, true);
       const oa = add(add(c, mul(a.dir, a.setback)), mul(left(a.dir), ho(a)));
       const ob = add(add(c, mul(b.dir, b.setback)), mul(left(b.dir), -ho(b)));
@@ -164,7 +167,7 @@ export function buildRoadGeometry(net: RoadNetwork): RoadGeometry {
     // Crosswalks and stop bars where three or more streets meet.
     if (m >= 3) {
       for (const a of arms) {
-        if (a.cls === "highway" || ways[a.way].lengthM < 2 * a.setback + 12) continue;
+        if (isLimitedAccess(a.cls) || ways[a.way].lengthM < 2 * a.setback + 12) continue;
         const h = hp(a), n = left(a.dir), zM = Z_CLASS[a.cls] + Z_SURFACE.mark;
         const at = (s: number, y: number) => add(add(c, mul(a.dir, a.setback + s)), mul(n, y));
         for (let y = -h + 0.6; y + 0.6 <= h - 0.4; y += 1.2) quad("mark-white", zM, at(0.6, y), at(3.6, y), at(3.6, y + 0.6), at(0.6, y + 0.6));
@@ -242,7 +245,7 @@ export function buildRoadGeometry(net: RoadNetwork): RoadGeometry {
   return { ways, junctions, tris };
 }
 
-const rank = (c: RoadClass) => (c === "highway" ? 3 : c === "arterial" ? 2 : 1);
+const rank = (c: RoadClass) => CLASS_RANK[c];
 const asphaltOf = (c: RoadClass): Material => `asphalt-${c}`;
 
 /** Joins edges into ways through plain pass-through nodes and highway overpasses. */
@@ -255,6 +258,8 @@ export function buildWays(net: RoadNetwork): Way[] {
     const same = inc[n].filter((x) => net.edges[x].cls === cls);
     if (inc[n].length === 2 && same.length === 2) return same[0] === k ? same[1] : same[0];
     if (net.nodes[n].overpass && same.length === 2 && (cls === "highway" || inc[n].length === 4)) return same[0] === k ? same[1] : same[0];
+    // The main line runs straight through where a ramp leaves or joins it; the ramp ends there.
+    if (cls === "highway" && same.length === 2 && inc[n].every((x) => isLimitedAccess(net.edges[x].cls))) return same[0] === k ? same[1] : same[0];
     return -1;
   };
   const used = new Uint8Array(net.edges.length);

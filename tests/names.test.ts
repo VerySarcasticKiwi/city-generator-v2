@@ -114,7 +114,7 @@ describe("labels", () => {
       expect(ls.length, `mpp ${mpp}`).toBeGreaterThan(3);
       const boxes: [number, number, number, number, number][] = [];
       ls.forEach((l, i) => {
-        if (l.type === "shield") { boxes.push([l.x - l.w / 2, l.y - l.h / 2, l.x + l.w / 2, l.y + l.h / 2, i]); return; }
+        if (l.type === "shield" || l.type === "exit") { boxes.push([l.x - l.w / 2, l.y - l.h / 2, l.x + l.w / 2, l.y + l.h / 2, i]); return; }
         for (const g of l.glyphs) {
           expect(g.x >= 0 && g.x <= 1200 && g.y >= 0 && g.y <= 900).toBe(true);
           // Near-vertical streets may lean a little past vertical; nothing reads upside down.

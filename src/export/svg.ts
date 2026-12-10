@@ -16,11 +16,12 @@ const BUILDING: Record<string, string> = {
 };
 const ROAD: Record<RoadClass, { fill: string; casing: string }> = {
   highway: { fill: "#f2c46b", casing: "#a8833a" },
+  ramp: { fill: "#f7d99a", casing: "#a8833a" },
   arterial: { fill: "#ffffff", casing: "#9a958c" },
   local: { fill: "#ffffff", casing: "#b9b2a6" },
   lane: { fill: "#efe6d6", casing: "#b3a58e" },
 };
-const ORDER: RoadClass[] = ["lane", "local", "arterial", "highway"];
+const ORDER: RoadClass[] = ["lane", "local", "arterial", "ramp", "highway"];
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const n1 = (v: number) => (Math.round(v * 10) / 10).toString();
