@@ -1,0 +1,29 @@
+{
+  "name": "Burlington, VT",
+  "source": {
+    "bbox": [
+      44.45344222062523,
+      -73.24357352010777,
+      44.49835777937478,
+      -73.18062647989224
+    ],
+    "fetched": "2026-12-10",
+    "overpassQuery": "[out:json][timeout:120];way[\"highway\"~\"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street)$\"](44.45344,-73.24357,44.49836,-73.18063);out geom;"
+  },
+  "stats": {
+    "streetNodes": 646,
+    "deadEndShare": 0.17027863777089783,
+    "threeWayShare": 0.6795665634674922,
+    "fourWayShare": 0.15015479876160992,
+    "meanDegree": 2.8095975232198143,
+    "builtKm2": 15.425625,
+    "intersectionDensity": 35.20116688951015,
+    "streetDensity": 8.499808641896426,
+    "meanSegmentM": 139.04014918521054,
+    "blockMedianM2": 18625.780516652903,
+    "blockP25M2": 9803.018104960196,
+    "blockP75M2": 30692.949540111644,
+    "orientationEntropy": 3.13436032071987,
+    "orientationOrder": 0.36705388994765065
+  }
+}
