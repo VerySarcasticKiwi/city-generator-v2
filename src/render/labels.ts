@@ -234,7 +234,7 @@ export function layoutLabels(names: CityNames, o: LayoutOptions): PlacedLabel[] 
   if (o.mpp <= LABEL_MAX_MPP.park) for (const p of places("park")) { const q = pt(p.x, p.y); if (q && visible(p, 45)) point(p.name, STYLES.park, q[0], q[1]); }
   if (o.mpp <= LABEL_MAX_MPP.river) for (const r of names.waterLines) if (inView(bbox(r))) along(r.name, STYLES.river, r.path, 700, 3);
   if (o.mpp <= LABEL_MAX_MPP.local) {
-    const loc = names.streets.filter((s) => s.cls === "local" && inView(bbox(s))).sort((a, b) => b.lengthM - a.lengthM);
+    const loc = names.streets.filter((s) => (s.cls === "local" || s.cls === "lane") && inView(bbox(s))).sort((a, b) => b.lengthM - a.lengthM);
     for (const s of loc) along(s.name, STYLES.local, s.path, 420, 3);
   }
   return out;

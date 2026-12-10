@@ -18,6 +18,7 @@ import { densityAt, heightAt, isWater, segmentWet } from "./field";
 import { RoadGraph, components, filterEdges, keepComponentNear, segIntersect, type Pt } from "./graph";
 import { resample, route, smooth } from "./route";
 import { assignElevations } from "./elevation";
+import { insideOldTown, type OldTown } from "../oldtown";
 
 /** Step between road nodes when growing, metres. */
 export const STEP_M = 100;
@@ -37,17 +38,21 @@ interface Ctx {
   H: number;
   g: RoadGraph;
   rng: Rng;
+  ot: OldTown | null;
 }
 
-export function buildPrimaryRoads(t: Terrain, d: DensityField, bounds: Bounds, params: CityParams, rng: Rng): RoadGraph {
-  const ctx: Ctx = { t, d, W: bounds.widthM, H: bounds.heightM, g: new RoadGraph(), rng };
+export function buildPrimaryRoads(t: Terrain, d: DensityField, bounds: Bounds, params: CityParams, rng: Rng, ot: OldTown | null = null): RoadGraph {
+  const ctx: Ctx = { t, d, W: bounds.widthM, H: bounds.heightM, g: new RoadGraph(), rng, ot };
   addHighways(ctx, params);
   if (params.gridRegularity >= 0.35) addLattice(ctx, params);
   else addRadial(ctx, params);
+  if (ot) ringOldTown(ctx, ot);
   let g = connectCentres(ctx);
   g = keepMainComponent(g, ctx);
-  // Roads run on to each centre, which may be a dead end by design.
-  g = tidyArterialEnds(g, t, ctx.W, ctx.H, undefined, d.centres);
+  // Roads run on to each centre, which may be a dead end by design (centres in an old town are
+  // reached by its lanes instead).
+  const keep = d.centres.filter((c) => !ot || !insideOldTown(ot, c.x, c.y));
+  g = tidyArterialEnds(g, t, ctx.W, ctx.H, undefined, keep);
   assignElevations(g, t);
   return g;
 }
@@ -68,11 +73,17 @@ function addHighways(ctx: Ctx, params: CityParams): void {
     // Bypass: pass 0.5 to 1.2 km to one side of downtown, on land.
     const side = rng.next() < 0.5 ? 1 : -1;
     let via: Pt = main;
-    for (let off = rng.range(500, 1200); off > 0; off -= 150) {
+    // An old town is bypassed farther out, clear of its walls.
+    const r0 = ctx.ot ? ctx.ot.radiusM + 450 : 500;
+    for (let off = rng.range(r0, r0 + 700); off > 0; off -= 150) {
       const c = { x: main.x - dir.y * off * side, y: main.y + dir.x * off * side };
       if (c.x > 0 && c.y > 0 && c.x < W && c.y < H && !isWater(ctx.t, c.x, c.y)) { via = c; break; }
     }
-    const opts = { cellM: 40, maxGrade: ROAD_SPECS.highway.maxGrade * 0.8, waterCost: 8, densityAvoid: 1.5 };
+    const ot = ctx.ot;
+    const opts = {
+      cellM: 40, maxGrade: ROAD_SPECS.highway.maxGrade * 0.8, waterCost: 8, densityAvoid: 1.5,
+      avoid: ot ? (x: number, y: number) => insideOldTown(ot, x, y) : undefined, avoidCost: 40,
+    };
     const path = [...route(ctx.t, d, from, via, W, H, opts), ...route(ctx.t, d, via, to, W, H, opts).slice(1)];
     // Highways are designed with long, gentle curves (design speed 100 km/h needs radii of ~400 m+),
     // so relax the raster route into a smooth alignment before laying it out.
@@ -292,12 +303,50 @@ function addPolyline(ctx: Ctx, pts: Pt[], cls: RoadClass): void {
   }
 }
 
+/* ---------------- Old town ---------------- */
+
+/** Arterials stop at the old town: they are cut at its walls, a ring road is laid on the line of
+ * the walls, and cut ends nearby are joined to the ring (the old gates). */
+function ringOldTown(ctx: Ctx, ot: OldTown): void {
+  const g0 = ctx.g;
+  const inside = (n: number) => insideOldTown(ot, g0.nodes[n].x, g0.nodes[n].y);
+  ctx.g = filterEdges(g0, (k) => g0.edges[k].cls === "highway" || (!inside(g0.edges[k].a) && !inside(g0.edges[k].b)));
+  const ring = ot.outline.map(([x, y]) => ({ x, y }));
+  addPolyline(ctx, [...ring, ring[0]], "arterial");
+  const g = ctx.g;
+  const nearest = (p: Pt): Pt => {
+    let best = ring[0], bd = Infinity;
+    for (let i = 0; i < ring.length; i++) {
+      const A = ring[i], B = ring[(i + 1) % ring.length];
+      const dx = B.x - A.x, dy = B.y - A.y;
+      const u = Math.max(0, Math.min(1, ((p.x - A.x) * dx + (p.y - A.y) * dy) / (dx * dx + dy * dy || 1)));
+      const q = { x: A.x + u * dx, y: A.y + u * dy };
+      const dd = Math.hypot(q.x - p.x, q.y - p.y);
+      if (dd < bd) { bd = dd; best = q; }
+    }
+    return best;
+  };
+  const ends = g.nodes.map((_, n) => n).filter((n) => g.adj[n].length === 1 && g.edges[g.adj[n][0]].cls === "arterial");
+  for (const n of ends) {
+    const p = { x: g.nodes[n].x, y: g.nodes[n].y };
+    const q = nearest(p);
+    const len = Math.hypot(q.x - p.x, q.y - p.y);
+    if (len > 250 || segmentWet(ctx.t, p, q)) continue;
+    // Only carry the road on roughly the way it was heading (no hairpin back along the ring).
+    const e = g.edges[g.adj[n][0]], o = g.nodes[e.a === n ? e.b : e.a];
+    const hx = p.x - o.x, hy = p.y - o.y, hl = Math.hypot(hx, hy) || 1;
+    if (len > 1 && ((q.x - p.x) * hx + (q.y - p.y) * hy) / (len * hl) < 0.4) continue;
+    g.addSegment(p, q, "arterial");
+  }
+}
+
 /* ---------------- Connectivity ---------------- */
 
 /** Makes sure every centre has a road node on it, joined to the network by a routed arterial. */
 function connectCentres(ctx: Ctx): RoadGraph {
   const { g, d, t } = ctx;
   for (const c of d.centres) {
+    if (ctx.ot && insideOldTown(ctx.ot, c.x, c.y)) continue;
     const { comp, sizes } = components(g);
     const mainComp = sizes.indexOf(Math.max(...sizes));
     let best = -1, bd = Infinity;

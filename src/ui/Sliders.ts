@@ -1,4 +1,4 @@
-import { NUMERIC_PARAMS, WATER_OPTIONS, MAX_SEED, normalizeParams, type CityParams } from "../params";
+import { NUMERIC_PARAMS, STYLE_OPTIONS, WATER_OPTIONS, MAX_SEED, normalizeParams, type CityParams } from "../params";
 
 /** Builds the parameter form with native, keyboard-operable controls. */
 export function buildParamForm(form: HTMLFormElement, initial: CityParams, onChange: (p: CityParams) => void): {
@@ -42,6 +42,12 @@ export function buildParamForm(form: HTMLFormElement, initial: CityParams, onCha
   seedRow.append(seed, shuffle);
   seed.addEventListener("change", update);
 
+  // Town style
+  const style = document.createElement("select");
+  for (const o of STYLE_OPTIONS) style.add(new Option(o.label, o.value));
+  field("param-style", "Town style", style);
+  style.addEventListener("change", update);
+
   // Water
   const water = document.createElement("select");
   for (const o of WATER_OPTIONS) water.add(new Option(o.label, o.value));
@@ -66,6 +72,7 @@ export function buildParamForm(form: HTMLFormElement, initial: CityParams, onCha
   function render() {
     seed.value = String(current.seed);
     water.value = current.water;
+    style.value = current.style;
     for (const [key, s] of sliders) {
       const v = current[key] as number;
       s.input.value = String(v);
@@ -75,7 +82,7 @@ export function buildParamForm(form: HTMLFormElement, initial: CityParams, onCha
   }
 
   function update() {
-    const raw: Partial<CityParams> = { ...current, seed: Number(seed.value), water: water.value as CityParams["water"] };
+    const raw: Partial<CityParams> = { ...current, seed: Number(seed.value), water: water.value as CityParams["water"], style: style.value as CityParams["style"] };
     for (const [key, s] of sliders) (raw[key] as number) = Number(s.input.value);
     current = normalizeParams(raw);
     render();

@@ -30,6 +30,10 @@ export const PRESETS: readonly Preset[] = [
     params: p({ seed: 4, population: 80_000, areaKm2: 40, water: "coast", centres: 2, industrialShare: 0.12, maxFloors: 40 }),
   },
   {
+    id: "old-town", label: "Old town on a river (40k)",
+    params: p({ seed: 3, population: 40_000, areaKm2: 20, style: "european", water: "river", terrainRoughness: 0.4, gridRegularity: 0.3, maxFloors: 10 }),
+  },
+  {
     id: "largest", label: "Largest city (100k, 70 km²)",
     params: p({ seed: 7, population: 100_000, areaKm2: 70, water: "coast", centres: 3, maxFloors: 60, sprawl: 0.7 }),
   },

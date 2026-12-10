@@ -9,6 +9,7 @@ import type { Building } from "./buildings";
 import type { ParkFeatures, Tree } from "./special/parks";
 import type { Transport } from "./special/transport";
 import type { CityNames } from "./names";
+import type { OldTown } from "./oldtown";
 
 /** World coordinates are metres. x grows east, y grows north, origin at the south-west corner. */
 export interface Bounds {
@@ -31,6 +32,8 @@ export interface City {
   buildings: Building[];
   parks: ParkFeatures;
   trees: Tree[];
+  /** The walled core of a European-style town (null for North American towns). */
+  oldTown: OldTown | null;
   /** Names of the city, its streets, neighbourhoods, parks, water and landmarks. */
   names: CityNames;
 }

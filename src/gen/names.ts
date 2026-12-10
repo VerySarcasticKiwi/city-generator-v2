@@ -62,6 +62,11 @@ const INDUSTRY = ["Industrial", "Commerce", "Enterprise", "Technology", "Distrib
 const ARTERIALS = ["Broadway", "Central Ave", "Grand Ave", "Park Ave", "College Ave", "University Blvd", "Mountain View Rd", "Foothill Blvd", "Canyon Blvd", "Valley Pkwy", "Hillside Ave", "Mill St", "Market St", "Church St", "Union St", "State St", "Commerce Blvd", "Pioneer Pkwy", "Frontier Blvd", "Sunset Blvd", "Highland Ave", "Prospect Ave", "Summit Ave", "Arapaho Ave", "Ridge Rd", "Garden Ave", "Fairview Ave", "Kingsley Blvd", "Orchard Ave", "Meridian Ave", "Western Ave", "Eastern Pkwy", "Northgate Blvd", "Southgate Ave", "Lakewood Blvd", "Greenway Pkwy"];
 const ARTERIAL_SUFFIX = ["Ave", "Blvd", "Rd", "St", "Pkwy"];
 
+/** Old-town lanes: the trades, the church and the crown, as in the colonial cores of Boston,
+ * Quebec City or Charleston. Main lanes (from the square to the gates) take the first list. */
+const OLD_MAIN = ["King St", "Queen St", "Church St", "High St", "Bridge St", "Water St", "Gate St", "Castle St", "Prince St", "Duke St", "Market St", "Abbey St", "Chapel St", "Hanover St", "George St", "Charlotte St", "Saint John St", "Saint Anne St", "Saint Louis St", "Saint Paul St", "Saint Peter St", "Tower St", "Cross St", "Mint St"];
+const OLD_TRADES = ["Baker", "Tanner", "Cooper", "Fish", "Salt", "Weaver", "Smith", "Cloth", "Hay", "Bell", "Well", "Candle", "Butcher", "Brewer", "Potter", "Mason", "Chandler", "Glover", "Saddler", "Draper", "Mill", "Pump", "Corn", "Wool", "Silver", "Lantern", "Rope", "Sugar", "Tallow", "Dyer", "Barrel", "Oven", "Fountain", "Cloister", "Pilgrim", "Garden", "Orchard", "Vine", "Friars", "Nuns"];
+
 const CITY_A = ["Cedar", "Pine", "Silver", "Eagle", "Bear", "Elk", "Fox", "Maple", "Spring", "Clear", "Red", "Stone", "Granite", "Willow", "Oak", "Mill", "Sun", "Grand", "Bright", "Cold", "Deer", "Iron", "Copper", "Sandy", "Rock", "Ash", "Hawk", "Lone", "Twin", "Crystal"];
 const CITY_B = [" Falls", " Springs", " Creek", " Ridge", "ville", "ton", "field", "dale", "wood", " Valley", " Grove", " Point", " Hill", "brook", " Bluff", "burg"];
 
@@ -109,7 +114,7 @@ export function streetChains(net: City["roads"]): Chain[] {
   edges.forEach((e, k) => { inc[e.a].push(k); inc[e.b].push(k); });
   const other = (e: number, n: number) => (edges[e].a === n ? edges[e].b : edges[e].a);
   const pair = new Map<string, number>(); // `${edge}:${node}` -> partner edge
-  const LIMIT: Record<RoadClass, number> = { highway: 60, arterial: 45, local: 35 };
+  const LIMIT: Record<RoadClass, number> = { highway: 60, arterial: 45, local: 35, lane: 40 };
   nodes.forEach((p, n) => {
     const list = inc[n];
     if (list.length < 2) return;
@@ -275,6 +280,18 @@ export function nameCity(city: City, rng: Rng): CityNames {
     if (d < md) { md = d; main = c; }
   }
   if (main) { nm.used.add("Main St"); push(main, "Main St"); }
+  // The ring road on the line of the old walls (New Orleans' Rampart Street, Vienna's Ring).
+  const ot = city.oldTown;
+  const ringPath: P2[] | null = ot ? [...ot.outline, ot.outline[0]] : null;
+  const onRing = new Set<Chain>();
+  if (ringPath) {
+    const ringName = nm.pick(["Rampart St", "Ring Rd", "Wall St", "Boulevard Ring", "Esplanade"]);
+    nm.used.add(ringName);
+    for (const c of art) {
+      if (c === main) continue;
+      if (c.path.filter((p) => distToPath(p, ringPath) < 30).length / c.path.length >= 0.7) { push(c, ringName); onRing.add(c); }
+    }
+  }
   const waterNear = (p: P2, kind: number, d: number) => {
     for (let a = 0; a < 8; a++) {
       const x = p[0] + Math.cos((a * Math.PI) / 4) * d, y = p[1] + Math.sin((a * Math.PI) / 4) * d;
@@ -285,7 +302,7 @@ export function nameCity(city: City, rng: Rng): CityNames {
   };
   let county = rng.int(3, 20);
   for (const c of art) {
-    if (c === main) continue;
+    if (c === main || onRing.has(c)) continue;
     const m = mid(c);
     const zone = zoneAt(m);
     let name: string | null = null;
@@ -385,6 +402,25 @@ export function nameCity(city: City, rng: Rng): CityNames {
     });
   }
 
+  // Old-town lanes: the square, the main lanes from it to the gates, and the trades' lanes.
+  if (ot) {
+    const sq: P2[] = [...ot.square, ot.square[0]];
+    for (const c of chains.filter((q) => q.cls === "lane")) {
+      let name: string | null = null;
+      if (c.path.every((p) => distToPath(p, sq) < 6)) name = "Market Square";
+      else {
+        const r0 = Math.hypot(c.path[0][0] - ot.centre[0], c.path[0][1] - ot.centre[1]);
+        const r1 = Math.hypot(c.path[c.path.length - 1][0] - ot.centre[0], c.path[c.path.length - 1][1] - ot.centre[1]);
+        const radial = Math.abs(r1 - r0) > 0.6 * c.lengthM;
+        if (radial && c.lengthM > 150) name = nm.take(() => nm.pick(OLD_MAIN), 30);
+        name ??= nm.take(() => `${nm.pick(OLD_TRADES)} ${c.deadEnd && c.lengthM < 120 ? nm.pick(["Alley", "Court", "Yard"]) : nm.pick(["Lane", "Lane", "St", "Row", "Passage"])}`, 60)
+          ?? `${nm.pick(OLD_TRADES)} ${nm.pick(["Lane", "Row", "Passage", "Close", "Walk"])}`;
+      }
+      nm.used.add(name);
+      push(c, name);
+    }
+  }
+
   // Everything else by its shape and setting.
   const railNames = ["Railroad Ave", "Front St", "Depot St", "Rail Ave", "Track St"];
   const heights = t.heights;
@@ -474,7 +510,7 @@ function nameWater(city: City, nm: Namer, places: PlaceLabel[], lines: WaterLine
 function nameDistricts(city: City, nm: Namer, places: PlaceLabel[], highGround: number): void {
   const t = city.terrain;
   const net = city.roads;
-  const faces = extractFaces(net as unknown as RoadGraph, (e) => net.edges[e].cls !== "local");
+  const faces = extractFaces(net as unknown as RoadGraph, (e) => net.edges[e].cls === "arterial" || net.edges[e].cls === "highway");
   const centre = city.density.centres[0];
   const subs = city.density.centres.slice(1);
   const STEP = 60;
@@ -486,7 +522,10 @@ function nameDistricts(city: City, nm: Namer, places: PlaceLabel[], highGround: 
   const DIR = { North: ["North End", "Northside", "North Hill"], South: ["South Side", "Southside", "South End"], East: ["East Side", "Eastgate", "East End"], West: ["West End", "Westside", "Westgate"] };
   // At most three named inner districts around downtown; the rest go by compass or by name.
   let coreLeft = 3;
-  const CORE = ["Old Town", "Midtown", "Uptown", "Five Points", "Arts District", "Mill District", "Market District", "Historic District"];
+  // Round an old town, the quarters built outside its walls.
+  const CORE = city.oldTown
+    ? ["Newtown", "Faubourg", "Station Quarter", "Mill District", "Market District", "Riverside Quarter"]
+    : ["Old Town", "Midtown", "Uptown", "Five Points", "Arts District", "Mill District", "Market District", "Historic District"];
   // Downtown: the block of land holding the main centre, or the nearest one when the centre sits
   // right on the crossing of two arterials.
   let down: (typeof faces)[number] | null = null, dd = Infinity;
@@ -530,7 +569,8 @@ function nameDistricts(city: City, nm: Namer, places: PlaceLabel[], highGround: 
     const base = () => nm.pick([...TREES, ...SURNAMES, ...NATURE]);
     let name: string | null = null;
     let kind: PlaceKind = "district";
-    if (containsMain && !nm.used.has("Downtown")) { name = "Downtown"; nm.used.add(name); kind = "downtown"; }
+    const coreName = city.oldTown ? "Old Town" : "Downtown";
+    if (containsMain && !nm.used.has(coreName)) { name = coreName; nm.used.add(name); kind = "downtown"; }
     else if (sub) name = nm.take(() => `${base()} ${nm.pick(["Village", "Square", "Crossing", "Center"])}`);
     else if (share([ZONE.industrial]) > 0.5) name = nm.take(() => nm.pick(dc < 2500 ? ["Warehouse District", "Rail Yards", "Foundry District", `${base()} Industrial Park`] : [`${base()} Industrial Park`, `${base()} Business Park`]));
     else if (share([ZONE.commercial]) > 0.5) name = nm.take(() => `${base()} ${nm.pick(["Commons", "Gateway", "Crossroads", "Marketplace"])}`);

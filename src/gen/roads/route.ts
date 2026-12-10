@@ -21,6 +21,9 @@ export interface RouteOptions {
   waterCost: number;
   /** How strongly to avoid dense areas (0 = ignore). */
   densityAvoid: number;
+  /** Ground to keep off (e.g. an old town), at `avoidCost` times the normal cost. */
+  avoid?: (x: number, y: number) => boolean;
+  avoidCost?: number;
 }
 
 export function route(t: Terrain, d: DensityField, from: Pt, to: Pt, W: number, H: number, o: RouteOptions): Pt[] {
@@ -34,6 +37,7 @@ export function route(t: Terrain, d: DensityField, from: Pt, to: Pt, W: number, 
       h[k] = heightAt(t, x, y);
       wet[k] = isWater(t, x, y) ? 1 : 0;
       pen[k] = 1 + o.densityAvoid * Math.min(1, densityAt(t, d, x, y) / 4000);
+      if (o.avoid?.(x, y)) pen[k] *= o.avoidCost ?? 20;
     }
   }
   const cell = (p: Pt) =>

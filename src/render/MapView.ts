@@ -137,6 +137,7 @@ export class MapView {
     const lots = buildParcelLayer(city.parcels, this.tex("ground"), TILE.ground[0], new Set(city.buildings.map((b) => b.parcel)));
     this.lotLines = lots.lines;
     this.cityGroup.add(lots.group);
+    if (city.oldTown) this.cityGroup.add(pavedSquare(city.oldTown.square, this.tex("setts"), TILE.setts[0]));
     const transport = buildTransportLayer(city.transport);
     this.railDetail = transport.detail;
     this.railFar = transport.far;
@@ -554,6 +555,19 @@ export class MapView {
     el.addEventListener("dblclick", () => this.fit());
     el.addEventListener("contextmenu", (e) => e.preventDefault());
   }
+}
+
+/** An old town's market square, paved in setts (drawn under the lanes round it). */
+function pavedSquare(ring: P2[], tex: THREE.Texture, tile: number): THREE.Mesh {
+  const shape = new THREE.Shape(ring.map(([x, y]) => new THREE.Vector2(x, y)));
+  const geo = new THREE.ShapeGeometry(shape);
+  const pos = geo.getAttribute("position");
+  const uv = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) { uv[2 * i] = pos.getX(i) / tile; uv[2 * i + 1] = pos.getY(i) / tile; }
+  geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+  const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, color: 0xb9ae9e }));
+  mesh.position.z = 0.15;
+  return mesh;
 }
 
 function distance(p: { x: number; y: number }[]): number {

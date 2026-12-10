@@ -7,6 +7,7 @@
  * towns grew around the depot). Local streets never cross the line; arterials cross at grade with
  * signals and highways pass over or under it. */
 
+import { insideOldTown, type OldTown } from "../oldtown";
 import type { DensityField } from "../density";
 import type { Terrain } from "../terrain";
 import type { Bounds } from "../types";
@@ -63,17 +64,21 @@ export interface Rail {
   crossings: RoadCrossing[];
 }
 
-export function buildRail(t: Terrain, d: DensityField, _g: RoadGraph, bounds: Bounds, rng: Rng): Rail | null {
+export function buildRail(t: Terrain, d: DensityField, _g: RoadGraph, bounds: Bounds, rng: Rng, ot: OldTown | null = null): Rail | null {
   const W = bounds.widthM, H = bounds.heightM;
   if (Math.min(W, H) < 1500) return null; // a village: the line would pass by, not through
   const centre = d.centres[0];
 
-  // Station site: 300 to 700 m from the centre, on land.
+  // Station site: 300 to 700 m from the centre, on land. Railways came after the walls, so in an
+  // old town the station stands outside them, 100 to 600 m beyond the ring.
+  const [r0, r1] = ot ? [ot.radiusM + 100, ot.radiusM + 600] : [300, 700];
+  const inOld = (x: number, y: number) => !!ot && insideOldTown(ot, x, y);
   let site: Pt | null = null;
-  for (let k = 0; k < 40 && !site; k++) {
-    const a = rng.next() * Math.PI * 2, r = 300 + 400 * rng.next();
+  for (let k = 0; k < (ot ? 60 : 40) && !site; k++) {
+    // (Sites keep 20 m off the old town's ring band and 100 m inside the far limit.)
+    const a = rng.next() * Math.PI * 2, r = ot ? r0 + 20 + (r1 - r0 - 120) * rng.next() : 300 + 400 * rng.next();
     const p = { x: centre.x + r * Math.cos(a), y: centre.y + r * Math.sin(a) };
-    if (p.x > 200 && p.y > 200 && p.x < W - 200 && p.y < H - 200 && !isWater(t, p.x, p.y)) site = p;
+    if (p.x > 200 && p.y > 200 && p.x < W - 200 && p.y < H - 200 && !isWater(t, p.x, p.y) && !inOld(p.x, p.y)) site = p;
   }
   if (!site) return null;
 
@@ -92,7 +97,7 @@ export function buildRail(t: Terrain, d: DensityField, _g: RoadGraph, bounds: Bo
     if (!best || score < best.score) best = { a, b, score };
   }
   // Routed against a looser grade than the limit: the profile fit below cuts and fills down to 2%.
-  const opts = { cellM: 40, maxGrade: RAIL_MAX_GRADE * 1.75, waterCost: 6, densityAvoid: 1.2 };
+  const opts = { cellM: 40, maxGrade: RAIL_MAX_GRADE * 1.75, waterCost: 6, densityAvoid: 1.2, avoid: ot ? inOld : undefined, avoidCost: 40 };
   const leg1 = route(t, d, best!.a, site, W, H, opts);
   const leg2 = route(t, d, site, best!.b, W, H, opts);
   let path = smooth(simplify([...leg1, ...leg2.slice(1)], 30), 4);
@@ -101,7 +106,7 @@ export function buildRail(t: Terrain, d: DensityField, _g: RoadGraph, bounds: Bo
   // site, ease that stretch almost straight, and finally snap the platform length exactly straight
   // (by then it is off by a metre or two, so the snap adds no kink).
   path = easeCurves(path, site, 0);
-  const stop = straightestNear(path, centre, site, t);
+  const stop = straightestNear(path, centre, site, t, r0, r1, inOld);
   path = easeCurves(path, stop, 110);
   // The platform itself (±100 m) stays exactly on the snapped line.
   path = easeCurves(straightenAt(path, stop, 110), stop, 110, Math.ceil(100 / RAIL_STEP_M));
@@ -200,13 +205,13 @@ function easeCurves(path: Pt[], site: Pt, half: number, pin = 0): Pt[] {
 
 /** The point on the line, 300 to 700 m from downtown and on dry ground, where the 220 m around it
  * bends least (largest gap to its chord); ties go to the planned site. */
-function straightestNear(path: Pt[], centre: Pt, site: Pt, t: Terrain): Pt {
+function straightestNear(path: Pt[], centre: Pt, site: Pt, t: Terrain, r0: number, r1: number, inOld: (x: number, y: number) => boolean): Pt {
   const h = Math.round(110 / RAIL_STEP_M);
   let best = site, bs = Infinity;
   for (let k = h; k + h < path.length; k++) {
     const p = path[k];
     const dc = Math.hypot(p.x - centre.x, p.y - centre.y);
-    if (dc < 300 || dc > 700 || isWater(t, p.x, p.y)) continue;
+    if (dc < r0 || dc > r1 || isWater(t, p.x, p.y) || inOld(p.x, p.y)) continue;
     const A = path[k - h], B = path[k + h];
     let dev = 0;
     for (let j = k - h + 1; j < k + h; j++) dev = Math.max(dev, segDist(path[j], A, B));
