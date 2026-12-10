@@ -59,15 +59,17 @@ The buttons at the top right switch between the flat map and a 2.5D view without
 
 `npm run e2e` builds the app and drives it in headless Chromium: generate, switch views, turn, tilt, pan, and check that nothing regenerates and no errors are logged. Screenshots go to `e2e/out/`.
 
-## Presets, share links and PNG export
+## Presets, share links and exports
 
 - **Presets** (`src/ui/Presets.ts`): six starting cities, from an 8,000-person prairie grid town to the largest allowed coastal city. Each preset sets every parameter, including the seed.
 - **Share links** (`src/share.ts`): the address bar always holds the seed and every parameter (`?v=1&seed=…&pop=…`), so reloading or sending the page rebuilds the identical city. **Copy link** also stores the view: 2D or 2.5D, centre, zoom, tilt and turn. Hand-edited values are clamped to the slider ranges. `v` is the link format version.
 - **PNG export** (`src/export/png.ts`): **Save PNG** re-renders the current view off screen at 1×, 2× or 4× the map size, limited by the GPU's largest texture. Detail such as markings and rails is chosen for the finer resolution. A scale bar and a caption with the city's name, seed, population and area are added in the corner, and street and place names are drawn at the export resolution.
+- **SVG export** (`src/export/svg.ts`): **Save SVG** writes the whole city as a vector map, 1 unit = 1 metre: land, water, lots coloured by zone, roads at their real pavement width with kerbs, railway, airport and every building, in named groups (`water`, `lots`, `roads`, `railway`, `buildings`, `labels`) so it opens cleanly in Inkscape or Illustrator. Street names follow their streets (`textPath`) when names are switched on.
+- **GeoJSON export** (`src/export/geojson.ts`): **Save GeoJSON** writes roads (name, class, route number, width), lots (zone, area), buildings (kind, floors, height, roof, residents), water areas, rivers, railway, airport, port and named places as RFC 7946 features, for QGIS, geojson.io or Mapbox. The invented city is placed with its south-west corner at 0° N 0° E, where one degree is 111,320 m both ways, so it stays true to scale; the file's `city` member holds the name and all slider values. Water outlines are traced from the terrain grid (`src/export/water.ts`), with islands as holes.
 
 ## CI and deployment
 
-- **CI** (`.github/workflows/ci.yml`) runs on every pull request and every push to main. It runs a type check, the unit tests and the production build, then the end-to-end browser test: views, share-link round trip and PNG export. Its screenshots and PNGs are uploaded as an artifact.
+- **CI** (`.github/workflows/ci.yml`) runs on every pull request and every push to main. It runs a type check, the unit tests and the production build, then the end-to-end browser test: views, share-link round trip, PNG, SVG and GeoJSON export. Its screenshots and PNGs are uploaded as an artifact.
 - **Deploy** (`.github/workflows/deploy.yml`) publishes `dist/` to GitHub Pages after CI passes on main. The site is static and client-only (`base: "./"`), so it works at any path. Two one-time settings are needed:
   1. **Pages:** in Settings > Pages, set Source to "GitHub Actions".
   2. **Block failing merges:** in Settings > Branches, add a rule for `main` that requires the "CI / test" check.

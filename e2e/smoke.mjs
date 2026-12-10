@@ -128,6 +128,30 @@ try {
     else ok(`${scale}x ${mode} PNG export is ${w}×${h} (${dl.suggestedFilename()})`);
   }
 
+  // Vector exports: the SVG parses in the browser and the GeoJSON holds every building.
+  for (const kind of ["svg", "geojson"]) {
+    const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 120_000 }), page.click(`#export-${kind}`)]);
+    const path = new URL(`./out/${dl.suggestedFilename()}`, import.meta.url).pathname;
+    await dl.saveAs(path);
+    const text = readFileSync(path, "utf8");
+    const check = await page.evaluate(([kind, text]) => {
+      const city = window.__map["city"];
+      if (kind === "svg") {
+        const doc = new DOMParser().parseFromString(text, "image/svg+xml");
+        if (doc.querySelector("parsererror")) return `parse error: ${doc.querySelector("parsererror").textContent.slice(0, 200)}`;
+        const paths = doc.querySelectorAll("#buildings path").length;
+        const vb = doc.documentElement.getAttribute("viewBox").split(" ").map(Number);
+        const fits = Math.abs(vb[2] - city.bounds.widthM) < 0.1 && Math.abs(vb[3] - city.bounds.heightM) < 0.1;
+        return paths > 0 && fits ? "" : `bad SVG (${paths} building paths, viewBox ${vb})`;
+      }
+      const gj = JSON.parse(text);
+      const n = gj.features.filter((f) => f.properties.layer === "building").length;
+      return n === city.buildings.length ? "" : `${n} buildings in GeoJSON, ${city.buildings.length} in the city`;
+    }, [kind, text]);
+    if (check) fail(`${kind} export: ${check}`);
+    else ok(`${kind} export (${dl.suggestedFilename()}, ${(text.length / 1e6).toFixed(1)} MB)`);
+  }
+
   // Street and place names: drawn on their own layer, and off with the checkbox.
   const ink = () => page.evaluate(() => {
     const c = document.querySelector("#map canvas.label-layer");

@@ -9,7 +9,10 @@ import { bindViewControls } from "./ui/ViewToggle";
 import { RAMP_CSS, type OverlayKind } from "./render/overlays";
 import { decodeShare, encodeShare, type SharedView } from "./share";
 import { bindPresets } from "./ui/Presets";
-import { annotate, download, fileName } from "./export/png";
+import { annotate, download, fileName, saveBlob } from "./export/png";
+import { citySVG } from "./export/svg";
+import { cityGeoJSON } from "./export/geojson";
+import type { City } from "./gen/types";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -96,6 +99,7 @@ function shareUrl(): string {
 }
 let generatedParams: ReturnType<typeof form.get> | null = null;
 let cityName = "";
+let currentCity: City | null = null;
 let pendingView: SharedView | undefined = shared?.view;
 
 async function generate() {
@@ -111,6 +115,7 @@ async function generate() {
       { slowMs },
     );
     map.setCity(city);
+    currentCity = city;
     generatedParams = city.params;
     cityName = city.names?.city ?? "";
     if (pendingView) {
@@ -168,5 +173,28 @@ exportBtn.addEventListener("click", async () => {
     exportBtn.disabled = false;
   }
 });
+function exportVector(id: string, kind: "SVG" | "GeoJSON") {
+  const btn = $<HTMLButtonElement>(id);
+  btn.addEventListener("click", async () => {
+    const city = currentCity;
+    if (!city || !generatedParams) return;
+    btn.disabled = true;
+    shareStatus.textContent = `Writing ${kind}…`;
+    await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+    try {
+      const text = kind === "SVG" ? citySVG(city, { labels: labelsBox.checked }) : cityGeoJSON(city);
+      const type = kind === "SVG" ? "image/svg+xml" : "application/geo+json";
+      const name = `city-${generatedParams.seed}-${generatedParams.population / 1000}k.${kind === "SVG" ? "svg" : "geojson"}`;
+      saveBlob(new Blob([text], { type }), name);
+      shareStatus.textContent = `Saved ${kind} (${(text.length / 1e6).toFixed(1)} MB).`;
+    } catch (e) {
+      shareStatus.textContent = `${kind} export failed: ${(e as Error).message}`;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+exportVector("export-svg", "SVG");
+exportVector("export-geojson", "GeoJSON");
 cancelBtn.addEventListener("click", () => client.cancel());
 generate();

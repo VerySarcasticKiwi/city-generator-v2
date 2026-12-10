@@ -42,6 +42,11 @@ export function fileName(params: CityParams, scale: number, mode: string): strin
 export async function download(canvas: HTMLCanvasElement, name: string): Promise<void> {
   const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/png"));
   if (!blob) throw new Error("Could not encode the PNG");
+  saveBlob(blob, name);
+}
+
+/** Starts a browser download of a blob. */
+export function saveBlob(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
