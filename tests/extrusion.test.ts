@@ -54,7 +54,9 @@ describe("2.5D extrusion", () => {
           const dx = pos.getX(j) - pos.getX(i), dy = pos.getY(j) - pos.getY(i), dz = pos.getZ(j) - pos.getZ(i);
           const du = (uv.getX(j) - uv.getX(i)) * tw, dv = (uv.getY(j) - uv.getY(i)) * th;
           const world = Math.hypot(dx, dy, dz);
-          if (world < 1e-3) continue;
+          // Positions are float32 at city coordinates (~0.5 mm steps at 5 km), so edges under 2 m
+          // can be off by more than the tolerance through rounding alone.
+          if (world < 2) continue;
           expect(Math.hypot(du, dv) / world, name).toBeCloseTo(1, 3);
         }
       }
@@ -63,7 +65,8 @@ describe("2.5D extrusion", () => {
 
   it("gives each zone's building type its own facade", () => {
     // Lot building types each have their own facade; transport structures reuse them.
-    const lotKinds = Object.keys(FACADE_OF).filter((k) => !["station", "terminal", "hangar"].includes(k)) as (keyof typeof FACADE_OF)[];
+    // Landmark venues (stadium, arena, theatre) borrow the garage, mall and stone facades.
+    const lotKinds = Object.keys(FACADE_OF).filter((k) => !["station", "terminal", "hangar", "stadium", "arena", "theatre"].includes(k)) as (keyof typeof FACADE_OF)[];
     expect(new Set(lotKinds.map((k) => FACADE_OF[k])).size).toBe(lotKinds.length);
     const { geometry } = buildExtrusionGeometry(city.buildings);
     const used = geometry.groups.filter((g) => g.count > 0).map((g) => EXTRUSION_MATERIALS[g.materialIndex!]);

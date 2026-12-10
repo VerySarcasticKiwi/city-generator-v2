@@ -15,7 +15,7 @@ import type { RoadGraph } from "./roads/graph";
 import { EDGE_LOT_DEPTH_M, buildBlocks } from "./blocks";
 import { buildParcels, OLD_TOWN_LOT, PARCEL_RULES } from "./parcels";
 import { buildBuildings, pointInRing, type Building } from "./buildings";
-import { addGarages, siteMall } from "./special/landmarks";
+import { addChurches, addGarages, plazaTrees, rehouse, siteLandmarks } from "./special/landmarks";
 import type { Ring } from "./geom";
 import { buildCityTrees, buildParks } from "./special/parks";
 import { WATER } from "./terrain";
@@ -196,14 +196,11 @@ export const STAGES: readonly Stage[] = [
         ot && (zone === ZONE.mixed || zone === ZONE.cbd) && insideOldTown(ot, x, y) ? OLD_TOWN_LOT : PARCEL_RULES[zone];
       c.parcels = buildParcels(c.blocks, zoneAt, ctx.rng("parcels"), ruleAt).filter((p) => !(c.blocks![p.block].edge && outside.has(p.zone)));
       // Landmarks that take a whole block replace its lots before buildings and residents are placed.
-      c.landmarks = [];
-      ctx.scratch.landmarkBuildings = [];
-      const mall = siteMall(c.blocks, c.parcels, c.interchanges ?? [], ctx.params, ctx.rng("mall"));
-      if (mall) {
-        c.parcels = mall.parcels;
-        c.landmarks.push(mall.landmark);
-        ctx.scratch.landmarkBuildings.push(...mall.buildings);
-      }
+      const centre = c.density!.centres[0];
+      const sites = siteLandmarks(c.blocks, c.parcels, c.interchanges ?? [], ctx.params, [centre.x, centre.y], ctx.rng);
+      c.parcels = sites.parcels;
+      c.landmarks = sites.landmarks;
+      ctx.scratch.landmarkBuildings = sites.buildings;
     },
   },
   {
@@ -217,8 +214,11 @@ export const STAGES: readonly Stage[] = [
       let houses = buildBuildings(c.parcels!, c.terrain!, c.density!, ctx.params, ctx.rng("buildings"), old);
       if (ot) houses = placeChurch(ot, c.roads!, houses, c.parcels!);
       const held = new Set((c.landmarks ?? []).map((l) => l.parcel));
-      houses = houses.filter((b) => !held.has(b.parcel));
+      const kept = houses.filter((b) => !held.has(b.parcel));
+      rehouse(houses.filter((b) => held.has(b.parcel)), kept);
+      houses = kept;
       addGarages(houses, c.parcels!, c.terrain!, c.density!, ctx.params, ctx.rng("garages"));
+      if (!ot) houses = addChurches(houses, c.parcels!, ctx.params, ctx.rng("churches"));
       c.buildings = [...houses, ...(ctx.scratch.landmarkBuildings ?? []), ...transportBuildings(c.transport!)];
     },
   },
@@ -232,7 +232,7 @@ export const STAGES: readonly Stage[] = [
       c.parks = { paths, ponds };
       const t = c.terrain!, z = c.zoning!;
       const zoneAt = (x: number, y: number) => z.zone[cellIndex(t, x, y)];
-      const all = [...trees, ...buildCityTrees(c.roads!, c.parcels!, c.buildings!, zoneAt, ctx.rng("trees"))];
+      const all = [...trees, ...buildCityTrees(c.roads!, c.parcels!, c.buildings!, zoneAt, ctx.rng("trees")), ...plazaTrees(c.landmarks ?? [], c.buildings!, ctx.rng("plaza-trees"))];
       const held = heldTest(c.transport!.reserved);
       c.trees = all.filter((tr) => !held(tr.x, tr.y));
     },

@@ -31,6 +31,9 @@ const WALL: Record<BuildingKind, number[]> = {
   church: [0xcfc6b4, 0xc2b9a6],
   mall: [0xe3d8c6, 0xd8ccb8, 0xe9e1d3],
   garage: [0xc9c6c0, 0xbfbcb5],
+  stadium: [0xd6d2ca, 0xcdc8bf],
+  arena: [0xc9ced4, 0xd4d0c8],
+  theatre: [0xe6dcc8, 0xd9cdb6],
 };
 const PITCHED_ROOF = [0x6b4a3a, 0x5a5f66, 0x7a3b2e, 0x3f4a56, 0x7c6a5a];
 /** Clay tile in old towns; slate on the church. */
