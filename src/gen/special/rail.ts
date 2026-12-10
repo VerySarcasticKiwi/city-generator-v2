@@ -28,6 +28,9 @@ export const SIDING_SPACING_M = 5;
 const BRIDGE_CLEARANCE_M = 7;
 /** Sample spacing along the line, metres. */
 export const RAIL_STEP_M = 20;
+/** Tightest curve on the main line, metres: a 5° curve (chord definition), about the sharpest a
+ * North American freight main line takes outside mountain grades. */
+export const RAIL_MIN_RADIUS_M = 350;
 /** Depth of the station forecourt from the track centre; a street runs along its far side. */
 export const STATION_PLAZA_DEPTH_M = 40;
 /** Centreline offset of the street that runs alongside the tracks ("Railroad Avenue"): the edge of
@@ -94,11 +97,18 @@ export function buildRail(t: Terrain, d: DensityField, _g: RoadGraph, bounds: Bo
   const leg2 = route(t, d, site, best!.b, W, H, opts);
   let path = smooth(simplify([...leg1, ...leg2.slice(1)], 30), 4);
   path = resample(path, RAIL_STEP_M);
-  path = straightenAt(path, site, 160);
+  // Ease every curve first, then put the station on the straightest stretch near the planned
+  // site, ease that stretch almost straight, and finally snap the platform length exactly straight
+  // (by then it is off by a metre or two, so the snap adds no kink).
+  path = easeCurves(path, site, 0);
+  const stop = straightestNear(path, centre, site, t);
+  path = easeCurves(path, stop, 110);
+  // The platform itself (±100 m) stays exactly on the snapped line.
+  path = easeCurves(straightenAt(path, stop, 110), stop, 110, Math.ceil(100 / RAIL_STEP_M));
 
   const main = profile(t, path);
-  const station = buildStation(main, site, centre);
-  const { sidings, yard } = buildYard(main, site, centre, W, H, rng);
+  const station = buildStation(main, stop, centre);
+  const { sidings, yard } = buildYard(main, stop, centre, W, H, rng);
   return { main, sidings, station, yard, crossings: [] };
 }
 
@@ -140,25 +150,93 @@ function segDist(p: Pt, a: Pt, b: Pt): number {
   return Math.hypot(p.x - a.x - u * dx, p.y - a.y - u * dy);
 }
 
-/** Pulls the line straight through the station so the platform can run alongside it. */
+/** Radius of the circle through three points, metres (Infinity when they are in line). */
+export function radius3(a: Pt, b: Pt, c: Pt): number {
+  const ab = Math.hypot(b.x - a.x, b.y - a.y), bc = Math.hypot(c.x - b.x, c.y - b.y), ca = Math.hypot(a.x - c.x, a.y - c.y);
+  const cross = Math.abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+  return cross < 1e-9 ? Infinity : (ab * bc * ca) / (2 * cross);
+}
+
+/** Radius held through the station: close enough to straight that the platform edge stays within
+ * a metre or two of the track, yet loose enough for the smoothing to settle. */
+const STATION_RADIUS_M = 4000;
+
+/** The router follows the ground, so on rough terrain it can double back in hairpins no train
+ * could take. Every point on a bend tighter than RAIL_MIN_RADIUS_M (STATION_RADIUS_M within `half`
+ * of the station) is pulled toward the middle of its neighbours until none is left; the profile
+ * fit then carries the straighter line on cuts, fills and viaducts, as real lines are built. */
+function easeCurves(path: Pt[], site: Pt, half: number, pin = 0): Pt[] {
+  let p = path.map((q) => ({ ...q }));
+  const span = Math.ceil(half / RAIL_STEP_M);
+  for (let round = 0; round < 60; round++) {
+    let tight = 0;
+    let k0 = 0, bd = Infinity;
+    p.forEach((q, k) => {
+      const dd = Math.hypot(q.x - site.x, q.y - site.y);
+      if (dd < bd) { bd = dd; k0 = k; }
+    });
+    const rMin = (k: number) => (half > 0 && Math.abs(k - k0) <= span ? STATION_RADIUS_M : RAIL_MIN_RADIUS_M);
+    for (let it = 0; it < 50; it++) {
+      tight = 0;
+      for (let k = 1; k + 1 < p.length; k++) {
+        if (radius3(p[k - 1], p[k], p[k + 1]) >= rMin(k)) continue;
+        tight++;
+        if (pin && Math.abs(k - k0) <= pin) continue;
+        const mx = (p[k - 1].x + p[k + 1].x) / 2, my = (p[k - 1].y + p[k + 1].y) / 2;
+        p[k] = { x: p[k].x + 0.5 * (mx - p[k].x), y: p[k].y + 0.5 * (my - p[k].y) };
+      }
+      if (!tight) break;
+    }
+    // Pulling points inward bunches them; respace before the next round.
+    p = resample(p, RAIL_STEP_M);
+    tight = 0;
+    for (let k = 1; k + 1 < p.length; k++) {
+      if (radius3(p[k - 1], p[k], p[k + 1]) < rMin(k) && !(pin && Math.abs(k - k0) <= pin)) tight++;
+    }
+    if (!tight) break;
+  }
+  return p;
+}
+
+/** The point on the line, 300 to 700 m from downtown and on dry ground, where the 220 m around it
+ * bends least (largest gap to its chord); ties go to the planned site. */
+function straightestNear(path: Pt[], centre: Pt, site: Pt, t: Terrain): Pt {
+  const h = Math.round(110 / RAIL_STEP_M);
+  let best = site, bs = Infinity;
+  for (let k = h; k + h < path.length; k++) {
+    const p = path[k];
+    const dc = Math.hypot(p.x - centre.x, p.y - centre.y);
+    if (dc < 300 || dc > 700 || isWater(t, p.x, p.y)) continue;
+    const A = path[k - h], B = path[k + h];
+    let dev = 0;
+    for (let j = k - h + 1; j < k + h; j++) dev = Math.max(dev, segDist(path[j], A, B));
+    const score = dev + Math.hypot(p.x - site.x, p.y - site.y) / 200;
+    if (score < bs) { bs = score; best = p; }
+  }
+  return best;
+}
+
+/** Pulls the line straight through the station so the platform can run alongside it. The straight
+ * follows the line's own heading at the station and blends back into it over another `half` on
+ * each side, so it joins the curves either side without a kink. */
 function straightenAt(path: Pt[], site: Pt, half: number): Pt[] {
   let k0 = 0, bd = Infinity;
   path.forEach((p, k) => {
     const dd = Math.hypot(p.x - site.x, p.y - site.y);
     if (dd < bd) { bd = dd; k0 = k; }
   });
-  const span = Math.round((half * 1.6) / RAIL_STEP_M);
-  const A = path[Math.max(0, k0 - span)], B = path[Math.min(path.length - 1, k0 + span)];
+  const t = Math.max(1, Math.round(60 / RAIL_STEP_M));
+  const A = path[Math.max(0, k0 - t)], B = path[Math.min(path.length - 1, k0 + t)];
   const len = Math.hypot(B.x - A.x, B.y - A.y) || 1;
   const u = { x: (B.x - A.x) / len, y: (B.y - A.y) / len };
   const o = path[k0];
   return path.map((p, k) => {
     const s = (k - k0) * RAIL_STEP_M;
     const along = Math.abs(s);
-    if (along > half * 1.6) return p;
+    if (along > half * 2) return p;
     const onLine = { x: o.x + u.x * s, y: o.y + u.y * s };
-    // Fully straight within `half`, easing back to the routed line over the next 60%.
-    const w = along <= half ? 1 : 0.5 + 0.5 * Math.cos((Math.PI * (along - half)) / (half * 0.6));
+    // Fully straight within `half`, easing back to the routed line over the next `half`.
+    const w = along <= half ? 1 : 0.5 + 0.5 * Math.cos((Math.PI * (along - half)) / half);
     return { x: p.x + w * (onLine.x - p.x), y: p.y + w * (onLine.y - p.y) };
   });
 }

@@ -5,7 +5,7 @@ import { pointInRing } from "../src/gen/buildings";
 import { segIntersect } from "../src/gen/roads/graph";
 import { heightAt, isWater } from "../src/gen/roads/field";
 import { ZONE } from "../src/gen/zoning";
-import { FRONTAGE_OFFSET_M, RAIL_MAX_GRADE, STATION_PLAZA_DEPTH_M } from "../src/gen/special/rail";
+import { FRONTAGE_OFFSET_M, RAIL_MAX_GRADE, RAIL_MIN_RADIUS_M, STATION_PLAZA_DEPTH_M, radius3 } from "../src/gen/special/rail";
 import { CLEARANCE_M } from "../src/gen/roads/local";
 import { RUNWAY_MAX_GRADE, airportLayout } from "../src/gen/special/airport";
 import { WATER } from "../src/gen/terrain";
@@ -43,6 +43,29 @@ describe("railway", () => {
       for (let k = 0; k < m.length - 1; k++) {
         const run = Math.hypot(m[k + 1].x - m[k].x, m[k + 1].y - m[k].y);
         expect(Math.abs(m[k + 1].z - m[k].z) / run, tag(p)).toBeLessThanOrEqual(RAIL_MAX_GRADE + 1e-9);
+      }
+    }
+  });
+
+  it("has no curve tighter than the minimum radius, even in rough hills", () => {
+    const rough = [{ seed: 3, terrainRoughness: 1 }, { seed: 11, terrainRoughness: 0.7 }, { seed: 1, terrainRoughness: 1 }]
+      .map((p) => ({ p, m: generateCity({ ...DEFAULT_PARAMS, ...p }, { until: "transport" }).transport.rail!.main }));
+    for (const { p, m } of [...cities.map(({ p, c }) => ({ p, m: c.transport.rail!.main })), ...rough]) {
+      for (let k = 1; k + 1 < m.length; k++) {
+        expect(radius3(m[k - 1], m[k], m[k + 1]), `${tag(p)} at ${k}`).toBeGreaterThanOrEqual(RAIL_MIN_RADIUS_M - 5);
+      }
+    }
+  });
+
+  it("runs straight along the platform", () => {
+    for (const { p, c } of cities) {
+      const r = c.transport.rail!;
+      const s = r.station!;
+      const [ox, oy] = s.centre, [ux, uy] = s.dir;
+      for (const q of r.main) {
+        const along = (q.x - ox) * ux + (q.y - oy) * uy;
+        if (Math.abs(along) > 100) continue;
+        expect(Math.abs(-(q.x - ox) * uy + (q.y - oy) * ux), tag(p)).toBeLessThan(0.5);
       }
     }
   });
