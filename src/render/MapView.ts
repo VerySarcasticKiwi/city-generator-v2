@@ -10,7 +10,7 @@ import { buildRoadMesh, MARKINGS_MAX_MPP } from "./roads/RoadMesh";
 import { buildParcelLayer, LOT_LINES_MAX_MPP } from "./ParcelLayer";
 import { buildBuildingLayer } from "./BuildingLayer";
 import { buildExtrusion } from "./Extrusion";
-import { buildParkLayer, buildTreeLayer2d, buildTreeLayer3d, treeLodFor, type TreeLod } from "./NatureLayer";
+import { buildInfieldLayer, buildParkLayer, buildTreeLayer2d, buildTreeLayer3d, treeLodFor, type TreeLod } from "./NatureLayer";
 import { buildTransportLayer, RAIL_DETAIL_MAX_MPP } from "./TransportLayer";
 import { buildPortLayer, buildPortLayer3d } from "./PortLayer";
 import { tileGroup } from "./tiles";
@@ -149,6 +149,7 @@ export class MapView {
     const lots = buildParcelLayer(city.parcels, this.tex("ground"), TILE.ground[0], new Set(city.buildings.map((b) => b.parcel)), old);
     this.lotLines = lots.lines;
     this.cityGroup.add(lots.group);
+    this.cityGroup.add(buildInfieldLayer((city.interchanges ?? []).flatMap((ic) => ic.infields)));
     if (city.oldTown) this.cityGroup.add(pavedSquare(city.oldTown.square, this.tex("setts"), TILE.setts[0]));
     const transport = buildTransportLayer(city.transport);
     this.railDetail = transport.detail;

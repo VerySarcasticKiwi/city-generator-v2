@@ -11,6 +11,7 @@
  * (working waterfronts sit apart from the CBD). It stays clear of highways, the railway and the
  * airport; arterials that would cross it end at the gate fence. */
 
+import { isLimitedAccess } from "../roads/interchanges";
 import type { DensityField } from "../density";
 import { WATER, type Terrain } from "../terrain";
 import type { Bounds } from "../types";
@@ -175,7 +176,7 @@ export function buildPort(
       const ed = g.edges[e];
       const a = local(f, g.nodes[ed.a]), b = local(f, g.nodes[ed.b]);
       if (!boxHit(a, b, -L / 2, L / 2, -D, 0)) continue;
-      if (ed.cls === "highway") return null;
+      if (isLimitedAccess(ed.cls)) return null;
       cut.add(e);
     }
     // Near a highway is good (trucks); downtown distance about 2 to 3 km is typical.
@@ -252,7 +253,7 @@ export function buildPort(
       const cands: { id: number; d: number }[] = [];
       g.nodes.forEach((n, id) => {
         const edges = g.adj[id].filter((e) => !cut.has(e));
-        if (!edges.length || edges.some((e) => g.edges[e].cls === "highway")) return;
+        if (!edges.length || edges.some((e) => isLimitedAccess(g.edges[e].cls))) return;
         if (local(f, n)[1] > -D) return;
         cands.push({ id, d: Math.hypot(n.x - p.x, n.y - p.y) });
       });
@@ -262,7 +263,7 @@ export function buildPort(
         if (segmentWet(t, p, q)) continue;
         let blocked = false;
         for (const e of g.edgesNear(Math.min(p.x, q.x), Math.min(p.y, q.y), Math.max(p.x, q.x), Math.max(p.y, q.y))) {
-          if (g.edges[e].cls === "highway" && segIntersect(p, q, g.nodes[g.edges[e].a], g.nodes[g.edges[e].b])) blocked = true;
+          if (isLimitedAccess(g.edges[e].cls) && segIntersect(p, q, g.nodes[g.edges[e].a], g.nodes[g.edges[e].b])) blocked = true;
         }
         for (let k = 0; k < rail.length - 1 && !blocked; k++) if (segIntersect(p, q, rail[k], rail[k + 1])) blocked = true;
         if (!blocked) return [p, { x: q.x, y: q.y }];

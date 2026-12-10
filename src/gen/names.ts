@@ -3,6 +3,7 @@
  * everything else is built so names can follow what is there (a numbered grid, a street along
  * the tracks, a neighbourhood on the hill). */
 
+import type { Interchange } from "./roads/interchanges";
 import type { Rng } from "./rng";
 import type { City } from "./types";
 import type { RoadClass } from "./roads/classes";
@@ -46,6 +47,8 @@ export interface CityNames {
   places: PlaceLabel[];
   /** Rivers, labelled along their course. */
   waterLines: WaterLine[];
+  /** Exit-number tabs where off-ramps leave a highway. */
+  exits?: { exit: number; x: number; y: number }[];
 }
 
 /* ---------------- Name pools ---------------- */
@@ -114,7 +117,7 @@ export function streetChains(net: City["roads"]): Chain[] {
   edges.forEach((e, k) => { inc[e.a].push(k); inc[e.b].push(k); });
   const other = (e: number, n: number) => (edges[e].a === n ? edges[e].b : edges[e].a);
   const pair = new Map<string, number>(); // `${edge}:${node}` -> partner edge
-  const LIMIT: Record<RoadClass, number> = { highway: 60, arterial: 45, local: 35, lane: 40 };
+  const LIMIT: Record<RoadClass, number> = { highway: 60, ramp: 60, arterial: 45, local: 35, lane: 40 };
   nodes.forEach((p, n) => {
     const list = inc[n];
     if (list.length < 2) return;
@@ -265,6 +268,18 @@ export function nameCity(city: City, rng: Rng): CityNames {
     }
     c.nodes.forEach((n) => r!.nodes.add(n));
     push(c, r.name, r.shield);
+  }
+
+  // Ramps take the exit they serve: "I-84 Exit 214".
+  for (const c of chains.filter((q) => q.cls === "ramp")) {
+    const mid = c.path[Math.floor(c.path.length / 2)];
+    let ic: Interchange | null = null, bd = Infinity;
+    for (const q of city.interchanges ?? []) {
+      const d = Math.hypot(q.x - mid[0], q.y - mid[1]);
+      if (d < bd) { bd = d; ic = q; }
+    }
+    const route = routes.find((r) => r.nodes.has(c.nodes[0]) || r.nodes.has(c.nodes[c.nodes.length - 1]));
+    push(c, `${route ? `${route.name} ` : ""}Exit ${ic?.exit ?? ""}`.trim());
   }
 
   // Arterials: Main Street through downtown, then names by what each passes.
@@ -470,7 +485,8 @@ export function nameCity(city: City, rng: Rng): CityNames {
     const [a, b] = city.transport.port!.quay;
     places.push({ name: `Port of ${cityName}`, kind: "landmark", x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, sizeM: Math.hypot(b[0] - a[0], b[1] - a[1]) });
   }
-  return { city: cityName, streets, places, waterLines };
+  const exits = (city.interchanges ?? []).flatMap((ic) => ic.gores.map(([x, y]) => ({ exit: ic.exit, x, y })));
+  return { city: cityName, streets, places, waterLines, exits };
 }
 
 /** Rivers along their course; lakes and the sea at their widest point. */

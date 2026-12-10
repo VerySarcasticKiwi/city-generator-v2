@@ -7,6 +7,7 @@
  * sample points, so the airport only goes where the land is that flat, 2 to 6 km from downtown,
  * clear of water, highways and the railway. Arterials that would cross the field end at its fence. */
 
+import { isLimitedAccess } from "../roads/interchanges";
 import type { DensityField } from "../density";
 import type { Terrain } from "../terrain";
 import type { Bounds } from "../types";
@@ -205,7 +206,7 @@ export function buildAirport(
     for (const e of g.edgesNear(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys))) {
       const ed = g.edges[e];
       if (!segHitsBox(f, g.nodes[ed.a], g.nodes[ed.b], box)) continue;
-      if (ed.cls === "highway") return null;
+      if (isLimitedAccess(ed.cls)) return null;
       cut.add(e);
     }
     const r = Math.hypot(f.c[0] - centre.x, f.c[1] - centre.y);
@@ -217,7 +218,7 @@ export function buildAirport(
     const cands: { id: number; d: number }[] = [];
     g.nodes.forEach((n, id) => {
       const edges = g.adj[id].filter((e) => !best!.cut.has(e));
-      if (!edges.length || edges.some((e) => g.edges[e].cls === "highway")) return;
+      if (!edges.length || edges.some((e) => isLimitedAccess(g.edges[e].cls))) return;
       const [, tt] = toLocal(f, n);
       if (tt < lay.t1) return; // behind the car park: would cross the field
       cands.push({ id, d: Math.hypot(n.x - p.x, n.y - p.y) });
@@ -228,7 +229,7 @@ export function buildAirport(
       if (segmentWet(t, p, q)) continue;
       let blocked = false;
       for (const e of g.edgesNear(Math.min(p.x, q.x), Math.min(p.y, q.y), Math.max(p.x, q.x), Math.max(p.y, q.y))) {
-        if (g.edges[e].cls === "highway" && segIntersect(p, q, g.nodes[g.edges[e].a], g.nodes[g.edges[e].b])) blocked = true;
+        if (isLimitedAccess(g.edges[e].cls) && segIntersect(p, q, g.nodes[g.edges[e].a], g.nodes[g.edges[e].b])) blocked = true;
       }
       for (let k = 0; k < rail.length - 1 && !blocked; k++) if (segIntersect(p, q, rail[k], rail[k + 1])) blocked = true;
       if (!blocked) return [p, { x: q.x, y: q.y }];

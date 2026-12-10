@@ -48,6 +48,7 @@ export const STREET_LIGHTING: Record<RoadClass, StreetLighting> = {
   local: { spacingM: 40, both: false, r: 17, color: LED, gain: 0.22 },
   arterial: { spacingM: 40, both: true, r: 20, color: LED, gain: 0.17 },
   highway: { spacingM: 60, both: true, r: 28, color: SODIUM, gain: 0.2 },
+  ramp: { spacingM: 45, both: false, r: 18, color: SODIUM, gain: 0.22 },
 };
 
 export function nightLights(city: City): Light[] {

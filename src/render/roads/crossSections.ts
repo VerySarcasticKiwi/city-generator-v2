@@ -10,7 +10,9 @@
  * - Local (10.4 m): two travel lanes with parking, unmarked as on most US residential streets.
  *   Grass verge and 1.8 m sidewalk within the 18 m right-of-way.
  * - Old-town lane (6 m): stone setts, unmarked, and a 1.5 m pavement each side up to the house
- *   fronts. */
+ *   fronts.
+ * - Ramp (7.3 m): one 3.66 m lane between solid white edge lines, shoulders either side, grass
+ *   beyond. */
 
 import { ROAD_SPECS, type RoadClass } from "../../gen/roads/classes";
 
@@ -49,6 +51,7 @@ const MEDIAN = 6.1;
 const AH = ROAD_SPECS.arterial.pavementM / 2; // 9
 const LH = ROAD_SPECS.local.pavementM / 2; // 5.2
 const NH = ROAD_SPECS.lane.pavementM / 2; // 3
+const RH = ROAD_SPECS.ramp.pavementM / 2; // 3.65
 
 export const CROSS_SECTIONS: Record<RoadClass, CrossSection> = {
   highway: {
@@ -63,6 +66,15 @@ export const CROSS_SECTIONS: Record<RoadClass, CrossSection> = {
       ...both(MEDIAN + 1.2 + 3.66, "white", true),
       ...both(MEDIAN + 1.2 + 7.32, "white", false),
     ],
+  },
+  ramp: {
+    halfPavement: RH,
+    halfOuter: RH + 2.5,
+    bands: [
+      { surface: "asphalt", from: 0, to: RH },
+      { surface: "verge", from: RH, to: RH + 2.5 },
+    ],
+    markings: both(1.83, "white", false),
   },
   arterial: {
     halfPavement: AH,

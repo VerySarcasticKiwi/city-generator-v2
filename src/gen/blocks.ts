@@ -12,6 +12,7 @@
  * (EDGE_LOT_DEPTH_M beyond the right-of-way) becomes a block of its own, so the town edge has
  * houses along its last streets instead of empty cul-de-sacs. */
 
+import { isInfield, isLimitedAccess } from "./roads/interchanges";
 import polygonClipping, { type MultiPolygon, type Polygon } from "polygon-clipping";
 import { extractFaces } from "./roads/faces";
 import { CUL_DE_SAC_PAVED_RADIUS_M, ROAD_SPECS } from "./roads/classes";
@@ -68,6 +69,7 @@ export function buildBlocks(
   const blocks: Block[] = [];
   for (const f of extractFaces(g)) {
     if (f.area <= MIN_BLOCK_M2) continue;
+    if (isInfield(g, f.nodes)) continue; // interchange infield: grass
     const ring: Ring = f.nodes.map(P);
     // Group the face's sides into straight runs (lattice streets are chains of short edges), so
     // the clipper gets one strip per run and a rounded corner only where direction changes.
@@ -119,7 +121,7 @@ export function buildBlocks(
     } catch {
       continue; // degenerate face (numerical trouble in the clipper); leave it unbuilt
     }
-    const highwayEdges = [...edges].filter((k) => g.edges[k].cls === "highway");
+    const highwayEdges = [...edges].filter((k) => isLimitedAccess(g.edges[k].cls));
     for (const poly of land) {
       const outer = openRing(poly[0] as Ring);
       const areaM2 = ringArea(outer) - poly.slice(1).reduce((s, h) => s + Math.abs(ringArea(openRing(h as Ring))), 0);
@@ -222,7 +224,7 @@ function edgeBlocks(
       continue;
     }
     if (land.length) done.push({ land: land as Polygon[], x0, y0, x1, y1 });
-    const roads = near.filter((k) => g.edges[k].cls !== "highway");
+    const roads = near.filter((k) => !isLimitedAccess(g.edges[k].cls));
     for (const poly of land) {
       const outer = openRing(poly[0] as Ring);
       const areaM2 = ringArea(outer) - poly.slice(1).reduce((s, h) => s + Math.abs(ringArea(openRing(h as Ring))), 0);

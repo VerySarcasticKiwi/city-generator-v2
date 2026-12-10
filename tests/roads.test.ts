@@ -119,7 +119,7 @@ describe("primary road network over 50 cities", () => {
       // Measured along the primary network: local streets joining an arterial are not junctions here.
       const adj: number[][] = nodes.map(() => []);
       const all = new Uint16Array(nodes.length);
-      edges.forEach((e, k) => { all[e.a]++; all[e.b]++; if (e.cls !== "local") { adj[e.a].push(k); adj[e.b].push(k); } });
+      edges.forEach((e, k) => { all[e.a]++; all[e.b]++; if (e.cls !== "local" && e.cls !== "ramp") { adj[e.a].push(k); adj[e.b].push(k); } });
       nodes.forEach((n, v) => {
         if (all[v] !== 1 || adj[v].length !== 1 || edges[adj[v][0]].cls !== "arterial") return;
         if (n.x < 100 || n.y < 100 || n.x > W - 100 || n.y > H - 100) return;

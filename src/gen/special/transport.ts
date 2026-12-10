@@ -1,6 +1,11 @@
 /** Transport districts: the railway (main line, station, freight yard), the airport and the port.
  * Runs after the primary roads and before zoning, so districts and streets form around them. */
 
+import { addInterchanges, isLimitedAccess, type Interchange } from "../roads/interchanges";
+
+/** Ramps keep this far from the railway's centreline and the station, yard, airfield and port:
+ * half the rail right-of-way plus half a ramp's. */
+const RAMP_CLEARANCE_M = 15 + 10 + 3;
 import type { OldTown } from "../oldtown";
 import type { DensityField } from "../density";
 import type { Terrain } from "../terrain";
@@ -29,7 +34,7 @@ export const NO_TRANSPORT: Transport = { rail: null, airport: null, port: null, 
 export function buildTransport(
   t: Terrain, d: DensityField, primary: RoadGraph, bounds: Bounds, population: number, rng: (name: string) => Rng,
   ot: OldTown | null = null,
-): { transport: Transport; roads: RoadGraph } {
+): { transport: Transport; roads: RoadGraph; interchanges: Interchange[] } {
   const rail = buildRail(t, d, primary, bounds, rng("rail"), ot);
   const ap = buildAirport(t, d, primary, bounds, population, rail?.main ?? [], rng("airport"));
   let g = primary;
@@ -53,6 +58,17 @@ export function buildTransport(
     g = tidyArterialEnds(g, t, bounds.widthM, bounds.heightM, barrierTest(fenceLines), [...gates, ...d.centres]);
     assignElevations(g, t);
   }
+  // Interchanges come last, so their ramps can keep clear of the railway, its station and yard,
+  // and the airfield and port fences.
+  const keepOut: [Pt, Pt][] = [];
+  if (rail) {
+    for (let k = 0; k < rail.main.length - 1; k++) keepOut.push([rail.main[k], rail.main[k + 1]]);
+    for (const r of [rail.station?.plaza, rail.yard]) if (r) for (let k = 0; k < r.length; k++) keepOut.push([pt(r[k]), pt(r[(k + 1) % r.length])]);
+  }
+  for (const site of [ap?.airport.site, pr?.port.site]) if (site) for (let k = 0; k < site.length; k++) keepOut.push([pt(site[k]), pt(site[(k + 1) % site.length])]);
+  const near = nearLinesTest(keepOut);
+  const interchanges = addInterchanges(g, t, d, bounds.widthM, bounds.heightM, rng("interchanges"), (p) => near(p, RAMP_CLEARANCE_M));
+  if (interchanges.length) assignElevations(g, t);
   if (rail) rail.crossings = crossings(g, rail);
 
   const reserved: Ring[] = [];
@@ -68,7 +84,7 @@ export function buildTransport(
     reserved.push(site);
     for (let k = 0; k < site.length; k++) barriers.push([pt(site[k]), pt(site[(k + 1) % site.length])]);
   }
-  return { transport: { rail, airport: ap?.airport ?? null, port: pr?.port ?? null, reserved, barriers }, roads: g };
+  return { transport: { rail, airport: ap?.airport ?? null, port: pr?.port ?? null, reserved, barriers }, roads: g, interchanges };
 }
 
 const pt = (p: P2): Pt => ({ x: p[0], y: p[1] });
@@ -85,7 +101,7 @@ function crossings(g: RoadGraph, rail: Rail): RoadCrossing[] {
       if (!hit) continue;
       const x = A.x + hit.t * (B.x - A.x), y = A.y + hit.t * (B.y - A.y);
       if (out.some((c) => c.edge === e && Math.hypot(c.x - x, c.y - y) < 1)) continue;
-      out.push({ x, y, kind: ed.cls === "highway" ? "overpass" : "level", edge: e });
+      out.push({ x, y, kind: isLimitedAccess(ed.cls) ? "overpass" : "level", edge: e });
     }
   }
   return out;
