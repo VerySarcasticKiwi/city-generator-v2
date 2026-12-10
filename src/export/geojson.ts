@@ -66,6 +66,7 @@ export function cityGeoJSON(city: City): string {
     add("transport", polygon(a.runway), { kind: "runway", length_m: Math.round(a.lengthM), width_m: a.widthM });
   }
   if (city.transport.port) add("transport", polygon(city.transport.port.site), { kind: "port" });
+  for (const l of city.landmarks ?? []) add("landmark", polygon(l.site), { kind: l.kind });
   for (const b of city.buildings) {
     add("building", polygon(b.outer), {
       kind: b.kind, floors: b.floors, height_m: round(b.heightM, 1), roof: b.roof,
