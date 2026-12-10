@@ -197,7 +197,7 @@ const FIELD_L = 109.73, FIELD_W = 48.77, YARD10 = 9.144;
 
 /** Landmark ground: paved plazas, and playing fields with their markings. */
 export function buildLandmarkGround(landmarks: Landmark[]): THREE.Group {
-  const plaza: number[] = [], grass: number[] = [], lines: number[] = [];
+  const plaza: number[] = [], grass: number[] = [], lines: number[] = [], yard: number[] = [], coal: number[] = [];
   const fillRing = (ring: P2[], z: number, out: number[]) => {
     const contour = ring.map(([x, y]) => new THREE.Vector2(x, y));
     for (const t of THREE.ShapeUtils.triangulateShape(contour, [])) for (const k of t) out.push(ring[k][0], ring[k][1], z);
@@ -205,6 +205,8 @@ export function buildLandmarkGround(landmarks: Landmark[]): THREE.Group {
   for (const l of landmarks) {
     for (const g of l.ground) {
       if (g.kind === "plaza") { fillRing(g.ring, 0.062, plaza); continue; }
+      if (g.kind === "yard") { fillRing(g.ring, 0.062, yard); continue; }
+      if (g.kind === "coal") { fillRing(g.ring, 0.062, coal); continue; }
       fillRing(g.ring, 0.063, grass);
       const u = g.dir ?? [1, 0], n: P2 = [-u[1], u[0]];
       let cx = 0, cy = 0;
@@ -222,7 +224,7 @@ export function buildLandmarkGround(landmarks: Landmark[]): THREE.Group {
     }
   }
   const group = new THREE.Group();
-  group.add(mesh(plaza, PLAZA), mesh(grass, FIELD_GRASS), mesh(lines, FIELD_LINE));
+  group.add(mesh(plaza, PLAZA), mesh(grass, FIELD_GRASS), mesh(lines, FIELD_LINE), mesh(yard, 0xb9b6ad), mesh(coal, 0x3a3835));
   return group;
 }
 

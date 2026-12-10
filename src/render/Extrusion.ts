@@ -37,12 +37,18 @@ const WALL: Record<BuildingKind, number[]> = {
   // Red and buff brick.
   college: [0xb0624a, 0xa55a43, 0xbb7458, 0xc9a27e],
   dorm: [0xc9b49c, 0xb98f74, 0xd2c3ad],
+  plant: [0xd2d0cb, 0xc5c4c0, 0xdad6cc],
+  // Brick and concrete stacks.
+  chimney: [0xa65a44, 0xc7c3bb, 0x9b5240],
 };
 const PITCHED_ROOF = [0x6b4a3a, 0x5a5f66, 0x7a3b2e, 0x3f4a56, 0x7c6a5a];
 /** Clay tile in old towns; slate on the church. */
 const TILE_ROOF = [0xa9563c, 0xb4623f, 0x9c4d36, 0xa85a44, 0xb86a48];
 const SLATE_ROOF = [0x4f5963];
 const FLAT_ROOF = [0x9da3a8, 0xa8adb1, 0x8f969c];
+const METAL_ROOF = [0x8d959c, 0x7f8a92, 0x9aa1a6];
+/** Height of the glazed band of each sawtooth, m. */
+export const SAWTOOTH_RISE_M = 3.5;
 
 /** Materials in group order: one per facade type, then the two roof types. */
 export const EXTRUSION_MATERIALS: string[] = [...new Set(Object.values(FACADE_OF)), "roof-shingle", "roof-tile", "roof-gravel"];
@@ -78,6 +84,51 @@ export function buildExtrusionGeometry(buildings: Building[]): { geometry: THREE
     tri(mat, a, d, e, color);
   };
 
+  /** A triangle facing `out` (flipped if its winding faces the other way). */
+  const faced = (mat: string, a: V, b: V, d: V, out: [number, number, number], color: THREE.Color) => {
+    const e1 = [b.p[0] - a.p[0], b.p[1] - a.p[1], b.p[2] - a.p[2]], e2 = [d.p[0] - a.p[0], d.p[1] - a.p[1], d.p[2] - a.p[2]];
+    const nx = e1[1] * e2[2] - e1[2] * e2[1], ny = e1[2] * e2[0] - e1[0] * e2[2], nz = e1[0] * e2[1] - e1[1] * e2[0];
+    if (nx * out[0] + ny * out[1] + nz * out[2] >= 0) tri(mat, a, b, d, color);
+    else tri(mat, a, d, b, color);
+  };
+  /** Sawtooth (north-light) roof over a rectangle: teeth about 10 m wide across the long axis,
+   * each a vertical band of glazing and a slope of metal roofing down to the next. */
+  const sawtooth = (ring: Ring, perim: number[], h: number, i: number, facade: string, wallHex: number) => {
+    const side = (k: number) => dist(ring[k], ring[(k + 1) % 4]);
+    const s = side(0) >= side(1) ? 0 : 1;
+    const idx = [0, 1, 2, 3].map((k) => (s + k) % 4);
+    const [A, B, , D] = idx.map((k) => ring[k]);
+    const L = dist(A, B), W = dist(A, D);
+    const u: P2 = [(B[0] - A[0]) / L, (B[1] - A[1]) / L], w: P2 = [(D[0] - A[0]) / W, (D[1] - A[1]) / W];
+    const outAB: [number, number, number] = [-w[0], -w[1], 0], outDC: [number, number, number] = [w[0], w[1], 0];
+    const n = Math.max(2, Math.round(L / 10)), step = L / n, rise = SAWTOOTH_RISE_M;
+    const [gw, gh] = TILE["facade-office"], [mw, mh] = TILE["roof-shingle"];
+    const slope = Math.hypot(step, rise);
+    const glass = new THREE.Color().setHex(0x9fb2c2, THREE.SRGBColorSpace);
+    const metal = new THREE.Color().setHex(pick(METAL_ROOF, i), THREE.SRGBColorSpace);
+    const wall = new THREE.Color().setHex(wallHex, THREE.SRGBColorSpace);
+    const [fw, fh] = TILE[facade];
+    const pAB = perim[idx[0]], pCD = perim[idx[2]];
+    for (let j = 0; j < n; j++) {
+      const s0 = j * step, s1 = s0 + step;
+      const a0: P2 = [A[0] + u[0] * s0, A[1] + u[1] * s0], a1: P2 = [A[0] + u[0] * s1, A[1] + u[1] * s1];
+      const d0: P2 = [D[0] + u[0] * s0, D[1] + u[1] * s0], d1: P2 = [D[0] + u[0] * s1, D[1] + u[1] * s1];
+      // Glazing, facing back along the axis.
+      const gv = (p: P2, across: number, z: number): V => ({ p: [p[0], p[1], z], uv: [across / gw, (z - h) / gh] });
+      const back: [number, number, number] = [-u[0], -u[1], 0];
+      faced("facade-office", gv(a0, 0, h), gv(d0, W, h), gv(d0, W, h + rise), back, glass);
+      faced("facade-office", gv(a0, 0, h), gv(d0, W, h + rise), gv(a0, 0, h + rise), back, glass);
+      // The slope down to the next tooth.
+      const mv = (p: P2, across: number, along: number, z: number): V => ({ p: [p[0], p[1], z], uv: [across / mw, along / mh] });
+      const up: [number, number, number] = [u[0] * rise, u[1] * rise, step];
+      faced("roof-shingle", mv(a0, 0, 0, h + rise), mv(d0, W, 0, h + rise), mv(d1, W, slope, h), up, metal);
+      faced("roof-shingle", mv(a0, 0, 0, h + rise), mv(d1, W, slope, h), mv(a1, 0, slope, h), up, metal);
+      // Triangular wall ends on the long sides, continuing the facade.
+      faced(facade, { p: [a0[0], a0[1], h], uv: [(pAB + s0) / fw, h / fh] }, { p: [a1[0], a1[1], h], uv: [(pAB + s1) / fw, h / fh] }, { p: [a0[0], a0[1], h + rise], uv: [(pAB + s0) / fw, (h + rise) / fh] }, outAB, wall);
+      faced(facade, { p: [d0[0], d0[1], h], uv: [(pCD + L - s0) / fw, h / fh] }, { p: [d1[0], d1[1], h], uv: [(pCD + L - s1) / fw, h / fh] }, { p: [d0[0], d0[1], h + rise], uv: [(pCD + L - s0) / fw, (h + rise) / fh] }, outDC, wall);
+    }
+  };
+
   buildings.forEach((b, i) => {
     seed = (Math.imul(i + 1, 0x9e3779b1) >>> 0) / 4294967296;
     const facade = FACADE_OF[b.kind];
@@ -90,19 +141,38 @@ export function buildExtrusionGeometry(buildings: Building[]): { geometry: THREE
     for (let k = 0; k < ring.length; k++) perim.push(perim[k] + dist(ring[k], ring[(k + 1) % ring.length]));
     const wv = (p: P2, s: number, z: number): V => ({ p: [p[0], p[1], z], uv: [s / fw, z / fh] });
     c.setHex(wallHex, THREE.SRGBColorSpace);
+    const base = b.baseM ?? 0, ts = b.topScale ?? 1;
+    // Tapered walls (stacks, cooling towers) lean in towards the centroid; each face is unrolled
+    // flat for its UVs, so the texture keeps its scale on the slope.
+    const cen = ts === 1 ? ([0, 0] as P2) : centroidOf(ring);
+    const topRing = ts === 1 ? ring : ring.map((p): P2 => [cen[0] + (p[0] - cen[0]) * ts, cen[1] + (p[1] - cen[1]) * ts]);
     for (let k = 0; k < ring.length; k++) {
       const p = ring[k], q = ring[(k + 1) % ring.length];
-      quad(facade, wv(p, perim[k], 0), wv(q, perim[k + 1], 0), wv(q, perim[k + 1], h), wv(p, perim[k], h), c);
+      if (ts === 1) {
+        quad(facade, wv(p, perim[k], base), wv(q, perim[k + 1], base), wv(q, perim[k + 1], h), wv(p, perim[k], h), c);
+        continue;
+      }
+      const P = topRing[k], Q = topRing[(k + 1) % ring.length];
+      const L = dist(p, q) || 1, ux = (q[0] - p[0]) / L, uy = (q[1] - p[1]) / L;
+      const unroll = (T: P2): V => {
+        const along = (T[0] - p[0]) * ux + (T[1] - p[1]) * uy, across = -(T[0] - p[0]) * uy + (T[1] - p[1]) * ux;
+        return { p: [T[0], T[1], h], uv: [(perim[k] + along) / fw, (base + Math.hypot(across, h - base)) / fh] };
+      };
+      quad(facade, wv(p, perim[k], base), wv(q, perim[k + 1], base), unroll(Q), unroll(P), c);
+    }
+    if (b.roof === "sawtooth" && ring.length === 4 && ts === 1) {
+      sawtooth(ring, perim, h, i, facade, wallHex);
+      return;
     }
 
-    const pitched = b.roof !== "flat" && ring.length === 4;
+    const pitched = b.roof !== "flat" && ring.length === 4 && ts === 1;
     if (!pitched) {
       const [rw, rh] = TILE["roof-gravel"];
       const rv = (p: P2): V => ({ p: [p[0], p[1], h], uv: [p[0] / rw, p[1] / rh] });
-      c.setHex(pick(FLAT_ROOF, i), THREE.SRGBColorSpace);
-      const contour = ring.map(([x, y]) => new THREE.Vector2(x, y));
+      c.setHex(b.roofHex ?? pick(FLAT_ROOF, i), THREE.SRGBColorSpace);
+      const contour = topRing.map(([x, y]) => new THREE.Vector2(x, y));
       for (const t of THREE.ShapeUtils.triangulateShape(contour, [])) {
-        const [p, q, r] = t.map((k) => ring[k]);
+        const [p, q, r] = t.map((k) => topRing[k]);
         const up = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]) >= 0;
         tri("roof-gravel", rv(p), rv(up ? q : r), rv(up ? r : q), c);
       }
@@ -185,6 +255,12 @@ export function buildExtrusion(buildings: Building[], material: (name: string) =
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   return { mesh, stats };
+}
+
+function centroidOf(r: Ring): P2 {
+  let x = 0, y = 0;
+  for (const p of r) { x += p[0]; y += p[1]; }
+  return [x / r.length, y / r.length];
 }
 
 function dist(a: P2, b: P2): number {
