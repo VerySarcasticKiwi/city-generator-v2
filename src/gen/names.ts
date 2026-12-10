@@ -14,6 +14,7 @@ import { pointInRing } from "./buildings";
 import { WATER } from "./terrain";
 import { ZONE } from "./zoning";
 import type { P2, Ring } from "./geom";
+import { ringCentroid } from "./geom";
 
 export interface NamedStreet {
   name: string;
@@ -495,7 +496,30 @@ export function nameCity(city: City, rng: Rng): CityNames {
         `${nm.pick(["Valley", "Crossroads", "Pioneer", "Heritage", "Gateway", "Parkway"])} Mall`, `${compass} ${cityName} Plaza`,
       ]);
       places.push({ name, kind: "landmark", x: l.x, y: l.y, sizeM: 400 });
+    } else if (l.kind === "stadium") {
+      const name = nm.pick([`${cityName} Memorial Stadium`, `${nm.pick(SURNAMES)} Field`, `${nm.pick(SURNAMES)} Stadium`, `${cityName} Stadium`]);
+      places.push({ name, kind: "landmark", x: l.x, y: l.y, sizeM: 300 });
+    } else if (l.kind === "arena") {
+      const name = nm.pick([`${cityName} Arena`, `${cityName} Civic Center`, `${nm.pick(SURNAMES)} Center`, `${cityName} Events Center`]);
+      places.push({ name, kind: "landmark", x: l.x, y: l.y, sizeM: 200 });
+    } else if (l.kind === "theatre") {
+      const name = nm.pick([`${cityName} Performing Arts Center`, "Orpheum Theatre", `${nm.pick(SURNAMES)} Hall`, `${cityName} Opera House`, "Paramount Theatre"]);
+      places.push({ name, kind: "landmark", x: l.x, y: l.y, sizeM: 120 });
     }
+  }
+  // Churches: one label per building pair (nave + steeple), at the nave.
+  const churchNames = ["First Baptist Church", "St. Mary's Church", "Grace Lutheran Church", "First Methodist Church",
+    "St. Paul's Episcopal", "First Presbyterian Church", "Trinity Church", "St. Joseph Catholic Church", "Community Church",
+    "Calvary Chapel", "Bethel Church", "St. John's Church", "First Congregational Church", "Our Lady of Peace"];
+  const usedChurch = new Set<string>();
+  for (const b of city.buildings ?? []) {
+    if (b.kind !== "church" || b.roof !== "gable") continue;
+    let name = nm.pick(churchNames);
+    for (let k = 0; k < 4 && usedChurch.has(name); k++) name = nm.pick(churchNames);
+    if (usedChurch.has(name)) continue;
+    usedChurch.add(name);
+    const c = ringCentroid(b.outer);
+    places.push({ name, kind: "landmark", x: c[0], y: c[1], sizeM: 60 });
   }
   const exits = (city.interchanges ?? []).flatMap((ic) => ic.gores.map(([x, y]) => ({ exit: ic.exit, x, y })));
   return { city: cityName, streets, places, waterLines, exits };

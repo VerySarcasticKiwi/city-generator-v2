@@ -46,6 +46,9 @@ export const FACADE_OF: Record<BuildingKind, string> = {
   church: "facade-stone",
   mall: "facade-mall",
   garage: "facade-garage",
+  stadium: "facade-garage",
+  arena: "facade-mall",
+  theatre: "facade-stone",
 };
 /** Texture resolution, pixels per metre. */
 const PPM = 64;

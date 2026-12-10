@@ -71,7 +71,7 @@ export function parkingAreas(parcels: Parcel[], buildings: Building[], landmarks
   const out: ParkingArea[] = [];
   const held = new Set(landmarks.map((l) => l.parcel));
   for (const l of landmarks) {
-    const avoid = (byLot.get(l.parcel) ?? []).map((b) => ({ ring: b.outer, clear: 6 }));
+    const avoid = [...(byLot.get(l.parcel) ?? []).map((b) => ({ ring: b.outer, clear: 6 })), ...l.ground.map((g) => ({ ring: g.ring, clear: 3 }))];
     for (const ring of l.parking) out.push({ ring, dir: l.dir, avoid });
   }
   parcels.forEach((p, i) => {

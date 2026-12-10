@@ -1,5 +1,8 @@
 /** Landmarks: big single-use sites that take a whole block, and special buildings on ordinary lots.
  *
+ * Block landmarks are chosen together, each on its own block, and the lot list is rebuilt once:
+ * the chosen blocks' lots are replaced by one lot per landmark.
+ *
  * Mall: US regional and community malls sit by a freeway exit, on a superblock of their own,
  * ringed by surface parking: a single-loaded concourse of in-line shops (about 80 m deep) with a
  * department-store anchor at each end and a taller entrance court on the front. Its size scales
@@ -19,10 +22,19 @@ import type { Rng } from "../rng";
 import type { Terrain } from "../terrain";
 import type { Interchange } from "../roads/interchanges";
 import { cellIndex } from "../roads/field";
-import { ringArea, ringCentroid, type P2, type Ring } from "../geom";
+import { distToSegment, ringArea, ringCentroid, type P2, type Ring } from "../geom";
+import type { Tree } from "./parks";
 import { ZONE } from "../zoning";
 
-export type LandmarkKind = "mall";
+export type LandmarkKind = "mall" | "stadium" | "arena" | "theatre";
+
+/** Open ground drawn on a landmark's lot: a playing field, or a paved plaza. */
+export interface LandmarkGround {
+  ring: Ring;
+  kind: "field" | "plaza";
+  /** For a field, the direction of its long axis (unit). */
+  dir?: P2;
+}
 
 export interface Landmark {
   kind: LandmarkKind;
@@ -32,6 +44,8 @@ export interface Landmark {
   parking: Ring[];
   /** Direction the parking aisles and the buildings run (unit vector). */
   dir: P2;
+  /** Fields and plazas. */
+  ground: LandmarkGround[];
   /** Index of its lot in city.parcels. */
   parcel: number;
   /** Where its label goes. */
@@ -53,69 +67,156 @@ const MALL_MARGIN_M = 15;
 /** Zones a mall may replace: not downtown, parks, the railway or the airport. */
 const MALL_ZONES = new Set<number>([ZONE.commercial, ZONE.suburban, ZONE.resLow, ZONE.resHigh, ZONE.mixed, ZONE.rural, ZONE.industrial]);
 
-export interface MallSite {
-  landmark: Landmark;
+export interface LandmarkSites {
+  landmarks: Landmark[];
   parcels: Parcel[];
   buildings: Building[];
 }
 
-/** Picks a block by a freeway exit for a mall, replaces its lots with one and lays out the mall.
- * Returns null when the town is too small or no block near an exit will hold one. */
-export function siteMall(
-  blocks: Block[], parcels: Parcel[], interchanges: Interchange[], params: CityParams, rng: Rng,
-): MallSite | null {
-  if (params.population < MALL_MIN_POPULATION) return null;
-  // Where traffic comes off the freeway: the ramp ends on the cross street.
-  const exits: P2[] = interchanges.filter((ic) => ic.kind !== "cloverleaf").flatMap((ic) => ic.ramps.map((r) => r[r.length - 1]));
-  if (!exits.length) return null;
+/** A landmark laid out on a block, before its lot index is known. */
+interface Plan {
+  kind: LandmarkKind;
+  parts: { ring: Ring; heightM: number; floors: number; kind: Building["kind"]; roof?: Building["roof"] }[];
+  parking: Ring[];
+  ground: LandmarkGround[];
+  dir: P2;
+  label: P2;
+  zone: number;
+}
+
+interface Candidate { b: Block; score: number }
+
+/** Sites the town's block landmarks (a mall by a freeway exit; a stadium or an arena; a
+ * performing arts centre downtown), each on a block of its own, and replaces those blocks' lots. */
+export function siteLandmarks(
+  blocks: Block[], parcels: Parcel[], interchanges: Interchange[], params: CityParams, centre: P2, rng: (name: string) => Rng,
+): LandmarkSites {
   const byBlock = new Map<number, number[]>();
   parcels.forEach((p, i) => {
     if (!byBlock.has(p.block)) byBlock.set(p.block, []);
     byBlock.get(p.block)!.push(i);
   });
-  const cand: { b: Block; d: number }[] = [];
-  for (const b of blocks) {
-    if (b.edge || b.areaM2 < MALL_BLOCK_MIN_M2 || b.areaM2 > MALL_BLOCK_MAX_M2) continue;
+  const used = new Set<number>();
+  /** Blocks of the right size whose lots are mostly in the given zones. */
+  const blocksFor = (minM2: number, maxM2: number, zones: Set<number>, share = 0.8) => blocks.filter((b) => {
+    if (b.edge || used.has(b.id) || b.areaM2 < minM2 || b.areaM2 > maxM2) return false;
     const lots = byBlock.get(b.id) ?? [];
-    if (!lots.length) continue;
+    if (!lots.length) return false;
     const area = lots.reduce((s, i) => s + parcels[i].areaM2, 0);
-    const ok = lots.filter((i) => MALL_ZONES.has(parcels[i].zone)).reduce((s, i) => s + parcels[i].areaM2, 0);
-    if (ok < 0.8 * area) continue;
-    const c = ringCentroid(b.outer);
-    const d = Math.min(...exits.map((e) => Math.hypot(e[0] - c[0], e[1] - c[1])));
-    if (d <= MALL_EXIT_REACH_M) cand.push({ b, d });
+    const ok = lots.filter((i) => zones.has(parcels[i].zone)).reduce((s, i) => s + parcels[i].areaM2, 0);
+    return ok >= share * area;
+  });
+  const fromCentre = (b: Block) => { const c = ringCentroid(b.outer); return Math.hypot(c[0] - centre[0], c[1] - centre[1]); };
+  const plans: { b: Block; plan: Plan }[] = [];
+  const place = (cands: Candidate[], lay: (b: Block) => Plan | null) => {
+    cands.sort((p, q) => p.score - q.score || p.b.id - q.b.id);
+    for (const { b } of cands) {
+      const plan = lay(b);
+      if (!plan) continue;
+      used.add(b.id);
+      plans.push({ b, plan });
+      return;
+    }
+  };
+
+  // Mall: by a freeway exit (where traffic comes off: the ramp ends on the cross street).
+  const exits: P2[] = interchanges.filter((ic) => ic.kind !== "cloverleaf").flatMap((ic) => ic.ramps.map((r) => r[r.length - 1]));
+  if (params.population >= MALL_MIN_POPULATION && exits.length) {
+    const target = Math.min(55_000, Math.max(25_000, 0.5 * params.population));
+    const r = rng("mall");
+    const cands = blocksFor(MALL_BLOCK_MIN_M2, MALL_BLOCK_MAX_M2, MALL_ZONES).map((b) => {
+      const c = ringCentroid(b.outer);
+      return { b, score: Math.min(...exits.map((e) => Math.hypot(e[0] - c[0], e[1] - c[1]))) };
+    }).filter((c) => c.score <= MALL_EXIT_REACH_M);
+    place(cands, (b) => layOutMall(b, target, r));
   }
-  cand.sort((p, q) => p.d - q.d || p.b.id - q.b.id);
-  // Floor area the town supports: 0.5 m² per resident, 25,000 to 55,000 m² of footprint.
-  const target = Math.min(55_000, Math.max(25_000, 0.5 * params.population));
-  for (const { b } of cand) {
-    const plan = layOut(b, target, rng);
-    if (!plan) continue;
-    const kept = parcels.filter((p) => p.block !== b.id);
+
+  // Stadium (60,000+) or arena (25,000+): on the edge of downtown, 0.6 to 3.5 km out.
+  if (params.population >= ARENA_MIN_POPULATION) {
+    const stadium = params.population >= STADIUM_MIN_POPULATION;
+    const r = rng("stadium");
+    const [min, max] = stadium ? [60_000, 400_000] : [18_000, 200_000];
+    const cands = blocksFor(min, max, VENUE_ZONES).map((b) => ({ b, score: fromCentre(b) }))
+      .filter((c) => c.score >= 600 && c.score <= 3500)
+      .map((c) => ({ ...c, score: Math.abs(c.score - (stadium ? 1800 : 1000)) }));
+    place(cands, (b) => (stadium ? layOutStadium(b, r) : layOutArena(b, r)));
+  }
+
+  // Performing arts centre: a downtown block near the main centre.
+  if (params.population >= THEATRE_MIN_POPULATION) {
+    const r = rng("theatre");
+    const cands = blocksFor(3_500, 25_000, DOWNTOWN_ZONES, 0.6).map((b) => ({ b, score: fromCentre(b) }))
+      .filter((c) => c.score >= 80 && c.score <= 900)
+      .map((c) => ({ ...c, score: Math.abs(c.score - 350) }));
+    place(cands, (b) => layOutTheatre(b, r));
+  }
+
+  if (!plans.length) return { landmarks: [], parcels, buildings: [] };
+  const kept = parcels.filter((p) => !used.has(p.block));
+  const landmarks: Landmark[] = [];
+  const buildings: Building[] = [];
+  for (const { b, plan } of plans) {
     const street = b.outer.flatMap((p, i): [P2, P2][] => (b.frontage[i] ? [[p, b.outer[(i + 1) % b.outer.length]]] : []));
-    const lot: Parcel = {
-      outer: b.outer, holes: b.holes, zone: ZONE.commercial, areaM2: b.areaM2, block: b.id, street,
-      frontageM: street.reduce((s, [p, q]) => s + Math.hypot(q[0] - p[0], q[1] - p[1]), 0),
-    };
     const parcel = kept.length;
-    const front = plan.parts.find((p) => p.role === "court")!.ring;
-    const [x, y] = ringCentroid(front);
-    const buildings = plan.parts.map(({ ring, heightM, floors }): Building => ({
-      outer: ring, kind: "mall", roof: "flat", floors, heightM, residents: 0, parcel, zone: ZONE.commercial, footprintM2: Math.abs(ringArea(ring)),
-    }));
-    return {
-      landmark: { kind: "mall", site: b.outer, parking: [b.outer], dir: plan.dir, parcel, x, y },
-      parcels: [...kept, lot],
-      buildings,
-    };
+    kept.push({
+      outer: b.outer, holes: b.holes, zone: plan.zone, areaM2: b.areaM2, block: b.id, street,
+      frontageM: street.reduce((s, [p, q]) => s + Math.hypot(q[0] - p[0], q[1] - p[1]), 0),
+    });
+    for (const part of plan.parts) {
+      buildings.push({
+        outer: part.ring, kind: part.kind, roof: part.roof ?? "flat", floors: part.floors, heightM: part.heightM,
+        residents: 0, parcel, zone: plan.zone, footprintM2: Math.abs(ringArea(part.ring)),
+      });
+    }
+    landmarks.push({ kind: plan.kind, site: b.outer, parking: plan.parking, ground: plan.ground, dir: plan.dir, parcel, x: plan.label[0], y: plan.label[1] });
   }
-  return null;
+  return { landmarks, parcels: kept, buildings };
 }
+
+export const ARENA_MIN_POPULATION = 25_000;
+export const STADIUM_MIN_POPULATION = 60_000;
+export const THEATRE_MIN_POPULATION = 20_000;
+const VENUE_ZONES = new Set<number>([ZONE.commercial, ZONE.mixed, ZONE.industrial, ZONE.resLow, ZONE.resHigh, ZONE.suburban, ZONE.rural]);
+const DOWNTOWN_ZONES = new Set<number>([ZONE.cbd, ZONE.mixed]);
+
+/** A frame on a block: u along its longest street side, n inward, with the block's extent. */
+function frame(b: Block, which = 0): { at: (su: number, sn: number) => P2; rect: (u0: number, u1: number, n0: number, n1: number) => Ring; u: P2; s0: number; s1: number; depth: number } | null {
+  const sides = b.outer.map((p, i) => ({ a: p, b: b.outer[(i + 1) % b.outer.length], i }))
+    .filter((s) => b.frontage[s.i])
+    .map((s) => ({ ...s, len: Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]) }))
+    .sort((p, q) => q.len - p.len);
+  const s = sides[which];
+  if (!s) return null;
+  const u: P2 = [(s.b[0] - s.a[0]) / s.len, (s.b[1] - s.a[1]) / s.len];
+  const n: P2 = [-u[1], u[0]]; // inward: block rings run counter-clockwise
+  let s0 = Infinity, s1 = -Infinity, depth = 0;
+  for (const p of b.outer) {
+    const su = (p[0] - s.a[0]) * u[0] + (p[1] - s.a[1]) * u[1];
+    s0 = Math.min(s0, su);
+    s1 = Math.max(s1, su);
+    depth = Math.max(depth, (p[0] - s.a[0]) * n[0] + (p[1] - s.a[1]) * n[1]);
+  }
+  const at = (su: number, sn: number): P2 => [s.a[0] + u[0] * su + n[0] * sn, s.a[1] + u[1] * su + n[1] * sn];
+  const rect = (u0: number, u1: number, n0: number, n1: number): Ring => [at(u0, n0), at(u1, n0), at(u1, n1), at(u0, n1)];
+  return { at, rect, u, s0, s1, depth };
+}
+
+const fits = (b: Block, r: Ring, margin: number) => insideWithMargin(r, b.outer, margin) && b.holes.every((h) => r.every((q) => !pointInRing(q, h)));
 
 interface Part { ring: Ring; heightM: number; floors: number; role: "anchor" | "concourse" | "court" }
 
 /** Mall footprint in a block: the concourse faces the block's longest street side, set back so
  * most of the parking is in front, with an anchor store at each end. Shrinks to fit. */
+function layOutMall(b: Block, target: number, rng: Rng): Plan | null {
+  const m = layOut(b, target, rng);
+  if (!m) return null;
+  return {
+    kind: "mall", zone: ZONE.commercial, dir: m.dir, parking: [b.outer], ground: [],
+    label: ringCentroid(m.parts.find((p) => p.role === "court")!.ring),
+    parts: m.parts.map((p) => ({ ring: p.ring, heightM: p.heightM, floors: p.floors, kind: "mall" as const })),
+  };
+}
+
 function layOut(b: Block, target: number, rng: Rng): { parts: Part[]; dir: P2 } | null {
   const sides = b.outer.map((p, i) => ({ a: p, b: b.outer[(i + 1) % b.outer.length], i }))
     .filter((s) => b.frontage[s.i])
@@ -169,6 +270,114 @@ function layOut(b: Block, target: number, rng: Rng): { parts: Part[]; dir: P2 } 
   return null;
 }
 
+/* ---------------- Venues ---------------- */
+
+/** US football field with end zones (120 × 53⅓ yd), metres. */
+export const FIELD_L_M = 109.7, FIELD_W_M = 48.8;
+
+/** Football stadium: a bowl of stands round the field, deepest along the sidelines (24 m) and
+ * lower behind the end zones (12 m), with a press box above one sideline; about 20,000 to
+ * 30,000 seats, as at a college or minor-league stadium. The rest of the block is parking. */
+function layOutStadium(b: Block, rng: Rng): Plan | null {
+  for (const which of [0, 1]) {
+    const f = frame(b, which);
+    if (!f) continue;
+    for (const k of [1, 0.85]) {
+      const ai = (FIELD_L_M / 2 + 14) * k, bi = (FIELD_W_M / 2 + 12) * k;
+      const ao = ai + 34 * k, bo = bi + 34 * k;
+      const cu = (f.s0 + f.s1) / 2 + rng.range(-0.1, 0.1) * (f.s1 - f.s0 - 2 * ao);
+      const cn = f.depth / 2;
+      if (f.s1 - f.s0 < 2 * ao + 40 || f.depth < 2 * bo + 40) continue;
+      // Superellipse (exponent 4): straight sides with rounded corners, as stadium bowls are.
+      const N = 32;
+      const pt = (a: number, bb: number, t: number): P2 => {
+        const c = Math.cos(t), sn = Math.sin(t);
+        return f.at(cu + a * Math.sign(c) * Math.sqrt(Math.abs(c)), cn + bb * Math.sign(sn) * Math.sqrt(Math.abs(sn)));
+      };
+      const inner = Array.from({ length: N }, (_, i) => pt(ai, bi, (2 * Math.PI * i) / N));
+      const outer = Array.from({ length: N }, (_, i) => pt(ao, bo, (2 * Math.PI * i) / N));
+      if (!fits(b, outer, 15)) continue;
+      const parts: Plan["parts"] = [];
+      // Two tiers: a lower bowl rising from the field and an upper deck behind it, so the stands
+      // step up away from the field as a raked bowl does.
+      const mid = Array.from({ length: N }, (_, i) => pt((ai + ao) / 2 - 3 * k, (bi + bo) / 2 - 3 * k, (2 * Math.PI * i) / N));
+      for (let i = 0; i < N; i++) {
+        const j = (i + 1) % N, t = (2 * Math.PI * (i + 0.5)) / N;
+        const h = 12 + 12 * Math.pow(Math.abs(Math.sin(t)), 1.5);
+        const lo = Math.max(7, h * 0.5);
+        parts.push({ ring: [inner[i], inner[j], mid[j], mid[i]], heightM: lo, floors: Math.round(lo / 4), kind: "stadium" });
+        parts.push({ ring: [mid[i], mid[j], outer[j], outer[i]], heightM: h, floors: Math.round(h / 4), kind: "stadium" });
+      }
+      // Press box on the far sideline, above the top row.
+      const pb = f.rect(cu - 30 * k, cu + 30 * k, cn + bo - 10 * k, cn + bo - 2 * k);
+      parts.push({ ring: pb, heightM: 31, floors: 6, kind: "stadium" });
+      return { kind: "stadium", zone: ZONE.commercial, dir: f.u, parking: [b.outer], ground: [{ ring: inner, kind: "field", dir: f.u }], label: f.at(cu, cn), parts };
+    }
+  }
+  return null;
+}
+
+/** Indoor arena (about 8,000 to 10,000 seats): a 110 × 85 m hall with chamfered corners, 22 m
+ * high, fronted by an entrance plaza; the rest of the block is parking. */
+function layOutArena(b: Block, rng: Rng): Plan | null {
+  for (const which of [0, 1]) {
+    const f = frame(b, which);
+    if (!f) continue;
+    for (const k of [1, 0.85, 0.72]) {
+      const L = 110 * k, D = 85 * k, c = 22 * k, plaza = 30;
+      if (f.s1 - f.s0 < L + 30 || f.depth < D + plaza + 30) continue;
+      const cu = (f.s0 + f.s1) / 2 + rng.range(-0.15, 0.15) * (f.s1 - f.s0 - L - 30);
+      const n0 = 15 + plaza;
+      const hall: Ring = [
+        f.at(cu - L / 2 + c, n0), f.at(cu + L / 2 - c, n0), f.at(cu + L / 2, n0 + c), f.at(cu + L / 2, n0 + D - c),
+        f.at(cu + L / 2 - c, n0 + D), f.at(cu - L / 2 + c, n0 + D), f.at(cu - L / 2, n0 + D - c), f.at(cu - L / 2, n0 + c),
+      ];
+      const front = f.rect(cu - L / 2, cu + L / 2, 15, n0);
+      if (!fits(b, hall, 12) || !fits(b, front, 3)) continue;
+      return {
+        kind: "arena", zone: ZONE.commercial, dir: f.u, parking: [b.outer], ground: [{ ring: front, kind: "plaza" }],
+        label: f.at(cu, n0 + D / 2), parts: [{ ring: hall, heightM: 22, floors: 4, kind: "arena" }],
+      };
+    }
+  }
+  return null;
+}
+
+/** Performing arts centre for a 2,000-seat hall: a lobby on the street, the auditorium behind it,
+ * then the stage house: a fly tower over the stage (about 34 m, the tallest part, as stage houses
+ * are) between lower wing and scene-dock blocks. It stands on a paved plaza. */
+function layOutTheatre(b: Block, rng: Rng): Plan | null {
+  for (const which of [0, 1, 2]) {
+    const f = frame(b, which);
+    if (!f) continue;
+    for (const k of [1.2, 1, 0.85, 0.72]) {
+      const set = 12, lobbyD = 16 * k, audD = 42 * k, stageD = 26 * k;
+      const W = 60 * k, audW = 48 * k, stageW = 58 * k, flyW = 30 * k;
+      if (f.s1 - f.s0 < W + 10 || f.depth < set + lobbyD + audD + stageD + 4) continue;
+      const cu = (f.s0 + f.s1) / 2 + rng.range(-0.1, 0.1) * (f.s1 - f.s0 - W - 10);
+      const n1 = set + lobbyD, n2 = n1 + audD, n3 = n2 + stageD;
+      const lobby = f.rect(cu - W / 2, cu + W / 2, set, n1);
+      const hall = f.rect(cu - audW / 2, cu + audW / 2, n1, n2);
+      const fly = f.rect(cu - flyW / 2, cu + flyW / 2, n2, n3);
+      const wingL = f.rect(cu - stageW / 2, cu - flyW / 2, n2, n3 - 4 * k);
+      const wingR = f.rect(cu + flyW / 2, cu + stageW / 2, n2, n3 - 4 * k);
+      if (![lobby, hall, fly, wingL, wingR].every((r) => fits(b, r, 2))) continue;
+      return {
+        kind: "theatre", zone: ZONE.cbd, dir: f.u, parking: [], ground: [{ ring: b.outer, kind: "plaza" }],
+        label: f.at(cu, (set + n1) / 2),
+        parts: [
+          { ring: lobby, heightM: 12, floors: 2, kind: "theatre" },
+          { ring: hall, heightM: 22, floors: 3, kind: "theatre" },
+          { ring: fly, heightM: 34, floors: 4, kind: "theatre" },
+          { ring: wingL, heightM: 16, floors: 3, kind: "theatre" },
+          { ring: wingR, heightM: 16, floors: 3, kind: "theatre" },
+        ],
+      };
+    }
+  }
+  return null;
+}
+
 /* ---------------- Parking garages ---------------- */
 
 export const GARAGE_MIN_POPULATION = 25_000;
@@ -214,5 +423,112 @@ export function addGarages(buildings: Building[], parcels: Parcel[], t: Terrain,
     b.kind = "garage";
     b.floors = rng.int(4, 7);
     b.heightM = b.floors * GARAGE_DECK_M + 1.1; // parapet wall on the roof deck
+  }
+}
+
+/* ---------------- Neighbourhood churches ---------------- */
+
+/** About one church with a steeple per 4,000 people (the US has a congregation per 1,000 or so,
+ * but most meet in plain buildings), spread through the neighbourhoods at least 450 m apart. */
+const PEOPLE_PER_CHURCH = 4_000;
+const CHURCH_SPACING_M = 450;
+
+/** Replaces some houses on roomy residential lots with a church: a gabled nave set end-on to the
+ * street behind a square tower with a spire. The house's residents move next door. */
+export function addChurches(buildings: Building[], parcels: Parcel[], params: CityParams, rng: Rng): Building[] {
+  const want = Math.max(1, Math.round(params.population / PEOPLE_PER_CHURCH));
+  const homes = new Set<number>([ZONE.resLow, ZONE.suburban, ZONE.resHigh]);
+  const cand = buildings
+    .map((b, i) => ({ b, i, r: rng.next() }))
+    .filter(({ b }) => (b.kind === "house" || b.kind === "apartment") && homes.has(b.zone) && parcels[b.parcel].areaM2 >= 800)
+    .sort((p, q) => p.r - q.r);
+  const placed: P2[] = [];
+  const drop = new Set<number>();
+  const add: Building[] = [];
+  for (const { b, i } of cand) {
+    if (placed.length >= want) break;
+    const lot = parcels[b.parcel];
+    const c = ringCentroid(lot.outer);
+    if (placed.some((q) => Math.hypot(q[0] - c[0], q[1] - c[1]) < CHURCH_SPACING_M)) continue;
+    const plan = churchOn(lot);
+    if (!plan) continue;
+    placed.push(c);
+    drop.add(i);
+    // The house's residents move to the nearest other home.
+    let best = -1, bd = Infinity;
+    buildings.forEach((o, k) => {
+      if (k === i || drop.has(k) || o.residents <= 0) return;
+      const oc = ringCentroid(o.outer), d = Math.hypot(oc[0] - c[0], oc[1] - c[1]);
+      if (d < bd) { bd = d; best = k; }
+    });
+    if (best >= 0) buildings[best].residents += b.residents;
+    const base = { residents: 0, parcel: b.parcel, zone: b.zone };
+    add.push(
+      { ...base, outer: plan.nave, kind: "church", roof: "gable", floors: 3, heightM: 13, footprintM2: Math.abs(ringArea(plan.nave)) },
+      { ...base, outer: plan.tower, kind: "church", roof: "hip", floors: 6, heightM: 22, footprintM2: Math.abs(ringArea(plan.tower)), pitch: 4 },
+    );
+  }
+  return [...buildings.filter((_, k) => !drop.has(k)), ...add];
+}
+
+function churchOn(lot: Parcel): { nave: Ring; tower: Ring } | null {
+  const fronts = lot.street.map(([a, b]) => ({ a, b, len: Math.hypot(b[0] - a[0], b[1] - a[1]) })).filter((e) => e.len >= 16).sort((p, q) => q.len - p.len);
+  for (const e of fronts) {
+    const u: P2 = [(e.b[0] - e.a[0]) / e.len, (e.b[1] - e.a[1]) / e.len];
+    const n: P2 = [-u[1], u[0]];
+    const m = e.len / 2;
+    const at = (su: number, sn: number): P2 => [e.a[0] + u[0] * su + n[0] * sn, e.a[1] + u[1] * su + n[1] * sn];
+    const rect = (u0: number, u1: number, n0: number, n1: number): Ring => [at(u0, n0), at(u1, n0), at(u1, n1), at(u0, n1)];
+    for (const L of [26, 20]) {
+      const tower = rect(m - 3.5, m + 3.5, 6, 13), nave = rect(m - 7, m + 7, 13, 13 + L);
+      if (insideWithMargin(tower, lot.outer, 1) && insideWithMargin(nave, lot.outer, 1)) return { nave, tower };
+    }
+  }
+  return null;
+}
+
+/* ---------------- Plaza trees ---------------- */
+
+/** A row of trees round each landmark plaza, set in from its edge and clear of the buildings. */
+export function plazaTrees(landmarks: Landmark[], buildings: Building[], rng: Rng): Tree[] {
+  const trees: Tree[] = [];
+  const INSET = 6, STEP = 9, CLEAR = 7;
+  for (const l of landmarks) {
+    const parts = buildings.filter((b) => b.parcel === l.parcel);
+    for (const g of l.ground) {
+      if (g.kind !== "plaza") continue;
+      const sign = ringArea(g.ring) > 0 ? 1 : -1;
+      for (let i = 0; i < g.ring.length; i++) {
+        const a = g.ring[i], b = g.ring[(i + 1) % g.ring.length];
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (len < 2 * INSET + 1) continue;
+        const u: P2 = [(b[0] - a[0]) / len, (b[1] - a[1]) / len], n: P2 = [-u[1] * sign, u[0] * sign];
+        const count = Math.floor((len - 2 * INSET) / STEP);
+        const s0 = (len - count * STEP) / 2;
+        for (let k = 0; k <= count; k++) {
+          const s = s0 + k * STEP;
+          const p: P2 = [a[0] + u[0] * s + n[0] * INSET, a[1] + u[1] * s + n[1] * INSET];
+          if (!pointInRing(p, g.ring)) continue;
+          if (parts.some((q) => pointInRing(p, q.outer) || q.outer.some((c, j) => distToSegment(p, c, q.outer[(j + 1) % q.outer.length]) < CLEAR))) continue;
+          if (trees.some((t) => Math.hypot(t.x - p[0], t.y - p[1]) < STEP * 0.7)) continue;
+          trees.push({ x: p[0], y: p[1], r: rng.range(2.4, 3.4), h: rng.range(7, 10), kind: "deciduous" });
+        }
+      }
+    }
+  }
+  return trees;
+}
+
+/** Moves the residents of buildings a landmark displaced into the nearest homes that remain,
+ * shared among the five nearest, so the town still houses its whole population. */
+export function rehouse(dropped: Building[], kept: Building[]): void {
+  const homes = kept.filter((b) => b.residents > 0).map((b) => ({ b, c: ringCentroid(b.outer) }));
+  if (!homes.length) return;
+  for (const d of dropped) {
+    if (d.residents <= 0) continue;
+    const [x, y] = ringCentroid(d.outer);
+    const near = homes.map((h) => ({ h, dd: Math.hypot(h.c[0] - x, h.c[1] - y) })).sort((p, q) => p.dd - q.dd).slice(0, 5);
+    for (const { h } of near) h.b.residents += d.residents / near.length;
+    d.residents = 0;
   }
 }

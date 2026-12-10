@@ -28,9 +28,9 @@ describe("buildings", () => {
     for (const { p, c } of cities) {
       const buildable = c.parcels.filter((q) => BUILDING_RULES[q.zone]).length;
       expect(c.buildings.length / buildable, tag(p)).toBeGreaterThan(0.9);
-      // One building per lot, except a landmark's (a mall is several).
+      // One building per lot, except a landmark's (a mall is several) and a church (nave + steeple).
       const held = new Set(c.landmarks.map((l) => l.parcel));
-      const own = c.buildings.filter((b) => !held.has(b.parcel));
+      const own = c.buildings.filter((b) => !held.has(b.parcel) && b.kind !== "church");
       expect(new Set(own.map((b) => b.parcel)).size, tag(p)).toBe(own.length);
     }
   });

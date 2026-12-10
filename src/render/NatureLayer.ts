@@ -6,6 +6,7 @@ import * as THREE from "three";
 import type { ParkFeatures, Tree } from "../gen/special/parks";
 import { PATH_WIDTH_M } from "../gen/special/parks";
 import type { P2 } from "../gen/geom";
+import type { Landmark } from "../gen/special/landmarks";
 
 const PATH = 0xd9ccb0, POND = 0x7fb2d9, SHORE = 0x5f8fb5;
 const CANOPY = [0x4f7a3a, 0x5d8a44, 0x46703a, 0x6a9450];
@@ -187,4 +188,39 @@ function ribbon(line: P2[], hw: number, z: number, out: number[]): void {
       out.push(b[0], b[1], z, b[0] + Math.cos(t0) * hw, b[1] + Math.sin(t0) * hw, z, b[0] + Math.cos(t1) * hw, b[1] + Math.sin(t1) * hw, z);
     }
   }
+}
+
+const FIELD_GRASS = 0x5f9e4b, FIELD_LINE = 0xf4f4ef, PLAZA = 0xd8d2c6;
+/** US football field with end zones, metres, and its yard lines every 10 yards. */
+const FIELD_L = 109.73, FIELD_W = 48.77, YARD10 = 9.144;
+
+/** Landmark ground: paved plazas, and playing fields with their markings. */
+export function buildLandmarkGround(landmarks: Landmark[]): THREE.Group {
+  const plaza: number[] = [], grass: number[] = [], lines: number[] = [];
+  const fillRing = (ring: P2[], z: number, out: number[]) => {
+    const contour = ring.map(([x, y]) => new THREE.Vector2(x, y));
+    for (const t of THREE.ShapeUtils.triangulateShape(contour, [])) for (const k of t) out.push(ring[k][0], ring[k][1], z);
+  };
+  for (const l of landmarks) {
+    for (const g of l.ground) {
+      if (g.kind === "plaza") { fillRing(g.ring, 0.062, plaza); continue; }
+      fillRing(g.ring, 0.063, grass);
+      const u = g.dir ?? [1, 0], n: P2 = [-u[1], u[0]];
+      let cx = 0, cy = 0;
+      for (const p of g.ring) { cx += p[0]; cy += p[1]; }
+      cx /= g.ring.length; cy /= g.ring.length;
+      const at = (su: number, sn: number): P2 => [cx + u[0] * su + n[0] * sn, cy + u[1] * su + n[1] * sn];
+      const seg = (a: P2, b: P2) => ribbon([a, b], 0.25, 0.066, lines);
+      const hl = FIELD_L / 2, hw = FIELD_W / 2;
+      for (const [a, b] of [[at(-hl, -hw), at(hl, -hw)], [at(hl, -hw), at(hl, hw)], [at(hl, hw), at(-hl, hw)], [at(-hl, hw), at(-hl, -hw)]] as [P2, P2][]) seg(a, b);
+      // Goal lines and yard lines between them.
+      for (let k = 0; k <= 10; k++) {
+        const s = -hl + YARD10 + k * YARD10;
+        seg(at(s, -hw), at(s, hw));
+      }
+    }
+  }
+  const group = new THREE.Group();
+  group.add(mesh(plaza, PLAZA), mesh(grass, FIELD_GRASS), mesh(lines, FIELD_LINE));
+  return group;
 }

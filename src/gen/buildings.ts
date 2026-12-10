@@ -21,7 +21,7 @@ export type BuildingKind =
   // Old towns: terraced town houses and the church on the market square.
   | "townhouse" | "church"
   // Landmarks (special/landmarks.ts).
-  | "mall" | "garage"
+  | "mall" | "garage" | "stadium" | "arena" | "theatre"
   // Transport structures (special/structures.ts), not on private lots.
   | "station" | "terminal" | "hangar";
 export type RoofKind = "flat" | "gable" | "hip";

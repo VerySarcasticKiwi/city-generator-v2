@@ -43,6 +43,71 @@ describe("mall", () => {
   });
 });
 
+describe("stadium and arena", () => {
+  it("gives towns of 60,000 or more a football stadium and smaller towns of 25,000 an arena", () => {
+    for (const { p, c } of cities) {
+      const v = c.landmarks.filter((l) => l.kind === "stadium" || l.kind === "arena");
+      if (c.params.population < 25_000) { expect(v, tag(p)).toHaveLength(0); continue; }
+      expect(v, tag(p)).toHaveLength(1);
+      const l = v[0];
+      expect(l.kind, tag(p)).toBe(c.params.population >= 60_000 ? "stadium" : "arena");
+      const lot = c.parcels[l.parcel];
+      expect(c.parcels.filter((q) => q.block === lot.block), tag(p)).toHaveLength(1);
+      const on = c.buildings.filter((b) => b.parcel === l.parcel);
+      expect(on.every((b) => b.kind === l.kind), tag(p)).toBe(true);
+      for (const b of on) expect(insideWithMargin(b.outer, lot.outer, 8), tag(p)).toBe(true);
+      expect(c.names.places.some((q) => q.kind === "landmark" && Math.hypot(q.x - l.x, q.y - l.y) < 1), tag(p)).toBe(true);
+      if (l.kind === "stadium") {
+        // A full-size field inside the stands, and no stand on it.
+        const field = l.ground.find((g) => g.kind === "field")!;
+        expect(field, tag(p)).toBeTruthy();
+        const xs = field.ring.map(([x, y]) => x * field.dir![0] + y * field.dir![1]);
+        expect(Math.max(...xs) - Math.min(...xs), tag(p)).toBeGreaterThan(110);
+        for (const b of on) expect(b.outer.some((q) => pointInRing(q, field.ring) && !field.ring.some((r) => Math.hypot(r[0] - q[0], r[1] - q[1]) < 0.01)), tag(p)).toBe(false);
+        expect(Math.max(...on.map((b) => b.heightM)), tag(p)).toBeGreaterThan(25);
+      }
+    }
+  });
+});
+
+describe("performing arts centre", () => {
+  it("stands downtown in towns of 20,000 or more, its fly tower the tallest part", () => {
+    for (const { p, c } of cities) {
+      const t = c.landmarks.filter((l) => l.kind === "theatre");
+      if (c.params.population < 20_000) { expect(t, tag(p)).toHaveLength(0); continue; }
+      expect(t, tag(p)).toHaveLength(1);
+      const l = t[0];
+      const centre = c.density.centres[0];
+      expect(Math.hypot(l.x - centre.x, l.y - centre.y), tag(p)).toBeLessThan(1000);
+      expect(c.parcels[l.parcel].zone).toBe(ZONE.cbd);
+      const on = c.buildings.filter((b) => b.parcel === l.parcel);
+      expect(on.length, tag(p)).toBe(5);
+      expect(Math.max(...on.map((b) => b.heightM))).toBe(34);
+    }
+  });
+});
+
+describe("churches", () => {
+  it("about one steepled church per 4,000 people, 450 m apart, on residential lots", () => {
+    for (const { p, c } of cities) {
+      const naves = c.buildings.filter((b) => b.kind === "church" && b.roof === "gable");
+      const towers = c.buildings.filter((b) => b.kind === "church" && b.roof === "hip");
+      expect(naves.length, tag(p)).toBe(towers.length);
+      expect(naves.length, tag(p)).toBeGreaterThanOrEqual(Math.max(1, Math.round(c.params.population / 4000 * 0.6)));
+      expect(naves.length, tag(p)).toBeLessThanOrEqual(Math.max(1, Math.round(c.params.population / 4000)));
+      const cs = naves.map((b) => c.parcels[b.parcel].outer).map((r) => r.reduce((s, q) => [s[0] + q[0] / r.length, s[1] + q[1] / r.length], [0, 0]));
+      for (let i = 0; i < cs.length; i++) for (let j = i + 1; j < cs.length; j++) expect(Math.hypot(cs[i][0] - cs[j][0], cs[i][1] - cs[j][1]), tag(p)).toBeGreaterThan(440);
+      for (const b of [...naves, ...towers]) {
+        expect([ZONE.resLow, ZONE.suburban, ZONE.resHigh], tag(p)).toContain(c.parcels[b.parcel].zone);
+        expect(b.residents).toBe(0);
+        // Nothing else on a church's lot.
+        expect(c.buildings.filter((o) => o.parcel === b.parcel).every((o) => o.kind === "church")).toBe(true);
+      }
+      expect(c.buildings.reduce((s, b) => s + b.residents, 0), tag(p)).toBeCloseTo(c.params.population, 0);
+    }
+  });
+});
+
 describe("parking garages", () => {
   it("stand downtown in towns of 25,000 or more, 4 to 7 decks, and everyone is still housed", () => {
     for (const { p, c } of cities) {

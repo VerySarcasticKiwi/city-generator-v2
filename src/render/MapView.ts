@@ -12,7 +12,7 @@ import { buildParkingMarks, parkingAreas } from "./parking";
 import { buildParcelLayer, LOT_LINES_MAX_MPP } from "./ParcelLayer";
 import { buildBuildingLayer } from "./BuildingLayer";
 import { buildExtrusion } from "./Extrusion";
-import { buildInfieldLayer, buildParkLayer, buildTreeLayer2d, buildTreeLayer3d, treeLodFor, type TreeLod } from "./NatureLayer";
+import { buildInfieldLayer, buildLandmarkGround, buildParkLayer, buildTreeLayer2d, buildTreeLayer3d, treeLodFor, type TreeLod } from "./NatureLayer";
 import { buildTransportLayer, RAIL_DETAIL_MAX_MPP } from "./TransportLayer";
 import { buildPortLayer, buildPortLayer3d } from "./PortLayer";
 import { tileGroup } from "./tiles";
@@ -156,6 +156,7 @@ export class MapView {
     this.lotLines = lots.lines;
     this.cityGroup.add(lots.group);
     this.cityGroup.add(buildInfieldLayer((city.interchanges ?? []).flatMap((ic) => ic.infields)));
+    this.cityGroup.add(buildLandmarkGround(city.landmarks ?? []));
     this.parkingMarks = new THREE.Group();
     this.parkingMarks.add(buildParkingMarks(parkingAreas(city.parcels, city.buildings, city.landmarks ?? [])));
     this.cityGroup.add(this.parkingMarks);
