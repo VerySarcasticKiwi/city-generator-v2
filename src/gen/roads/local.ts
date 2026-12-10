@@ -5,7 +5,7 @@
  *    module and origin and follow the surrounding arterials, so in regular cities local streets
  *    line up across arterials and district edges as they do in US grid towns.
  *  - Suburbs (and organic low-density areas) grow from a few arterial entrances, at least 120 m
- *    from arterial junctions (access management). Streets curve gently, branch every 110 to 170 m,
+ *    from arterial junctions (access management). Streets curve gently, branch every 70 to 110 m,
  *    and end in cul-de-sacs or loop back to an existing street when they come within 45 m of it.
  *  - Streets never cross highways or water, skip parks and rural land, and stay under 12% grade.
  *    Ends left dangling near another street are joined to it as T-junctions.
@@ -51,6 +51,10 @@ export const CLEARANCE_M = 30;
 /** Dead-end local streets shorter than this are dropped: real cul-de-sacs serve a few lots on
  * each side, so they run at least this far from the junction to the turning bulb. */
 export const MIN_STUB_M = 80;
+/** Suburban streets branch every 70 to 110 m (about two to four lots), which brings junction
+ * density and segment length into the range of the OpenStreetMap reference towns. */
+const BRANCH_MIN_M = 70;
+const BRANCH_MAX_M = 110;
 const SAMPLE_M = 25;
 const STEP_M = 40;
 const MAX_GRADE = ROAD_SPECS.local.maxGrade;
@@ -99,7 +103,7 @@ export function buildLocalStreets(
   const organicZones: number[] = [ZONE.suburban];
   if (r < 0.85) {
     if (r < 0.5) organicZones.push(ZONE.resLow);
-    growSuburbs(ctx, organicZones, 0.3 + 0.45 * r);
+    growSuburbs(ctx, organicZones, 0.12 + 0.4 * r);
   }
   joinDangles(ctx);
   let g = ctx.g;
@@ -293,16 +297,79 @@ function growSuburbs(ctx: Ctx, zones: number[], pConnect: number): void {
     carry = s - len;
   }
 
-  let budget = 40_000;
-  while (queue.length && budget > 0) {
+  const budget = { left: 40_000 };
+  runAgents(ctx, queue, zoneOk, drift, pConnect, budget);
+  // Pockets the entrances never reached (behind commercial strips on the arterials, or deep inside
+  // a large superblock) get streets grown in from the nearest street.
+  for (let round = 0; round < 4 && budget.left > 0; round++) {
+    const seeds = voidSeeds(ctx, zoneOk);
+    if (!seeds.length) break;
+    runAgents(ctx, seeds, zoneOk, drift, pConnect, budget);
+  }
+}
+
+/** Land in the growing zones farther than this from any street counts as unserved. */
+const VOID_M = 110;
+
+/** One new street start per unserved pocket: from the nearest point on an existing street, heading
+ * into the pocket. Pockets closer than 300 m to a start already chosen wait for the next round. */
+function voidSeeds(ctx: Ctx, zoneOk: (p: Pt) => boolean): Agent[] {
+  const { g, rng } = ctx;
+  const C = 40;
+  const cols = Math.ceil(ctx.W / C), rows = Math.ceil(ctx.H / C);
+  const served = new Uint8Array(cols * rows);
+  const r = Math.ceil(VOID_M / C);
+  for (const e of g.edges) {
+    const A = g.nodes[e.a], B = g.nodes[e.b];
+    const n = Math.max(1, Math.ceil(Math.hypot(B.x - A.x, B.y - A.y) / C));
+    for (let k = 0; k <= n; k++) {
+      const i0 = Math.floor((A.x + ((B.x - A.x) * k) / n) / C), j0 = Math.floor((A.y + ((B.y - A.y) * k) / n) / C);
+      for (let j = Math.max(0, j0 - r); j <= Math.min(rows - 1, j0 + r); j++)
+        for (let i = Math.max(0, i0 - r); i <= Math.min(cols - 1, i0 + r); i++)
+          if ((i - i0) ** 2 + (j - j0) ** 2 <= r * r) served[j * cols + i] = 1;
+    }
+  }
+  const voids: Pt[] = [];
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    if (served[j * cols + i]) continue;
+    const p = { x: (i + 0.5) * C, y: (j + 0.5) * C };
+    if (zoneOk(p)) voids.push(p);
+  }
+  // Random order, so pockets fill from all sides rather than in scan order.
+  for (let k = voids.length - 1; k > 0; k--) {
+    const m = Math.floor(rng.next() * (k + 1));
+    [voids[k], voids[m]] = [voids[m], voids[k]];
+  }
+  const chosen: Pt[] = [];
+  const out: Agent[] = [];
+  for (const p of voids) {
+    if (chosen.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 300)) continue;
+    const hit = closestOnRoad(g, p, 500, -1);
+    if (!hit || hit.cls === "highway") continue;
+    const d = hit.d || 1;
+    const dir = { x: (p.x - hit.q.x) / d, y: (p.y - hit.q.y) / d };
+    const first = { x: hit.q.x + dir.x * STEP_M, y: hit.q.y + dir.y * STEP_M };
+    if (!zoneOk(first)) continue;
+    const ids = addLocal(ctx, hit.q, first);
+    if (!ids || ids.length < 2) continue;
+    chosen.push(p);
+    out.push({ node: ids[ids.length - 1], heading: Math.atan2(dir.y, dir.x), depth: 0 });
+  }
+  return out;
+}
+
+function runAgents(ctx: Ctx, queue: Agent[], zoneOk: (p: Pt) => boolean, drift: Noise2D, pConnect: number, budget: { left: number }): void {
+  const { g, t, rng } = ctx;
+  while (queue.length && budget.left > 0) {
     const a = queue.shift()!;
     let node = a.node, h = a.heading;
-    let length = 0, sinceBranch = 0, nextBranch = rng.range(110, 170);
-    const maxLen = rng.range(350, 700);
+    let length = 0, sinceBranch = 0, nextBranch = rng.range(BRANCH_MIN_M, BRANCH_MAX_M);
+    // Entrance streets run 350 to 700 m; side streets are shorter, 200 to 400 m (courts and loops).
+    const maxLen = a.depth > 0 ? rng.range(200, 400) : rng.range(350, 700);
     const phase = rng.range(0, 100);
-    while (budget-- > 0) {
+    while (budget.left-- > 0) {
       const cur = g.nodes[node];
-      h += 0.12 * drift.noise(cur.x / 300 + phase, cur.y / 300);
+      h += 0.08 * drift.noise(cur.x / 300 + phase, cur.y / 300);
       const next = { x: cur.x + Math.cos(h) * STEP_M, y: cur.y + Math.sin(h) * STEP_M };
       if (!zoneOk(next)) break;
       const grade = Math.abs(heightAt(t, next.x, next.y) - heightAt(t, cur.x, cur.y)) / STEP_M;
@@ -324,7 +391,7 @@ function growSuburbs(ctx: Ctx, zones: number[], pConnect: number): void {
           if (rng.next() < 0.65) queue.push({ node, heading: h + side * (Math.PI / 2 + rng.range(-0.15, 0.15)), depth: a.depth + 1 });
         }
         sinceBranch = 0;
-        nextBranch = rng.range(110, 170);
+        nextBranch = rng.range(BRANCH_MIN_M, BRANCH_MAX_M);
       }
       if (length >= maxLen) break;
     }
