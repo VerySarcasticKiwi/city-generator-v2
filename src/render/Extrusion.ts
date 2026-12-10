@@ -26,12 +26,18 @@ const WALL: Record<BuildingKind, number[]> = {
   station: [0x9c5a43, 0xa8644a],
   terminal: [0xa9bccb, 0xb7c6d2],
   hangar: [0xd5d9dc, 0xc3c9ce],
+  // Lime-washed plaster in the ochres, creams and pinks of old towns.
+  townhouse: [0xe8d3a9, 0xd9a98c, 0xeee5cf, 0xc9d6cf, 0xdcb9a0, 0xf0e4c8, 0xd8c08f, 0xe6c7b6],
+  church: [0xcfc6b4, 0xc2b9a6],
 };
 const PITCHED_ROOF = [0x6b4a3a, 0x5a5f66, 0x7a3b2e, 0x3f4a56, 0x7c6a5a];
+/** Clay tile in old towns; slate on the church. */
+const TILE_ROOF = [0xa9563c, 0xb4623f, 0x9c4d36, 0xa85a44, 0xb86a48];
+const SLATE_ROOF = [0x4f5963];
 const FLAT_ROOF = [0x9da3a8, 0xa8adb1, 0x8f969c];
 
 /** Materials in group order: one per facade type, then the two roof types. */
-export const EXTRUSION_MATERIALS: string[] = [...new Set(Object.values(FACADE_OF)), "roof-shingle", "roof-gravel"];
+export const EXTRUSION_MATERIALS: string[] = [...new Set(Object.values(FACADE_OF)), "roof-shingle", "roof-tile", "roof-gravel"];
 
 export interface ExtrusionStats {
   triangles: number;
@@ -95,7 +101,10 @@ export function buildExtrusionGeometry(buildings: Building[]): { geometry: THREE
     const idx = [0, 1, 2, 3].map((k) => (s + k) % 4);
     const [A, B, C, D] = idx.map((k) => ring[k]);
     const short = side((s + 1) % 4);
-    const rise = (short / 2) * ROOF_PITCH;
+    // Old-town roofs are steep (45°, the pitch of clay-tile roofs in northern Europe); a church
+    // tower carries a spire.
+    const rise = (short / 2) * (b.pitch ?? (b.kind === "townhouse" || b.kind === "church" ? 1 : ROOF_PITCH));
+    const roofMat = b.kind === "townhouse" || b.kind === "church" ? "roof-tile" : "roof-shingle";
     const mid = (p: P2, q: P2): P2 => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
     let r0 = mid(D, A), r1 = mid(B, C);
     if (b.roof === "hip") {
@@ -106,7 +115,7 @@ export function buildExtrusionGeometry(buildings: Building[]): { geometry: THREE
       r1 = [r1[0] - u[0] * inset, r1[1] - u[1] * inset];
     }
     const top = h + rise;
-    const [sw, sh] = TILE["roof-shingle"];
+    const [sw, sh] = TILE[roofMat];
     // Roof face UVs: u along its eave, v up the slope from the eave (true distance in the plane
     // of the face, so steeper hip ends are not stretched).
     const face = (e0: P2, e1: P2) => {
@@ -117,14 +126,14 @@ export function buildExtrusionGeometry(buildings: Building[]): { geometry: THREE
         uv: [((p[0] - e0[0]) * ux + (p[1] - e0[1]) * uy) / sw, Math.hypot(-(p[0] - e0[0]) * uy + (p[1] - e0[1]) * ux, z - h) / sh],
       });
     };
-    c.setHex(pick(PITCHED_ROOF, i * 7 + 3), THREE.SRGBColorSpace);
+    c.setHex(pick(b.kind === "church" ? SLATE_ROOF : b.kind === "townhouse" ? TILE_ROOF : PITCHED_ROOF, i * 7 + 3), THREE.SRGBColorSpace);
     const fAB = face(A, B), fCD = face(C, D);
-    quad("roof-shingle", fAB(A, h), fAB(B, h), fAB(r1, top), fAB(r0, top), c);
-    quad("roof-shingle", fCD(C, h), fCD(D, h), fCD(r0, top), fCD(r1, top), c);
+    quad(roofMat, fAB(A, h), fAB(B, h), fAB(r1, top), fAB(r0, top), c);
+    quad(roofMat, fCD(C, h), fCD(D, h), fCD(r0, top), fCD(r1, top), c);
     if (b.roof === "hip") {
       const fBC = face(B, C), fDA = face(D, A);
-      tri("roof-shingle", fBC(B, h), fBC(C, h), fBC(r1, top), c);
-      tri("roof-shingle", fDA(D, h), fDA(A, h), fDA(r0, top), c);
+      tri(roofMat, fBC(B, h), fBC(C, h), fBC(r1, top), c);
+      tri(roofMat, fDA(D, h), fDA(A, h), fDA(r0, top), c);
     } else {
       // Gable ends are wall, continuing the perimeter UVs.
       c.setHex(wallHex, THREE.SRGBColorSpace);

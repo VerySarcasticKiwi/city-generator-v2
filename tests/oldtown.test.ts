@@ -88,4 +88,45 @@ describe("old town style", () => {
     const lanes = c.names.streets.filter((s) => s.cls === "lane");
     expect(lanes.every((s) => /\b(St|Lane|Row|Passage|Alley|Court|Yard|Close|Walk|Square)$/.test(s.name))).toBe(true);
   });
+
+  it("is built up in terraces of town houses, 3 to 5 storeys, inside the walls only", () => {
+    const th = c.buildings.filter((b) => b.kind === "townhouse");
+    expect(th.length).toBeGreaterThan(300);
+    for (const b of th) {
+      const [x, y] = b.outer.reduce(([sx, sy], [px, py]) => [sx + px / b.outer.length, sy + py / b.outer.length], [0, 0]);
+      expect(insideOldTown(ot, x, y)).toBe(true);
+      expect(b.floors).toBeGreaterThanOrEqual(3);
+      expect(b.floors).toBeLessThanOrEqual(5);
+      expect(b.roof).toBe("gable");
+    }
+    // Most plots inside the walls carry a house: the lanes are lined with buildings.
+    const oldLots = c.parcels.map((p, i) => ({ p, i })).filter(({ p }) => {
+      const [x, y] = p.outer.reduce(([sx, sy], [px, py]) => [sx + px / p.outer.length, sy + py / p.outer.length], [0, 0]);
+      return insideOldTown(ot, x, y) && p.zone !== 8;
+    });
+    const built = new Set(th.map((b) => b.parcel));
+    expect(oldLots.filter(({ i }) => built.has(i)).length / oldLots.length).toBeGreaterThan(0.6);
+  });
+
+  it("puts a church with a spired tower on the market square, clear of every lane", () => {
+    const ch = c.buildings.filter((b) => b.kind === "church");
+    expect(ch.length).toBe(2);
+    const tower = ch.find((b) => b.roof === "hip")!;
+    expect(tower.heightM + 4 * (tower.pitch ?? 0)).toBeGreaterThan(40);
+    const [tx, ty] = tower.outer.reduce(([sx, sy], [px, py]) => [sx + px / 4, sy + py / 4], [0, 0]);
+    const sq = ot.square;
+    const dSq = Math.min(...sq.map((a, i) => {
+      const b = sq[(i + 1) % sq.length];
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const u = Math.max(0, Math.min(1, ((tx - a[0]) * dx + (ty - a[1]) * dy) / (dx * dx + dy * dy)));
+      return Math.hypot(tx - a[0] - u * dx, ty - a[1] - u * dy);
+    }));
+    expect(dSq).toBeLessThan(15);
+    for (const b of ch) {
+      for (const e of c.roads.edges) {
+        expect(pointInRing([node(e.a).x, node(e.a).y], b.outer)).toBe(false);
+        expect(pointInRing([mid(e).x, mid(e).y], b.outer)).toBe(false);
+      }
+    }
+  });
 });

@@ -17,7 +17,8 @@ import { tileGroup } from "./tiles";
 import { texture, TILE } from "./textures";
 import { overlayImage, type OverlayImage, type OverlayKind } from "./overlays";
 import { canvasMeasure, drawLabels, layoutLabels } from "./labels";
-import type { P2 } from "../gen/geom";
+import { ringCentroid, type P2 } from "../gen/geom";
+import { insideOldTown } from "../gen/oldtown";
 
 export interface ViewState {
   /** Centre of the view in world metres. */
@@ -134,7 +135,9 @@ export class MapView {
       new THREE.LineBasicMaterial({ color: 0x5b6472 }),
     );
     this.cityGroup.add(outline);
-    const lots = buildParcelLayer(city.parcels, this.tex("ground"), TILE.ground[0], new Set(city.buildings.map((b) => b.parcel)));
+    const ot = city.oldTown;
+    const old = ot ? (p: { outer: P2[] }) => insideOldTown(ot, ...ringCentroid(p.outer)) : undefined;
+    const lots = buildParcelLayer(city.parcels, this.tex("ground"), TILE.ground[0], new Set(city.buildings.map((b) => b.parcel)), old);
     this.lotLines = lots.lines;
     this.cityGroup.add(lots.group);
     if (city.oldTown) this.cityGroup.add(pavedSquare(city.oldTown.square, this.tex("setts"), TILE.setts[0]));

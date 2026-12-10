@@ -19,6 +19,9 @@ export const TILE: Record<string, [number, number]> = {
   "facade-industrial": [2, 8],
   "facade-farm": [4, 3],
   "roof-shingle": [2, 2],
+  "roof-tile": [1.2, 1.2],
+  "facade-townhouse": [3.2, 3.2],
+  "facade-stone": [4, 5],
   "roof-gravel": [6, 6],
   asphalt: [6, 6],
   setts: [2.4, 2.4],
@@ -37,6 +40,8 @@ export const FACADE_OF: Record<BuildingKind, string> = {
   station: "facade-mixed",
   terminal: "facade-office",
   hangar: "facade-industrial",
+  townhouse: "facade-townhouse",
+  church: "facade-stone",
 };
 /** Texture resolution, pixels per metre. */
 const PPM = 64;
@@ -89,6 +94,32 @@ const DRAW: Record<string, Draw> = {
     windowAt(g, m, 0.8, 1.0, 1.0, 1.8, h, "#47525d", "#f3eee8");
     windowAt(g, m, 2.4, 1.0, 1.0, 1.8, h, "#47525d", "#f3eee8");
   },
+  // Old-town house: lime plaster, one tall shuttered window per bay, a string course per storey.
+  "facade-townhouse": (g, w, h, m, rnd) => {
+    fill(g, w, h, "#ffffff");
+    noise(g, w, h, rnd, 0.07, 2);
+    g.fillStyle = "#e2ddd4";
+    g.fillRect(0, h - m(3.2) + m(0.05), w, Math.max(1, m(0.12)));
+    g.fillStyle = "#9a9081"; // shutters
+    g.fillRect(m(0.62), h - m(0.9 + 1.7), m(0.4), m(1.7));
+    g.fillRect(m(2.18), h - m(0.9 + 1.7), m(0.4), m(1.7));
+    windowAt(g, m, 1.1, 0.9, 1.0, 1.7, h, "#3f4852", "#f4f1ea");
+  },
+  // Church: coursed ashlar with one tall lancet window per bay.
+  "facade-stone": (g, w, h, m, rnd) => {
+    fill(g, w, h, "#ffffff");
+    g.fillStyle = "#d8d2c6";
+    for (let y = 0, row = 0; y < h; y += m(0.4), row++) {
+      g.fillRect(0, y, w, Math.max(1, m(0.03)));
+      for (let x = (row % 2) * m(0.35); x < w; x += m(0.7)) g.fillRect(x, y, Math.max(1, m(0.03)), m(0.4));
+    }
+    noise(g, w, h, rnd, 0.1);
+    g.fillStyle = "#3b4048";
+    g.fillRect(m(1.6), h - m(1.2 + 3.4), m(0.8), m(3.4));
+    g.beginPath();
+    g.arc(m(2.0), h - m(1.2 + 3.4), m(0.4), Math.PI, 0);
+    g.fill();
+  },
   "facade-retail": (g, w, h, m, rnd) => {
     fill(g, w, h, "#f3f1ec");
     noise(g, w, h, rnd, 0.05);
@@ -119,6 +150,21 @@ const DRAW: Record<string, Draw> = {
       for (let x = (row % 2) * m(0.17); x < w; x += m(0.34)) g.fillRect(x, y, Math.max(1, m(0.02)), m(0.2));
     }
     noise(g, w, h, rnd, 0.12);
+  },
+  // Clay pantiles: rounded courses 0.3 m wide, laid in rows 0.4 m up the slope.
+  "roof-tile": (g, w, h, m, rnd) => {
+    fill(g, w, h, "#ffffff");
+    for (let x = 0; x < w; x += m(0.3)) {
+      const grd = g.createLinearGradient(x, 0, x + m(0.3), 0);
+      grd.addColorStop(0, "#d6d6d6");
+      grd.addColorStop(0.5, "#ffffff");
+      grd.addColorStop(1, "#bcbcbc");
+      g.fillStyle = grd;
+      g.fillRect(x, 0, m(0.3), h);
+    }
+    g.fillStyle = "#a8a8a8";
+    for (let y = 0; y < h; y += m(0.4)) g.fillRect(0, y, w, Math.max(1, m(0.03)));
+    noise(g, w, h, rnd, 0.1);
   },
   "roof-gravel": (g, w, h, _m, rnd) => {
     fill(g, w, h, "#f2f2f2");

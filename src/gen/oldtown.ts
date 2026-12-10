@@ -7,7 +7,10 @@
 import type { CityParams } from "../params";
 import type { DensityField } from "./density";
 import type { Terrain } from "./terrain";
-import type { Bounds } from "./types";
+import type { Bounds, RoadNetwork } from "./types";
+import type { Building } from "./buildings";
+import type { Parcel } from "./parcels";
+import { ringArea, ringCentroid } from "./geom";
 import type { Rng } from "./rng";
 import type { P2, Ring } from "./geom";
 import { isWater } from "./roads/field";
@@ -185,4 +188,54 @@ export function oldTownLanes(ot: OldTown, rng: Rng, add: (a: Pt, b: Pt) => boole
   }
   // Every main lane runs on to the walls.
   for (const s of spokes) if (open(s)) grow(s, R * 2);
+}
+
+/** The church on the market square: a 14 × 34 m nave behind the square's longest side, with
+ * its tower (8 m square, about 46 m to the tip of the spire) facing the square across the lane.
+ * Whatever stood there is cleared. A shorter nave, or another side, is tried where a lane runs
+ * through; with no room the square has no church. */
+export function placeChurch(ot: OldTown, roads: RoadNetwork, buildings: Building[], parcels: Parcel[]): Building[] {
+  const sq = ot.square, n = sq.length;
+  const sides = sq.map((a, i) => ({ a, b: sq[(i + 1) % n] })).sort((x, y) => dist(y.a, y.b) - dist(x.a, x.b));
+  const crossesLane = (r: Ring) => roads.edges.some((e) => {
+    const A = roads.nodes[e.a], B = roads.nodes[e.b];
+    const p: P2 = [A.x, A.y], q: P2 = [B.x, B.y];
+    if (pointInRing(p, r) || pointInRing(q, r)) return true;
+    return r.some((c, k) => segmentsCross(p, q, c, r[(k + 1) % r.length]));
+  });
+  for (const { a, b } of sides) {
+    const L = dist(a, b);
+    const u: P2 = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+    const m: P2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    let nv: P2 = [-u[1], u[0]];
+    if ((m[0] - ot.centre[0]) * nv[0] + (m[1] - ot.centre[1]) * nv[1] < 0) nv = [-nv[0], -nv[1]];
+    const rect = (s0: number, s1: number, half: number): Ring => {
+      const at = (s: number, w: number): P2 => [m[0] + nv[0] * s + u[0] * w, m[1] + nv[1] * s + u[1] * w];
+      const r: Ring = [at(s0, -half), at(s1, -half), at(s1, half), at(s0, half)];
+      return ringArea(r) < 0 ? r.reverse() : r;
+    };
+    for (const naveM of [34, 24]) {
+      const front = 6; // across the 9 m lane from the square's edge
+      const tower = rect(front, front + 8, 4), nave = rect(front + 8, front + 8 + naveM, 7);
+      if (crossesLane(tower) || crossesLane(nave)) continue;
+      const box = rect(front - 2, front + 10 + naveM, 9);
+      const kept = buildings.filter((bd) => !pointInRing(ringCentroid(bd.outer), box) && !bd.outer.some((p) => pointInRing(p, box)));
+      const c = ringCentroid(nave);
+      let lot = -1, ld = Infinity;
+      parcels.forEach((p, i) => { const d = dist(ringCentroid(p.outer), c); if (d < ld) { ld = d; lot = i; } });
+      const base = { residents: 0, parcel: lot, zone: parcels[lot]?.zone ?? 0 };
+      return [
+        ...kept,
+        { ...base, outer: nave, kind: "church", roof: "gable", floors: 4, heightM: 15, footprintM2: Math.abs(ringArea(nave)) },
+        { ...base, outer: tower, kind: "church", roof: "hip", floors: 9, heightM: 30, footprintM2: 64, pitch: 4 },
+      ];
+    }
+  }
+  return buildings;
+}
+
+const dist = (p: P2, q: P2) => Math.hypot(q[0] - p[0], q[1] - p[1]);
+function segmentsCross(p: P2, q: P2, a: P2, b: P2): boolean {
+  const o = (x: P2, y: P2, z: P2) => Math.sign((y[0] - x[0]) * (z[1] - x[1]) - (y[1] - x[1]) * (z[0] - x[0]));
+  return o(p, q, a) * o(p, q, b) < 0 && o(a, b, p) * o(a, b, q) < 0;
 }

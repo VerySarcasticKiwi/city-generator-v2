@@ -20,16 +20,22 @@ export const PARCEL_FILL: Record<number, number> = {
 const LINE = 0xb9ae9c;
 /** Downtown lots with no building are surface parking, as in most small US downtowns. */
 const PARKING = 0xa3a6aa;
+/** Old-town back yards and kitchen gardens. */
+const GARDEN = 0xd3d9b4;
 /** Property lines show below this many metres per screen pixel. */
 export const LOT_LINES_MAX_MPP = 2.5;
 
 /** `ground` (browser only) is a subtle texture tile of `groundTileM` metres laid over the fills. */
-export function buildParcelLayer(parcels: Parcel[], ground?: THREE.Texture, groundTileM = 20, built?: Set<number>): { group: THREE.Group; lines: THREE.LineSegments } {
+/** `old` marks lots inside an old town, whose open ground is yards and gardens, not parking. */
+export function buildParcelLayer(
+  parcels: Parcel[], ground?: THREE.Texture, groundTileM = 20, built?: Set<number>, old?: (p: Parcel) => boolean,
+): { group: THREE.Group; lines: THREE.LineSegments } {
   const pos: number[] = [], col: number[] = [], line: number[] = [];
   const c = new THREE.Color();
   parcels.forEach((p, i) => {
-    const parking = built && !built.has(i) && (p.zone === ZONE.cbd || p.zone === ZONE.mixed);
-    c.setHex(parking ? PARKING : PARCEL_FILL[p.zone] ?? 0xeeeeee, THREE.SRGBColorSpace);
+    const garden = !!old && (p.zone === ZONE.cbd || p.zone === ZONE.mixed) && old(p);
+    const parking = !garden && built && !built.has(i) && (p.zone === ZONE.cbd || p.zone === ZONE.mixed);
+    c.setHex(garden ? GARDEN : parking ? PARKING : PARCEL_FILL[p.zone] ?? 0xeeeeee, THREE.SRGBColorSpace);
     const contour = p.outer.map(([x, y]) => new THREE.Vector2(x, y));
     const holes = p.holes.map((h) => h.map(([x, y]) => new THREE.Vector2(x, y)));
     const all = [...contour, ...holes.flat()];
