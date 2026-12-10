@@ -33,12 +33,13 @@ describe("network statistics", () => {
 
   it("counts dead ends and rates a star of many bearings as disordered", () => {
     // Two stars of nine rays, 0°, 20°, … and 10°, 30°, …: with reverse bearings every 10° bin is
-    // used once, and rays at one node stay 20° apart (above the sliver limit).
+    // used once, and rays at one node stay 20° apart (above the 12° sliver limit for arterials;
+    // local streets need 30°).
     const g = new RoadGraph();
     for (const [cx, off] of [[300, 0], [800, 10]]) {
       for (let k = 0; k < 9; k++) {
         const a = ((off + k * 20) * Math.PI) / 180;
-        g.addSegment({ x: cx, y: 500 }, { x: cx + 200 * Math.cos(a), y: 500 + 200 * Math.sin(a) }, "local");
+        g.addSegment({ x: cx, y: 500 }, { x: cx + 200 * Math.cos(a), y: 500 + 200 * Math.sin(a) }, "arterial");
       }
     }
     const s = networkStats(g, { widthM: 1100, heightM: 1000 });

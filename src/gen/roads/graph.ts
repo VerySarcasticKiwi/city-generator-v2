@@ -34,6 +34,9 @@ export interface Pt {
 export const SNAP_M = 12;
 /** Edges leaving a node closer than this angle to an existing one are rejected as duplicates. */
 export const MIN_ANGLE_RAD = (12 * Math.PI) / 180;
+/** Local streets meet other roads at 30° or more: sharper forks leave sliver lots and corners no
+ * kerb can be drawn around, and street design manuals ask for close to 90° (at least 60–75°). */
+export const LOCAL_MIN_ANGLE_RAD = (30 * Math.PI) / 180;
 const HASH_M = 100;
 
 export class RoadGraph {
@@ -132,7 +135,7 @@ export class RoadGraph {
       chain.push(v);
       return;
     }
-    if (this.tooCloseInAngle(u, v) || this.tooCloseInAngle(v, u)) return;
+    if (this.tooCloseInAngle(u, v, cls) || this.tooCloseInAngle(v, u, cls)) return;
     this.insertEdge(u, v, cls, bridge);
     chain.push(v);
   }
@@ -221,8 +224,9 @@ export class RoadGraph {
     return this.addNode(p);
   }
 
-  private tooCloseInAngle(u: number, v: number): boolean {
+  private tooCloseInAngle(u: number, v: number, cls: RoadClass): boolean {
     const U = this.nodes[u], V = this.nodes[v];
+    const min = cls === "local" ? LOCAL_MIN_ANGLE_RAD : MIN_ANGLE_RAD;
     const ang = Math.atan2(V.y - U.y, V.x - U.x);
     for (const e of this.adj[u]) {
       const ed = this.edges[e];
@@ -230,7 +234,7 @@ export class RoadGraph {
       const W = this.nodes[w];
       let d = Math.abs(Math.atan2(W.y - U.y, W.x - U.x) - ang);
       if (d > Math.PI) d = 2 * Math.PI - d;
-      if (d < MIN_ANGLE_RAD) return true;
+      if (d < (this.edges[e].cls === "local" ? min : MIN_ANGLE_RAD)) return true;
     }
     return false;
   }

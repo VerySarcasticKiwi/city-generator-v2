@@ -71,7 +71,7 @@ export const DEFAULT_PARAMS: CityParams = {
   centres: 1,
   terrainRoughness: 0.3,
   water: "river",
-  gridRegularity: 0.7,
+  gridRegularity: 0.45,
   sprawl: 0.5,
   greenShare: 0.12,
   industrialShare: 0.08,
