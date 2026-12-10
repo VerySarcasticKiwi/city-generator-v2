@@ -96,7 +96,35 @@ function addHighways(ctx: Ctx, params: CityParams): void {
       (wet[k] || !isWater(ctx.t, q.x, q.y)) &&
       grade(q, cur[k - 1]) <= Math.max(hg, grade(cur[k], cur[k - 1])) &&
       grade(q, cur[k + 1]) <= Math.max(hg, grade(cur[k], cur[k + 1])));
-    addPolyline(ctx, resample(smoothPath, STEP_M), "highway");
+    // Smoothing stops where a move would leave the bank or steepen the climb, which can leave a
+    // tight bend where the route crosses a river or drops off a bluff. Real highways ease those with
+    // a skewed bridge or a cutting, so ease any bend tighter than the design radius regardless.
+    // Easing may steepen the ground under the road up to half again its limit, and may cross
+    // rough ground no worse than it already does: how far the ground strays from a straight grade
+    // along each leg approximates the cutting or embankment the elevation pass will need.
+    const easeGrade = 1.5 * hg;
+    const relief = (a: Pt, b: Pt) => {
+      const ha = heightAt(ctx.t, a.x, a.y), hb = heightAt(ctx.t, b.x, b.y);
+      const n = Math.max(2, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 25));
+      let worst = 0;
+      for (let i = 1; i < n; i++) {
+        const u = i / n;
+        worst = Math.max(worst, Math.abs(heightAt(ctx.t, a.x + u * (b.x - a.x), a.y + u * (b.y - a.y)) - (ha + u * (hb - ha))));
+      }
+      return worst;
+    };
+    const legs = (q: Pt, k: number, cur: Pt[]) => Math.max(relief(cur[k - 1], q), relief(q, cur[k + 1]));
+    const okEase = (q: Pt, k: number, cur: Pt[]) =>
+      q.x > 0 && q.y > 0 && q.x < W && q.y < H && !(ot && insideOldTown(ot, q.x, q.y)) &&
+      grade(q, cur[k - 1]) <= Math.max(easeGrade, grade(cur[k], cur[k - 1])) &&
+      grade(q, cur[k + 1]) <= Math.max(easeGrade, grade(cur[k], cur[k + 1])) &&
+      legs(q, k, cur) <= Math.max(HIGHWAY_EASE_RELIEF_M, legs(cur[k], k, cur));
+    // Respacing eases bends fully but is not checked move by move, so keep its result only if the
+    // road can still follow the ground within freeway cut and fill depths.
+    const need = (p: Pt[]) => cutNeeded(p, (x, y) => (isWater(ctx.t, x, y) ? null : heightAt(ctx.t, x, y)), hg);
+    const full = easeBends(smoothPath, HIGHWAY_MIN_RADIUS_M, okEase, true);
+    const eased = need(full) <= Math.max(HIGHWAY_EASE_CUT_M, need(smoothPath) + 3) ? full : easeBends(smoothPath, HIGHWAY_MIN_RADIUS_M, okEase, false);
+    addPolyline(ctx, resample(chaikin(eased, 2), STEP_M), "highway");
   }
 }
 
@@ -488,6 +516,74 @@ function linkOk(g: RoadGraph, t: Terrain, p: Pt, q: Pt, max: number, blocked: (a
 }
 
 /* ---------------- Geometry helpers ---------------- */
+
+/** Highway design radius: about 450 m suits a 100 km/h design speed. Checked on the 200 m control
+ * points; corner cutting afterwards spreads each bend over its whole length. */
+export const HIGHWAY_MIN_RADIUS_M = 500;
+/** How far (m) the ground may stray from a straight grade along an eased leg. */
+const HIGHWAY_EASE_RELIEF_M = 8;
+/** Deepest cutting or embankment (m) an eased alignment may need. */
+const HIGHWAY_EASE_CUT_M = 15;
+
+/** The smallest worst-case cut or fill (m) for a profile along `p` that keeps within `maxGrade`:
+ * half the largest amount by which the ground between two points climbs faster than the grade
+ * allows. `h` gives the ground height, or null over water (bridges need no earthworks). */
+export function cutNeeded(p: Pt[], h: (x: number, y: number) => number | null, maxGrade: number): number {
+  const s: number[] = [], z: number[] = [];
+  let dist = 0;
+  for (const q of resample(p, 25).map((q, i, a) => { if (i) dist += Math.hypot(q.x - a[i - 1].x, q.y - a[i - 1].y); return { q, d: dist }; })) {
+    const v = h(q.q.x, q.q.y);
+    if (v !== null) { s.push(q.d); z.push(v); }
+  }
+  let worst = 0;
+  for (let i = 0; i < z.length; i++) for (let j = i + 1; j < z.length; j++) worst = Math.max(worst, (Math.abs(z[j] - z[i]) - maxGrade * (s[j] - s[i])) / 2);
+  return worst;
+}
+
+/** Circumradius through three points (infinite when they are in line). */
+function radius3(a: Pt, b: Pt, c: Pt): number {
+  const ab = Math.hypot(b.x - a.x, b.y - a.y), bc = Math.hypot(c.x - b.x, c.y - b.y), ca = Math.hypot(a.x - c.x, a.y - c.y);
+  const cross = Math.abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+  return cross < 1e-9 ? Infinity : (ab * bc * ca) / (2 * cross);
+}
+
+/** Relaxes only the bends tighter than `rMin` (and their neighbours, so a kink spreads out
+ * instead of moving along). With `respace`, the points are resampled to the control spacing every
+ * few rounds so a long kink keeps easing; moves are only checked before that. Endpoints stay put. */
+function easeBends(p: Pt[], rMin: number, ok: (q: Pt, k: number, cur: Pt[]) => boolean, respace: boolean): Pt[] {
+  let cur = p.map((q) => ({ ...q }));
+  for (let round = 0; round < 120; round++) {
+    const tight = new Set<number>();
+    for (let k = 1; k < cur.length - 1; k++) {
+      if (radius3(cur[k - 1], cur[k], cur[k + 1]) < rMin) for (const j of [k - 1, k, k + 1]) if (j > 0 && j < cur.length - 1) tight.add(j);
+    }
+    if (!tight.size) break;
+    const next = cur.map((q) => ({ ...q }));
+    for (const k of tight) {
+      const q = { x: 0.5 * cur[k].x + 0.25 * (cur[k - 1].x + cur[k + 1].x), y: 0.5 * cur[k].y + 0.25 * (cur[k - 1].y + cur[k + 1].y) };
+      if (ok(q, k, cur)) next[k] = q;
+    }
+    cur = respace && round % 4 === 3 ? resample(next, 200) : next;
+  }
+  return cur;
+}
+
+/** Chaikin corner cutting with fixed endpoints: each pass replaces every corner by two points a
+ * quarter of the way along its legs, halving the turn at each vertex. */
+function chaikin(p: Pt[], passes: number): Pt[] {
+  let cur = p;
+  for (let n = 0; n < passes; n++) {
+    const out: Pt[] = [cur[0]];
+    for (let k = 0; k < cur.length - 1; k++) {
+      const a = cur[k], b = cur[k + 1];
+      if (k > 0) out.push({ x: 0.75 * a.x + 0.25 * b.x, y: 0.75 * a.y + 0.25 * b.y });
+      if (k < cur.length - 2) out.push({ x: 0.25 * a.x + 0.75 * b.x, y: 0.25 * a.y + 0.75 * b.y });
+    }
+    out.push(cur[cur.length - 1]);
+    cur = out;
+  }
+  return cur;
+}
 
 /** Laplacian smoothing with fixed endpoints: each point moves halfway toward its neighbours' midpoint,
  * unless the move fails `ok` (for example, it would push a road off the shore into the water). */
