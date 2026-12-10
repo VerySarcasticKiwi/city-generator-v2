@@ -20,6 +20,7 @@ const KEYS: [keyof CityParams, string][] = [
   ["greenShare", "green"],
   ["industrialShare", "ind"],
   ["maxFloors", "floors"],
+  ["style", "style"],
 ];
 
 export interface SharedView {
@@ -34,7 +35,11 @@ export interface SharedView {
 export function encodeShare(p: CityParams, view?: SharedView): string {
   const q = new URLSearchParams();
   q.set("v", String(SHARE_VERSION));
-  for (const [key, short] of KEYS) q.set(short, String(p[key]));
+  for (const [key, short] of KEYS) {
+    // The default style is left out, so links made before styles existed still match.
+    if (key === "style" && p.style === "north-american") continue;
+    q.set(short, String(p[key]));
+  }
   if (view) {
     q.set("view", view.mode);
     q.set("at", [view.cx, view.cy].map((n) => Math.round(n)).join(","));
@@ -53,7 +58,7 @@ export function decodeShare(search: string): { params: CityParams; view?: Shared
   for (const [key, short] of KEYS) {
     const v = q.get(short);
     if (v === null) continue;
-    raw[key] = key === "water" ? v : Number(v);
+    raw[key] = key === "water" || key === "style" ? v : Number(v);
   }
   const params = normalizeParams(raw as Partial<CityParams>);
   const mode = q.get("view");

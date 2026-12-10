@@ -21,6 +21,7 @@ export const TILE: Record<string, [number, number]> = {
   "roof-shingle": [2, 2],
   "roof-gravel": [6, 6],
   asphalt: [6, 6],
+  setts: [2.4, 2.4],
   concrete: [3, 3],
   grass: [5, 5],
   ground: [20, 20],
@@ -133,6 +134,19 @@ const DRAW: Record<string, Draw> = {
     g.fillStyle = "#cfcbc4"; // expansion joints every 1.5 m
     for (let x = 0; x < w; x += m(1.5)) g.fillRect(x, 0, Math.max(1, m(0.02)), h);
     for (let y = 0; y < h; y += m(1.5)) g.fillRect(0, y, w, Math.max(1, m(0.02)));
+  },
+  // Granite setts about 10 × 20 cm in staggered courses, with dark joints.
+  setts: (g, w, h, m, rnd) => {
+    fill(g, w, h, "#6f6a64");
+    const sh = m(0.12), sw = m(0.2), gap = Math.max(1, m(0.015));
+    for (let row = 0, y = 0; y < h; row++, y += sh) {
+      for (let x = row % 2 ? -sw / 2 : 0; x < w; x += sw) {
+        const v = 215 + Math.floor(rnd() * 40);
+        g.fillStyle = `rgb(${v},${v - 4},${v - 10})`;
+        g.fillRect(x + gap, y + gap, sw - 2 * gap, sh - 2 * gap);
+      }
+    }
+    noise(g, w, h, rnd, 0.05);
   },
   grass: (g, w, h, _m, rnd) => {
     fill(g, w, h, "#ffffff");

@@ -17,7 +17,7 @@ import type { P2 } from "../../gen/geom";
 import { CORNER_RADIUS_M, CROSS_SECTIONS, DASH_M, GAP_M, LINE_W, type Surface } from "./crossSections";
 
 export type Material =
-  | "asphalt-local" | "asphalt-arterial" | "asphalt-highway"
+  | "asphalt-local" | "asphalt-arterial" | "asphalt-highway" | "asphalt-lane"
   | "sidewalk" | "verge" | "median" | "parapet"
   | "mark-white" | "mark-yellow";
 
@@ -58,7 +58,7 @@ export interface RoadGeometry {
   tris: Map<Material, number[]>;
 }
 
-const Z_CLASS: Record<RoadClass, number> = { local: 0.4, arterial: 0.43, highway: 0.5 };
+const Z_CLASS: Record<RoadClass, number> = { lane: 0.38, local: 0.4, arterial: 0.43, highway: 0.5 };
 /** Highway embankment grass: above lots and rail land, below every road surface. */
 const Z_HIGHWAY_VERGE = 0.3;
 const Z_SURFACE: Record<Surface | "junction" | "mark", number> = { verge: 0, sidewalk: 0.002, median: 0.002, asphalt: 0.004, junction: 0.005, mark: 0.008 };

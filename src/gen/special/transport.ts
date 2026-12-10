@@ -1,6 +1,7 @@
 /** Transport districts: the railway (main line, station, freight yard), the airport and the port.
  * Runs after the primary roads and before zoning, so districts and streets form around them. */
 
+import type { OldTown } from "../oldtown";
 import type { DensityField } from "../density";
 import type { Terrain } from "../terrain";
 import type { Bounds } from "../types";
@@ -27,8 +28,9 @@ export const NO_TRANSPORT: Transport = { rail: null, airport: null, port: null, 
 
 export function buildTransport(
   t: Terrain, d: DensityField, primary: RoadGraph, bounds: Bounds, population: number, rng: (name: string) => Rng,
+  ot: OldTown | null = null,
 ): { transport: Transport; roads: RoadGraph } {
-  const rail = buildRail(t, d, primary, bounds, rng("rail"));
+  const rail = buildRail(t, d, primary, bounds, rng("rail"), ot);
   const ap = buildAirport(t, d, primary, bounds, population, rail?.main ?? [], rng("airport"));
   let g = primary;
   let changed = false;

@@ -23,6 +23,7 @@ import { cellIndex } from "./roads/field";
 import { barrierTest, buildTransport, clearanceLines, nearLinesTest } from "./special/transport";
 import { frontageLines } from "./special/rail";
 import { nameCity } from "./names";
+import { insideOldTown, planOldTown } from "./oldtown";
 import { transportBuildings } from "./special/structures";
 
 interface StageContext {
@@ -89,6 +90,7 @@ export const STAGES: readonly Stage[] = [
     weight: 2,
     run: (ctx) => {
       ctx.city.density = buildDensity(ctx.city.terrain!, ctx.params, ctx.rng("density"));
+      ctx.city.oldTown = planOldTown(ctx.city.terrain!, ctx.city.density, ctx.city.bounds!, ctx.params, ctx.rng("old-town"));
     },
   },
   {
@@ -96,7 +98,7 @@ export const STAGES: readonly Stage[] = [
     label: "Laying out highways and arterials",
     weight: 6,
     run: (ctx) => {
-      const g = buildPrimaryRoads(ctx.city.terrain!, ctx.city.density!, ctx.city.bounds!, ctx.params, ctx.rng("primary-roads"));
+      const g = buildPrimaryRoads(ctx.city.terrain!, ctx.city.density!, ctx.city.bounds!, ctx.params, ctx.rng("primary-roads"), ctx.city.oldTown);
       ctx.scratch.primary = g;
       ctx.city.roads = { nodes: g.nodes, edges: g.edges };
     },
@@ -107,7 +109,7 @@ export const STAGES: readonly Stage[] = [
     weight: 3,
     run: (ctx) => {
       const c = ctx.city;
-      const { transport, roads } = buildTransport(c.terrain!, c.density!, ctx.scratch.primary!, c.bounds!, ctx.params.population, ctx.rng);
+      const { transport, roads } = buildTransport(c.terrain!, c.density!, ctx.scratch.primary!, c.bounds!, ctx.params.population, ctx.rng, c.oldTown);
       ctx.scratch.primary = roads;
       c.roads = { nodes: roads.nodes, edges: roads.edges };
       c.transport = transport;
@@ -118,7 +120,19 @@ export const STAGES: readonly Stage[] = [
     label: "Zoning districts",
     weight: 3,
     run: (ctx) => {
-      ctx.city.zoning = buildZoning(ctx.city.terrain!, ctx.city.density!, ctx.city.roads!, ctx.params, ctx.rng("zoning"), ctx.city.transport!);
+      const c = ctx.city;
+      c.zoning = buildZoning(c.terrain!, c.density!, c.roads!, ctx.params, ctx.rng("zoning"), c.transport!);
+      // An old town is all mixed use (shops below, homes above) round a downtown core: no
+      // suburbs, sheds or farmland inside the walls.
+      const ot = c.oldTown;
+      if (ot) {
+        const t = c.terrain!, z = c.zoning.zone;
+        const keep = new Set<number>([ZONE.none, ZONE.cbd, ZONE.mixed, ZONE.park, ZONE.transport]);
+        for (let j = 0; j < t.rows; j++) for (let i = 0; i < t.cols; i++) {
+          const k = j * t.cols + i;
+          if (!keep.has(z[k]) && insideOldTown(ot, (i + 0.5) * t.cellM, (j + 0.5) * t.cellM)) z[k] = ZONE.mixed;
+        }
+      }
     },
   },
   {
@@ -133,6 +147,7 @@ export const STAGES: readonly Stage[] = [
           blocked: barrierTest(c.transport!.barriers),
           near: nearLinesTest(clearanceLines(c.transport!)),
           frontage: c.transport!.rail ? frontageLines(c.transport!.rail) : [],
+          oldTown: c.oldTown,
         },
       );
       c.roads = { nodes: g.nodes, edges: g.edges };
@@ -155,7 +170,9 @@ export const STAGES: readonly Stage[] = [
         const zz = plain(x, y);
         return zz === ZONE.industrial ? 150 : zz === ZONE.commercial ? 90 : EDGE_LOT_DEPTH_M;
       };
-      c.blocks = buildBlocks(ctx.scratch.streets!, c.transport!.reserved, c.bounds!, edgeDepth);
+      // The market square is paved open space, not lots.
+      const held = c.oldTown ? [...c.transport!.reserved, c.oldTown.square] : c.transport!.reserved;
+      c.blocks = buildBlocks(ctx.scratch.streets!, held, c.bounds!, edgeDepth);
       // Lots carved beside the tracks or the airfield take the neighbouring district's zone
       // (industry if there is none): the transport zone itself holds no private lots.
       const zoneAt = (x: number, y: number) => {

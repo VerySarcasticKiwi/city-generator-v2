@@ -1,7 +1,9 @@
 /** City parameters: one typed object shared by the UI and the worker. */
 
 export type WaterMode = "none" | "river" | "coast" | "lake";
-export type CityStyle = "north-american";
+/** "european": the town grew from a walled old town (narrow organic lanes, a market square and a
+ * ring road on the line of the old walls), as in Quebec City or Old Montreal. */
+export type CityStyle = "north-american" | "european";
 
 export interface CityParams {
   seed: number;
@@ -61,6 +63,11 @@ export const WATER_OPTIONS: readonly { value: WaterMode; label: string }[] = [
   { value: "lake", label: "Lake" },
 ];
 
+export const STYLE_OPTIONS: readonly { value: CityStyle; label: string }[] = [
+  { value: "north-american", label: "North American" },
+  { value: "european", label: "Old town (European core)" },
+];
+
 export const MAX_SEED = 2 ** 32 - 1;
 
 export const DEFAULT_PARAMS: CityParams = {
@@ -98,7 +105,7 @@ export function normalizeParams(input: Partial<CityParams>): CityParams {
   const seed = Number(p.seed);
   p.seed = Number.isFinite(seed) ? clamp(Math.floor(seed), 0, MAX_SEED) : DEFAULT_PARAMS.seed;
   if (!WATER_OPTIONS.some((o) => o.value === p.water)) p.water = DEFAULT_PARAMS.water;
-  p.style = "north-american";
+  if (!STYLE_OPTIONS.some((o) => o.value === p.style)) p.style = DEFAULT_PARAMS.style;
   return p;
 }
 

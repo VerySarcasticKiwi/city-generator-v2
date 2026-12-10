@@ -28,6 +28,8 @@ import { RoadGraph, filterEdges, keepComponentNear, projT, segIntersect, type Pt
 import { dominantAngle, extractFaces, ringCrossings } from "./faces";
 import { assignElevations } from "./elevation";
 import { LATTICE_M } from "./primary";
+import { oldTownLanes, type OldTown } from "../oldtown";
+import { pointInRing } from "../buildings";
 
 /** All grid districts share one lattice module, an eighth of the arterial spacing (about 100 m),
  * so streets line up across district boundaries and with the arterial grid. Each zone keeps every
@@ -70,6 +72,8 @@ interface Ctx {
   origin: Pt;
   /** Railway and airfield lines that streets may not cross. */
   blocked: (a: Pt, b: Pt) => boolean;
+  /** True well inside an old town's walls (more than 15 m in), where only lanes go. */
+  inOld: (p: Pt) => boolean;
 }
 
 /** What the railway, airport and port ask of the street layout. */
@@ -80,6 +84,8 @@ export interface StreetLimits {
   near?: (p: Pt, r: number) => boolean;
   /** Candidate centrelines for streets alongside the tracks. */
   frontage?: Pt[][];
+  /** An old town: laid out in its own lanes, and no ordinary street goes inside its walls. */
+  oldTown?: OldTown | null;
 }
 
 export function buildLocalStreets(
@@ -87,7 +93,14 @@ export function buildLocalStreets(
   limits: StreetLimits = {},
 ): RoadGraph {
   const blocked = limits.blocked ?? (() => false);
-  const ctx: Ctx = { t, z: zoning, g: primary, W: bounds.widthM, H: bounds.heightM, rng, params, origin: d.centres[0], blocked };
+  const ot = limits.oldTown ?? null;
+  // The walls pulled in 15 m toward the centre, so streets from outside can still meet the ring road.
+  const core = ot ? ot.outline.map(([x, y]): [number, number] => {
+    const dx = x - ot.centre[0], dy = y - ot.centre[1], l = Math.hypot(dx, dy) || 1;
+    return [x - (15 * dx) / l, y - (15 * dy) / l];
+  }) : null;
+  const inOld = (p: Pt) => !!core && pointInRing([p.x, p.y], core);
+  const ctx: Ctx = { t, z: zoning, g: primary, W: bounds.widthM, H: bounds.heightM, rng, params, origin: d.centres[0], blocked, inOld };
   const r = params.gridRegularity;
   const regions = primaryRegions(primary, bounds);
 
@@ -95,6 +108,14 @@ export function buildLocalStreets(
   if (r >= 0.5) gridZones.add(ZONE.resLow);
   if (r >= 0.85) gridZones.add(ZONE.suburban);
   const wobble = new Noise2D(rng);
+  // The old town's lanes go in first: they are the oldest streets.
+  if (ot) {
+    oldTownLanes(ot, rng, (a, b) => {
+      if (segmentWet(t, a, b) || blocked(a, b)) return false;
+      ctx.g.addSegment(a, b, "lane");
+      return true;
+    });
+  }
   // The streets along the tracks go in first, so the grid gives way to them rather than the
   // other way round.
   for (const line of limits.frontage ?? []) addFrontage(ctx, line);
@@ -212,6 +233,7 @@ function addStretches(ctx: Ctx, pts: Pt[], dir: Pt, zoneOk: (p: Pt) => boolean):
 
 /** Adds a local street segment unless it would cross a highway, water, the railway or an airfield. */
 function addLocal(ctx: Ctx, a: Pt, b: Pt): number[] | null {
+  if (ctx.inOld(a) || ctx.inOld(b) || ctx.inOld({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })) return null;
   if (segmentWet(ctx.t, a, b) || crossesHighway(ctx.g, a, b) || ctx.blocked(a, b)) return null;
   // Ends snap onto nearby nodes, which can move them across the tracks where the line bends.
   if (ctx.blocked(ctx.g.snapTarget(a), ctx.g.snapTarget(b))) return null;
