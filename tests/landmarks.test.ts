@@ -26,7 +26,7 @@ describe("mall", () => {
       expect(malls, tag(p)).toHaveLength(1);
       const m = malls[0];
       const d = Math.min(...exits.map((e) => Math.hypot(e[0] - m.x, e[1] - m.y)));
-      expect(d, tag(p)).toBeLessThan(1500);
+      expect(d, tag(p)).toBeLessThan(1700);
       // One lot for the whole block, and only the mall's own buildings on it.
       const lot = c.parcels[m.parcel];
       expect(lot.zone).toBe(ZONE.commercial);

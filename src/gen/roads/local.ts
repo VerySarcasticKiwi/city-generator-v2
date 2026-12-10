@@ -87,6 +87,9 @@ export interface StreetLimits {
   frontage?: Pt[][];
   /** An old town: laid out in its own lanes, and no ordinary street goes inside its walls. */
   oldTown?: OldTown | null;
+  /** Streets of the town's own, added once the layout is done and before elevations (the
+   * campus drive). */
+  finish?: (g: RoadGraph) => void;
 }
 
 export function buildLocalStreets(
@@ -131,6 +134,7 @@ export function buildLocalStreets(
   let g = ctx.g;
   if (limits.near) g = trimNear(g, limits.near);
   g = keepComponentNear(pruneOpenCountry(pruneStubs(g, ctx.W, ctx.H), ctx), ctx.origin);
+  limits.finish?.(g);
   assignElevations(g, t);
   return g;
 }

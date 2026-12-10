@@ -15,7 +15,8 @@ const CASES: Partial<CityParams>[] = Array.from({ length: 6 }, (_, i) => ({
   maxFloors: [8, 25, 50][(i + 1) % 3],
   centres: 1 + (i % 2),
 }));
-// Lot buildings only; the depot, terminal and hangars (parcel -1) are covered in transport.test.ts.
+// Lot buildings only; the depot, terminal and hangars (parcel -1) are covered in transport.test.ts,
+// the campus buildings in campus.test.ts.
 const cities = CASES.map((p) => {
   const c = generateCity({ ...DEFAULT_PARAMS, ...p });
   return { p, c: { ...c, buildings: c.buildings.filter((b) => b.parcel >= 0) } };
@@ -45,7 +46,8 @@ describe("buildings", () => {
   it("houses exactly the population at a realistic floor area per person", () => {
     for (const { p, c } of cities) {
       const residents = c.buildings.reduce((s, b) => s + b.residents, 0);
-      expect(residents, tag(p)).toBeCloseTo(c.params.population, 0);
+      // Students in the campus residence halls (not on lots) make up the rest.
+      expect(residents + (c.campus?.beds ?? 0), tag(p)).toBeCloseTo(c.params.population, 0);
       const homes = c.buildings.filter((b) => b.residents > 0);
       const gfa = homes.reduce((s, b) => s + b.footprintM2 * b.floors, 0);
       // US homes: about 60 to 80 m² per person; apartments about 40 to 50.

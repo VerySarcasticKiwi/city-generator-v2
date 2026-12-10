@@ -142,7 +142,7 @@ export function nightLights(city: City): Light[] {
   return out;
 }
 
-const SPILL: Partial<Record<string, number>> = { mall: 0.16, garage: 0.08, stadium: 0.22, arena: 0.14, theatre: 0.14, retail: 0.12, office: 0.1, mixed: 0.08, terminal: 0.12, station: 0.1, apartment: 0.04, church: 0.08 };
+const SPILL: Partial<Record<string, number>> = { mall: 0.16, garage: 0.08, stadium: 0.22, arena: 0.14, theatre: 0.14, college: 0.06, dorm: 0.05, retail: 0.12, office: 0.1, mixed: 0.08, terminal: 0.12, station: 0.1, apartment: 0.04, church: 0.08 };
 
 function centroid(r: Ring): P2 {
   let x = 0, y = 0;
@@ -265,6 +265,7 @@ const WINDOW_GLOW: Record<string, { color: number; lit: number; byFloor: number;
   "facade-retail": { color: 0xffeccc, lit: 0.85, byFloor: 0, gain: 0.85 },
   "facade-townhouse": { color: 0xffbc70, lit: 0.45, byFloor: 0.2, gain: 0.8 },
   "facade-stone": { color: 0xffb860, lit: 0.9, byFloor: 1, gain: 0.7 },
+  "facade-college": { color: 0xffd9a0, lit: 0.35, byFloor: 0.5, gain: 0.7 },
   "facade-garage": { color: 0xfff1d6, lit: 1, byFloor: 1, gain: 0.5 },
   "facade-mall": { color: 0xffeccc, lit: 0.9, byFloor: 1, gain: 0.85 },
 };

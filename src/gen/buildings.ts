@@ -22,6 +22,8 @@ export type BuildingKind =
   | "townhouse" | "church"
   // Landmarks (special/landmarks.ts).
   | "mall" | "garage" | "stadium" | "arena" | "theatre"
+  // University campus (special/campus.ts): academic halls, library and tower; residence halls.
+  | "college" | "dorm"
   // Transport structures (special/structures.ts), not on private lots.
   | "station" | "terminal" | "hangar";
 export type RoofKind = "flat" | "gable" | "hip";

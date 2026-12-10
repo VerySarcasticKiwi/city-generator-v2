@@ -347,6 +347,7 @@ export function nameCity(city: City, rng: Rng): CityNames {
     // The numbered and lettered runs belong to the old town grid around downtown.
     const m = mid(c);
     if (Math.hypot(m[0] - centre.x, m[1] - centre.y) > GRID_CORE_M) continue;
+    if (city.campus && pointInRing(m, city.campus.site)) continue; // the campus drive has its own name
     const b = bearingOf(c);
     let d = (((b - theta) * 180) / Math.PI) % 180;
     if (d < 0) d += 180;
@@ -458,6 +459,7 @@ export function nameCity(city: City, rng: Rng): CityNames {
       : curvy ? nm.pick(["Dr", "Dr", "Way", "Ln", "Trl"])
       : zone === ZONE.rural ? nm.pick(["Rd", "Ln"])
       : nm.pick(["St", "St", "Ave", "Ln", "Dr", "Way"]);
+    if (!name && city.campus && pointInRing(m, city.campus.site)) name = nm.take(() => nm.pick(["University Dr", "Campus Dr", "College Ave", "University Ave"]), 8);
     if (!name && zone === ZONE.industrial) name = nm.take(() => `${nm.pick(INDUSTRY)} ${suffix}`);
     if (!name && heightAt(t, m[0], m[1]) > highGround && nm.chance(0.5)) {
       name = nm.take(() => `${nm.pick(["Summit", "Ridge", "Vista", "Hilltop", "Skyline", "Overlook", "Crest", "Highland"])} ${suffix}`);
@@ -506,6 +508,11 @@ export function nameCity(city: City, rng: Rng): CityNames {
       const name = nm.pick([`${cityName} Performing Arts Center`, "Orpheum Theatre", `${nm.pick(SURNAMES)} Hall`, `${cityName} Opera House`, "Paramount Theatre"]);
       places.push({ name, kind: "landmark", x: l.x, y: l.y, sizeM: 120 });
     }
+  }
+  if (city.campus) {
+    const s = nm.pick(SURNAMES);
+    const name = nm.pick([`${cityName} State University`, `University of ${cityName}`, `${s} University`, `${s} College`]);
+    places.push({ name, kind: "landmark", x: city.campus.x, y: city.campus.y, sizeM: 500 });
   }
   // Churches: one label per building pair (nave + steeple), at the nave.
   const churchNames = ["First Baptist Church", "St. Mary's Church", "Grace Lutheran Church", "First Methodist Church",

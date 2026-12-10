@@ -50,7 +50,7 @@ describe("zoning", () => {
       let bad = 0;
       c.zoning.zone.forEach((z, k) => {
         const land = c.terrain.water[k] === WATER.land;
-        if (land ? z < ZONE.cbd || z > ZONE.transport : z !== ZONE.none) bad++;
+        if (land ? z < ZONE.cbd || z > ZONE.campus : z !== ZONE.none) bad++;
       });
       expect(bad, tag(p)).toBe(0);
     }

@@ -196,7 +196,7 @@ describe("airport", () => {
 
   it("adds a depot, terminal and hangars at true size", () => {
     for (const { p, c: full } of cities) {
-      const special = full.buildings.filter((b) => b.parcel < 0);
+      const special = full.buildings.filter((b) => b.parcel < 0 && b.zone === ZONE.transport);
       expect(special.filter((b) => b.kind === "station").length, tag(p)).toBe(full.transport.rail?.station ? 1 : 0);
       if (full.transport.airport) {
         const term = special.find((b) => b.kind === "terminal")!;
