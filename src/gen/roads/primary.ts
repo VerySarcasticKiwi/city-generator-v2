@@ -15,7 +15,7 @@ import type { Rng } from "../rng";
 import { Noise2D } from "../noise";
 import { ROAD_SPECS, type RoadClass } from "./classes";
 import { densityAt, heightAt, isWater, segmentWet } from "./field";
-import { RoadGraph, components, keepComponentNear, type Pt } from "./graph";
+import { RoadGraph, components, filterEdges, keepComponentNear, segIntersect, type Pt } from "./graph";
 import { resample, route, smooth } from "./route";
 import { assignElevations } from "./elevation";
 
@@ -46,6 +46,8 @@ export function buildPrimaryRoads(t: Terrain, d: DensityField, bounds: Bounds, p
   else addRadial(ctx, params);
   let g = connectCentres(ctx);
   g = keepMainComponent(g, ctx);
+  // Roads run on to each centre, which may be a dead end by design.
+  g = tidyArterialEnds(g, t, ctx.W, ctx.H, undefined, d.centres);
   assignElevations(g, t);
   return g;
 }
@@ -319,6 +321,121 @@ function connectCentres(ctx: Ctx): RoadGraph {
 /** Drops stray fragments that never joined the main network. */
 function keepMainComponent(g: RoadGraph, ctx: Ctx): RoadGraph {
   return keepComponentNear(g, ctx.d.centres[0]);
+}
+
+/* ---------------- Dead ends ---------------- */
+
+/** Arterial overshoots shorter than this past the last junction are removed. */
+export const ARTERIAL_STUB_M = 300;
+/** Farthest an arterial dead end is carried on to meet another arterial, metres. */
+export const ARTERIAL_LINK_M = 900;
+
+/** Arterials in North American towns end at another major road or run on out of town; they do not
+ * stop in the middle of a neighbourhood. Where a lattice line or radial ran out (steep ground,
+ * thin density, a crossing it could not make), its loose end is carried on to the nearest
+ * arterial ahead of it (within 60° of its heading, on dry, passable ground). If there is none, a
+ * short overshoot past a junction is removed back to that junction, and a longer spur is kept. Ends at the map
+ * edge continue beyond it and are left alone, as are ends listed in `keep` (gate roads).
+ * `blocked` rejects links that would cross a fence. */
+export function tidyArterialEnds(
+  g: RoadGraph, t: Terrain, W: number, H: number,
+  blocked: (a: Pt, b: Pt) => boolean = () => false, keep: Pt[] = [],
+): RoadGraph {
+  const max = ROAD_SPECS.arterial.maxGrade * 0.8;
+  // Ends this close to the map edge read as roads running on beyond it.
+  const margin = 100;
+  const kept = (n: { x: number; y: number }) => keep.some((k) => Math.hypot(k.x - n.x, k.y - n.y) < 5);
+  for (let pass = 0; pass < 6; pass++) {
+    const deg = new Uint16Array(g.nodes.length);
+    for (const e of g.edges) { deg[e.a]++; deg[e.b]++; }
+    const drop = new Set<number>();
+    let linked = false;
+    const ends: number[] = [];
+    g.nodes.forEach((n, v) => {
+      if (deg[v] !== 1) return;
+      if (n.x < margin || n.y < margin || n.x > W - margin || n.y > H - margin) return;
+      if (kept(n)) return;
+      if (g.edges[g.adj[v][0]].cls !== "arterial") return;
+      ends.push(v);
+    });
+    for (const v of ends) {
+      if (g.adj[v].length !== 1) continue; // already linked this pass
+      // Walk back along the arterial to the first junction.
+      const chain: number[] = [];
+      const chainNodes = new Set<number>([v]);
+      let at = v, prev = -1, len = 0;
+      while (true) {
+        const k = g.adj[at].find((e) => e !== prev);
+        if (k === undefined) break;
+        const e = g.edges[k];
+        if (e.cls !== "arterial") break;
+        const next = e.a === at ? e.b : e.a;
+        len += Math.hypot(g.nodes[next].x - g.nodes[at].x, g.nodes[next].y - g.nodes[at].y);
+        chain.push(k);
+        prev = k;
+        at = next;
+        chainNodes.add(at);
+        if (g.adj[at].length !== 2 || kept(g.nodes[at])) break;
+      }
+      const P = g.nodes[v];
+      const back = g.nodes[g.edges[chain[0]].a === v ? g.edges[chain[0]].b : g.edges[chain[0]].a];
+      const bl = Math.hypot(P.x - back.x, P.y - back.y) || 1;
+      const dir = { x: (P.x - back.x) / bl, y: (P.y - back.y) / bl };
+      // Recently walked nodes (up to 1 km back) are not link targets.
+      let best: { q: Pt; score: number } | null = null;
+      const R = ARTERIAL_LINK_M;
+      for (const k of g.edgesNear(P.x - R, P.y - R, P.x + R, P.y + R)) {
+        const e = g.edges[k];
+        if (e.cls !== "arterial") continue;
+        for (const n of [e.a, e.b]) {
+          if (chainNodes.has(n) || g.adj[n].some((x) => g.edges[x].cls === "highway")) continue;
+          const Q = g.nodes[n];
+          const d = Math.hypot(Q.x - P.x, Q.y - P.y);
+          if (d > R || d < 1) continue;
+          const cos = ((Q.x - P.x) * dir.x + (Q.y - P.y) * dir.y) / d;
+          if (cos < 0.5) continue;
+          const score = d * (2 - cos);
+          if (best && score >= best.score) continue;
+          if (!linkOk(g, t, P, Q, max, blocked)) continue;
+          best = { q: { x: Q.x, y: Q.y }, score };
+        }
+      }
+      if (best) {
+        const pts = resample([{ x: P.x, y: P.y }, best.q], STEP_M);
+        for (let k = 0; k < pts.length - 1; k++) {
+          const ids = g.addSegment(pts[k], pts[k + 1], "arterial");
+          // Snapping can shift a piece; mark what actually ends up over water as bridge.
+          for (let j = 0; j + 1 < ids.length; j++) {
+            const e = g.adj[ids[j]].find((x) => g.edges[x].a === ids[j + 1] || g.edges[x].b === ids[j + 1]);
+            if (e !== undefined && g.edges[e].cls === "arterial") g.edges[e].bridge = segmentWet(t, g.nodes[ids[j]], g.nodes[ids[j + 1]]);
+          }
+        }
+        linked = true;
+        continue;
+      }
+      // Unlinked: a short overshoot is removed; a longer spur is kept as the start of a country road.
+      if (len < ARTERIAL_STUB_M) chain.forEach((k) => drop.add(k));
+    }
+    if (drop.size) g = filterEdges(g, (k) => !drop.has(k));
+    if (!drop.size && !linked) break;
+  }
+  return g;
+}
+
+/** A straight arterial link from p to q: dry, within the grade limit every 50 m, crossing no
+ * highway and no fence. */
+function linkOk(g: RoadGraph, t: Terrain, p: Pt, q: Pt, max: number, blocked: (a: Pt, b: Pt) => boolean): boolean {
+  if (segmentWet(t, p, q) || blocked(p, q)) return false;
+  const pts = resample([p, q], 20);
+  for (let k = 1; k < pts.length; k++) {
+    const a = pts[k - 1], b = pts[k];
+    if (Math.abs(heightAt(t, a.x, a.y) - heightAt(t, b.x, b.y)) / Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)) > max) return false;
+  }
+  for (const k of g.edgesNear(Math.min(p.x, q.x), Math.min(p.y, q.y), Math.max(p.x, q.x), Math.max(p.y, q.y))) {
+    const e = g.edges[k];
+    if (e.cls === "highway" && segIntersect(p, q, g.nodes[e.a], g.nodes[e.b])) return false;
+  }
+  return true;
 }
 
 /* ---------------- Geometry helpers ---------------- */

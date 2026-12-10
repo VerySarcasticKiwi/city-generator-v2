@@ -187,6 +187,23 @@ export class RoadGraph {
   }
 
   /** Snaps to a node, else onto an edge (splitting it), else makes a new node. */
+  /** Where `addSegment` would put an end given at p (an existing node, a point on an edge, or p). */
+  snapTarget(p: Pt): Pt {
+    const n = this.nearestNode(p, SNAP_M);
+    if (n >= 0) return { x: this.nodes[n].x, y: this.nodes[n].y };
+    let bd = SNAP_M, bp: Pt = p;
+    for (const e of this.edgesNear(p.x - SNAP_M, p.y - SNAP_M, p.x + SNAP_M, p.y + SNAP_M)) {
+      const ed = this.edges[e];
+      const C = this.nodes[ed.a], D = this.nodes[ed.b];
+      const t = projT(C, D, p);
+      if (t <= 0 || t >= 1) continue;
+      const x = C.x + t * (D.x - C.x), y = C.y + t * (D.y - C.y);
+      const d = Math.hypot(x - p.x, y - p.y);
+      if (d < bd) { bd = d; bp = { x, y }; }
+    }
+    return bp;
+  }
+
   private snapPoint(p: Pt): number {
     const n = this.nearestNode(p, SNAP_M);
     if (n >= 0) return n;

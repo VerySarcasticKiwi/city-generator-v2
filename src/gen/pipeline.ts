@@ -20,7 +20,8 @@ import { buildCityTrees, buildParks } from "./special/parks";
 import { WATER } from "./terrain";
 import { ZONE } from "./zoning";
 import { cellIndex } from "./roads/field";
-import { barrierTest, buildTransport } from "./special/transport";
+import { barrierTest, buildTransport, clearanceLines, nearLinesTest } from "./special/transport";
+import { frontageLines } from "./special/rail";
 import { transportBuildings } from "./special/structures";
 
 interface StageContext {
@@ -127,7 +128,11 @@ export const STAGES: readonly Stage[] = [
       const c = ctx.city;
       const g = buildLocalStreets(
         ctx.scratch.primary!, c.terrain!, c.density!, c.zoning!, c.bounds!, ctx.params, ctx.rng("local-streets"),
-        barrierTest(c.transport!.barriers),
+        {
+          blocked: barrierTest(c.transport!.barriers),
+          near: nearLinesTest(clearanceLines(c.transport!)),
+          frontage: c.transport!.rail ? frontageLines(c.transport!.rail) : [],
+        },
       );
       c.roads = { nodes: g.nodes, edges: g.edges };
       ctx.scratch.streets = g;

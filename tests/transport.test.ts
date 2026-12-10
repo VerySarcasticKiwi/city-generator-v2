@@ -5,7 +5,8 @@ import { pointInRing } from "../src/gen/buildings";
 import { segIntersect } from "../src/gen/roads/graph";
 import { heightAt, isWater } from "../src/gen/roads/field";
 import { ZONE } from "../src/gen/zoning";
-import { RAIL_MAX_GRADE } from "../src/gen/special/rail";
+import { FRONTAGE_OFFSET_M, RAIL_MAX_GRADE, STATION_PLAZA_DEPTH_M } from "../src/gen/special/rail";
+import { CLEARANCE_M } from "../src/gen/roads/local";
 import { RUNWAY_MAX_GRADE, airportLayout } from "../src/gen/special/airport";
 import { WATER } from "../src/gen/terrain";
 
@@ -60,6 +61,48 @@ describe("railway", () => {
       }
       expect(crossed.has("local"), tag(p)).toBe(false);
       for (const x of c.transport.rail!.crossings) expect(x.kind === "level" || x.kind === "overpass").toBe(true);
+    }
+  });
+
+  it("keeps cul-de-sacs clear of the tracks, with streets meeting the line at a street alongside it", () => {
+    for (const { p, c } of cities) {
+      const m = c.transport.rail!.main;
+      const { nodes, edges } = c.roads;
+      const deg = new Map<number, string[]>();
+      for (const e of edges) for (const v of [e.a, e.b]) deg.set(v, [...(deg.get(v) ?? []), e.cls]);
+      const toTrack = (q: { x: number; y: number }) => {
+        let best = Infinity;
+        for (let k = 0; k < m.length - 1; k++) best = Math.min(best, distToSeg(q, m[k], m[k + 1]));
+        return best;
+      };
+      let alongside = 0;
+      for (const [v, cls] of deg) {
+        if (cls.length === 1 && cls[0] === "local") expect(toTrack(nodes[v]), tag(p)).toBeGreaterThanOrEqual(CLEARANCE_M);
+      }
+      for (const e of edges) {
+        if (e.cls !== "local") continue;
+        const d = toTrack({ x: (nodes[e.a].x + nodes[e.b].x) / 2, y: (nodes[e.a].y + nodes[e.b].y) / 2 });
+        if (Math.abs(d - FRONTAGE_OFFSET_M) < 3) alongside++;
+      }
+      expect(alongside, tag(p)).toBeGreaterThan(0);
+    }
+  });
+
+  it("fronts the station forecourt on a street", () => {
+    for (const { p, c } of cities) {
+      const st = c.transport.rail!.station;
+      if (!st) continue;
+      const v = [-st.dir[1], st.dir[0]];
+      const { nodes, edges } = c.roads;
+      let front = 0;
+      for (const e of edges) {
+        const a = nodes[e.a], b = nodes[e.b];
+        const q = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        const s = (q.x - st.centre[0]) * st.dir[0] + (q.y - st.centre[1]) * st.dir[1];
+        const t = (q.x - st.centre[0]) * v[0] + (q.y - st.centre[1]) * v[1];
+        if (Math.abs(s) < 110 && Math.abs(Math.abs(t) - (STATION_PLAZA_DEPTH_M + 9)) < 4) front++;
+      }
+      expect(front, tag(p)).toBeGreaterThan(0);
     }
   });
 
@@ -205,3 +248,10 @@ describe("port", () => {
     }
   });
 });
+
+function distToSeg(p: { x: number; y: number }, a: { x: number; y: number }, b: { x: number; y: number }): number {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const l2 = dx * dx + dy * dy;
+  const u = l2 ? Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0;
+  return Math.hypot(a.x + u * dx - p.x, a.y + u * dy - p.y);
+}

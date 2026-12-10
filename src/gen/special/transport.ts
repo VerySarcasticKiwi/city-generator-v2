@@ -7,6 +7,7 @@ import type { Bounds } from "../types";
 import type { Rng } from "../rng";
 import { RoadGraph, filterEdges, segIntersect, type Pt } from "../roads/graph";
 import { assignElevations } from "../roads/elevation";
+import { tidyArterialEnds } from "../roads/primary";
 import type { P2, Ring } from "../geom";
 import { buildRail, corridorChunks, RAIL_ROW_M, type Rail, type RoadCrossing } from "./rail";
 import { buildAirport, type Airport } from "./airport";
@@ -42,7 +43,14 @@ export function buildTransport(
     if (pr.access) g.addSegment(pr.access[0], pr.access[1], "arterial");
     changed = true;
   }
-  if (changed) assignElevations(g, t);
+  if (changed) {
+    // Arterials cut by the airfield or the port are trimmed or linked onward like any other loose end.
+    const fences = [ap?.airport.site, pr?.port.site].filter((r): r is Ring => !!r);
+    const fenceLines: [Pt, Pt][] = fences.flatMap((r) => r.map((p, k): [Pt, Pt] => [pt(p), pt(r[(k + 1) % r.length])]));
+    const gates = [ap?.access, pr?.access].flatMap((a) => (a ? [a[0], a[1]] : []));
+    g = tidyArterialEnds(g, t, bounds.widthM, bounds.heightM, barrierTest(fenceLines), [...gates, ...d.centres]);
+    assignElevations(g, t);
+  }
   if (rail) rail.crossings = crossings(g, rail);
 
   const reserved: Ring[] = [];
@@ -79,6 +87,45 @@ function crossings(g: RoadGraph, rail: Rail): RoadCrossing[] {
     }
   }
   return out;
+}
+
+/** Lines a cul-de-sac must keep clear of: the tracks, the airfield and port fences, and the edges of
+ * the station forecourt and freight yard. */
+export function clearanceLines(tr: Transport): [Pt, Pt][] {
+  const out = [...tr.barriers];
+  for (const r of [tr.rail?.station?.plaza, tr.rail?.yard]) {
+    if (r) for (let k = 0; k < r.length; k++) out.push([pt(r[k]), pt(r[(k + 1) % r.length])]);
+  }
+  return out;
+}
+
+/** Fast test for "is p within r of any of these lines", via a 200 m hash grid. */
+export function nearLinesTest(lines: [Pt, Pt][]): (p: Pt, r: number) => boolean {
+  if (!lines.length) return () => false;
+  const C = 200;
+  const grid = new Map<string, number[]>();
+  lines.forEach(([a, b], k) => {
+    for (let i = Math.floor(Math.min(a.x, b.x) / C); i <= Math.floor(Math.max(a.x, b.x) / C); i++)
+      for (let j = Math.floor(Math.min(a.y, b.y) / C); j <= Math.floor(Math.max(a.y, b.y) / C); j++) {
+        const key = `${i},${j}`;
+        let l = grid.get(key);
+        if (!l) grid.set(key, (l = []));
+        l.push(k);
+      }
+  });
+  return (p, r) => {
+    for (let i = Math.floor((p.x - r) / C); i <= Math.floor((p.x + r) / C); i++)
+      for (let j = Math.floor((p.y - r) / C); j <= Math.floor((p.y + r) / C); j++)
+        for (const k of grid.get(`${i},${j}`) ?? []) if (distToSeg(p, lines[k][0], lines[k][1]) < r) return true;
+    return false;
+  };
+}
+
+function distToSeg(p: Pt, a: Pt, b: Pt): number {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const l2 = dx * dx + dy * dy;
+  const u = l2 ? Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0;
+  return Math.hypot(a.x + u * dx - p.x, a.y + u * dy - p.y);
 }
 
 /** Fast test for "does segment ab cross a barrier line", via a 200 m hash grid. */

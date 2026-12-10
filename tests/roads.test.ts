@@ -6,7 +6,7 @@ import { RoadGraph, checkPlanarity, components, zFor } from "../src/gen/roads/gr
 import { heightAt, isWater } from "../src/gen/roads/field";
 import { relaxGrades } from "../src/gen/roads/elevation";
 import type { City } from "../src/gen/types";
-import { URBAN_DENSITY } from "../src/gen/roads/primary";
+import { ARTERIAL_STUB_M, URBAN_DENSITY } from "../src/gen/roads/primary";
 
 const WATERS: WaterMode[] = ["none", "river", "coast", "lake"];
 /** 50 varied cities: every water option, a spread of terrain, regularity, size and centres. */
@@ -99,13 +99,48 @@ describe("primary road network over 50 cities", () => {
       }, 0) / 1000;
       const side = Math.sqrt(p.areaKm2!);
       expect(km("highway"), JSON.stringify(p)).toBeGreaterThan(side * 0.9);
-      // Real US urban arterial density is roughly 1 to 3 km per km² of built-up land.
+      // Real US urban arterial density is roughly 1 to 3 km per km² of built-up land. Small, steep
+      // towns sit lower (0.67 for seed 1049 once arterial overshoots past junctions are trimmed).
       const cellKm2 = (c.terrain.cellM / 1000) ** 2;
       let urbanKm2 = 0;
       for (const v of c.density.people) if (v / cellKm2 >= URBAN_DENSITY) urbanKm2 += cellKm2;
       const perUrban = km("arterial") / Math.max(1, urbanKm2);
-      expect(perUrban, JSON.stringify(p)).toBeGreaterThan(0.7);
+      expect(perUrban, JSON.stringify(p)).toBeGreaterThan(0.65);
       expect(perUrban, JSON.stringify(p)).toBeLessThan(5);
+    }
+  });
+
+  it("never leaves an arterial stub poking past a junction", () => {
+    for (const { p, c } of cities) {
+      const { nodes, edges } = c.roads;
+      const W = c.bounds.widthM, H = c.bounds.heightM;
+      // Measured along the primary network: local streets joining an arterial are not junctions here.
+      const adj: number[][] = nodes.map(() => []);
+      const all = new Uint16Array(nodes.length);
+      edges.forEach((e, k) => { all[e.a]++; all[e.b]++; if (e.cls !== "local") { adj[e.a].push(k); adj[e.b].push(k); } });
+      nodes.forEach((n, v) => {
+        if (all[v] !== 1 || adj[v].length !== 1 || edges[adj[v][0]].cls !== "arterial") return;
+        if (n.x < 100 || n.y < 100 || n.x > W - 100 || n.y > H - 100) return;
+        if (c.density.centres.some((q) => Math.hypot(q.x - n.x, q.y - n.y) < 5)) return;
+        let at = v, prev = -1, len = 0;
+        while (true) {
+          const k = adj[at].find((e) => e !== prev);
+          if (k === undefined || edges[k].cls !== "arterial") break;
+          const next = edges[k].a === at ? edges[k].b : edges[k].a;
+          len += Math.hypot(nodes[next].x - nodes[at].x, nodes[next].y - nodes[at].y);
+          prev = k;
+          at = next;
+          if (adj[at].length !== 2) break;
+        }
+        // Gate roads into the airport and port end at the gate by design.
+        const gate = [c.transport.airport?.site, c.transport.port?.site].some((r) => r && r.some((a, i) => {
+          const b = r[(i + 1) % r.length];
+          const dx = b[0] - a[0], dy = b[1] - a[1];
+          const u = Math.min(1, Math.max(0, ((n.x - a[0]) * dx + (n.y - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+          return Math.hypot(a[0] + u * dx - n.x, a[1] + u * dy - n.y) < 50;
+        }));
+        if (!gate) expect(len, JSON.stringify(p)).toBeGreaterThanOrEqual(ARTERIAL_STUB_M);
+      });
     }
   });
 

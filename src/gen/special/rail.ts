@@ -28,6 +28,11 @@ export const SIDING_SPACING_M = 5;
 const BRIDGE_CLEARANCE_M = 7;
 /** Sample spacing along the line, metres. */
 export const RAIL_STEP_M = 20;
+/** Depth of the station forecourt from the track centre; a street runs along its far side. */
+export const STATION_PLAZA_DEPTH_M = 40;
+/** Centreline offset of the street that runs alongside the tracks ("Railroad Avenue"): the edge of
+ * the rail right-of-way plus half a local street's right-of-way. */
+export const FRONTAGE_OFFSET_M = RAIL_ROW_M / 2 + 9;
 
 export interface RailPoint {
   x: number;
@@ -214,7 +219,7 @@ function buildStation(main: RailPoint[], site: Pt, centre: Pt): Rail["station"] 
     // Platform edge 1.6 m from the track centre (AREMA clearance for a low-level platform).
     platform: ccw(rect(-100, 100, 2.4, 9)),
     building: ccw(rect(-15, 15, 13, 25)),
-    plaza: ccw(rect(-110, 110, 0, 55)),
+    plaza: ccw(rect(-110, 110, 0, STATION_PLAZA_DEPTH_M)),
   };
 }
 
@@ -298,6 +303,42 @@ export function corridorChunks(line: Pt[], hw: number): Ring[] {
     let r: Ring = [...right, ...left.reverse()];
     if (orient(r) < 0) r = r.reverse();
     out.push(r);
+  }
+  return out;
+}
+
+/** Candidate lines for the streets alongside the tracks, one on each side of the main line. On the
+ * station side the street swings out around the forecourt so the depot fronts it, easing back over
+ * 100 m beyond each end of the forecourt. Bridges are left out (the street stops at the bank). */
+export function frontageLines(rail: Rail): Pt[][] {
+  const m = rail.main;
+  if (m.length < 2) return [];
+  const st = rail.station;
+  const out: Pt[][] = [];
+  for (const side of [1, -1]) {
+    let run: Pt[] = [];
+    for (let k = 0; k < m.length; k++) {
+      if (m[k].bridge || (k > 0 && m[k - 1].bridge)) {
+        if (run.length > 1) out.push(run);
+        run = [];
+        continue;
+      }
+      const [nx, ny] = normalAt(m, k);
+      let off = FRONTAGE_OFFSET_M;
+      if (st) {
+        const s = (m[k].x - st.centre[0]) * st.dir[0] + (m[k].y - st.centre[1]) * st.dir[1];
+        const v: P2 = [-st.dir[1], st.dir[0]];
+        const plazaSide = Math.sign((st.building[0][0] - st.centre[0]) * v[0] + (st.building[0][1] - st.centre[1]) * v[1]);
+        const thisSide = Math.sign(nx * v[0] + ny * v[1]) * side;
+        if (thisSide === plazaSide) {
+          const near = STATION_PLAZA_DEPTH_M + 9;
+          const u = Math.min(1, Math.max(0, (Math.abs(s) - 110) / 100));
+          off = near + (FRONTAGE_OFFSET_M - near) * u;
+        }
+      }
+      run.push({ x: m[k].x + nx * off * side, y: m[k].y + ny * off * side });
+    }
+    if (run.length > 1) out.push(run);
   }
   return out;
 }
