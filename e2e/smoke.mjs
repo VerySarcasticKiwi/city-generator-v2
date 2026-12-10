@@ -137,12 +137,18 @@ try {
     return n;
   });
   await page.evaluate(() => { const m = window.__map; const c = m["city"].density.centres[0]; m.setView({ ...m.view, cx: c.x, cy: c.y, mpp: 0.9 }); });
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(1000);
   const name = await page.evaluate(() => window.__map["city"].names.city);
   const on = await ink();
   await shot("labels");
   await page.uncheck("#labels");
-  await page.waitForTimeout(300);
+  // The layer redraws on the next animation frame, which can lag on a slow software renderer.
+  await page.waitForFunction(() => {
+    const c = document.querySelector("#map canvas.label-layer");
+    const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 0) return false;
+    return true;
+  }, null, { timeout: 15_000 }).catch(() => {});
   const off = await ink();
   await page.check("#labels");
   if (!(on > 500) || off !== 0) fail(`label layer ink: ${on} px with names on, ${off} px off`);
