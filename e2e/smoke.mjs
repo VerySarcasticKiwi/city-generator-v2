@@ -58,7 +58,7 @@ try {
   v = await view();
   if (v.tilt !== 35) fail(`tilt button gave ${v.tilt}`); else ok("tilt button tilts 10°");
 
-  const box = await page.locator("#map canvas").boundingBox();
+  const box = await page.locator("#map canvas:not(.label-layer)").boundingBox();
   await page.keyboard.down("Shift");
   await page.mouse.move(box.x + 600, box.y + 400);
   await page.mouse.down();
@@ -127,6 +127,32 @@ try {
     if (Math.abs(w - ew) > 1 || Math.abs(h - eh) > 1) fail(`${scale}x ${mode} PNG is ${w}×${h}, expected ${ew}×${eh}`);
     else ok(`${scale}x ${mode} PNG export is ${w}×${h} (${dl.suggestedFilename()})`);
   }
+
+  // Street and place names: drawn on their own layer, and off with the checkbox.
+  const ink = () => page.evaluate(() => {
+    const c = document.querySelector("#map canvas.label-layer");
+    const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+    let n = 0;
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++;
+    return n;
+  });
+  await page.evaluate(() => { const m = window.__map; const c = m["city"].density.centres[0]; m.setView({ ...m.view, cx: c.x, cy: c.y, mpp: 0.9 }); });
+  await page.waitForTimeout(1000);
+  const name = await page.evaluate(() => window.__map["city"].names.city);
+  const on = await ink();
+  await shot("labels");
+  await page.uncheck("#labels");
+  // The layer redraws on the next animation frame, which can lag on a slow software renderer.
+  await page.waitForFunction(() => {
+    const c = document.querySelector("#map canvas.label-layer");
+    const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 0) return false;
+    return true;
+  }, null, { timeout: 15_000 }).catch(() => {});
+  const off = await ink();
+  await page.check("#labels");
+  if (!(on > 500) || off !== 0) fail(`label layer ink: ${on} px with names on, ${off} px off`);
+  else ok(`street names drawn (${on} px of text for ${name}) and hidden by the checkbox`);
 
   if (errors.length) fail(`page errors: ${errors.join(" | ")}`); else ok("no page errors");
 } catch (e) {

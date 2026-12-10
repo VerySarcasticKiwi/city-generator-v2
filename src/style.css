@@ -16,6 +16,8 @@ button:disabled { cursor: default; }
 #progress progress { width: 100%; }
 #map { position: relative; overflow: hidden; cursor: grab; touch-action: none; }
 #map canvas { display: block; }
+#map canvas.label-layer { position: absolute; left: 0; top: 0; pointer-events: none; }
+.field.check label { display: flex; align-items: center; gap: 6px; font-weight: normal; }
 #scale-bar { position: absolute; left: 16px; bottom: 16px; font-size: 12px; background: rgba(255,255,255,.85); padding: 4px 6px; border-radius: 3px; }
 #scale-bar .bar { height: 6px; border: 2px solid #1d2430; border-top: none; margin-bottom: 2px; }
 #legend { position: absolute; right: 16px; bottom: 16px; width: 200px; font-size: 12px; background: rgba(255,255,255,.9); padding: 6px 8px; border-radius: 3px; }

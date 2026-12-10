@@ -22,6 +22,7 @@ import { ZONE } from "./zoning";
 import { cellIndex } from "./roads/field";
 import { barrierTest, buildTransport, clearanceLines, nearLinesTest } from "./special/transport";
 import { frontageLines } from "./special/rail";
+import { nameCity } from "./names";
 import { transportBuildings } from "./special/structures";
 
 interface StageContext {
@@ -194,6 +195,14 @@ export const STAGES: readonly Stage[] = [
       const all = [...trees, ...buildCityTrees(c.roads!, c.parcels!, c.buildings!, zoneAt, ctx.rng("trees"))];
       const held = heldTest(c.transport!.reserved);
       c.trees = all.filter((tr) => !held(tr.x, tr.y));
+    },
+  },
+  {
+    id: "names",
+    label: "Naming streets and neighbourhoods",
+    weight: 1,
+    run: (ctx) => {
+      ctx.city.names = nameCity(ctx.city as City, ctx.rng("names"));
     },
   },
   {
