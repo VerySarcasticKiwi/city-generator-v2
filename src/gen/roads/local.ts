@@ -8,7 +8,12 @@
  *    from arterial junctions (access management). Streets curve gently, branch every 110 to 170 m,
  *    and end in cul-de-sacs or loop back to an existing street when they come within 45 m of it.
  *  - Streets never cross highways or water, skip parks and rural land, and stay under 12% grade.
- *    Ends left dangling near another street are joined to it as T-junctions. */
+ *    Ends left dangling near another street are joined to it as T-junctions.
+ *  - Streets never cross the railway. Where the town is built up on either side, a street runs
+ *    alongside the tracks (the usual "Railroad Avenue"), so the streets that meet the line end at a
+ *    T-junction with it instead of in a cul-de-sac against the fence, and the station forecourt
+ *    has a street in front. Cul-de-sacs keep their turning circles clear of the tracks, fences,
+ *    station forecourt and yard. */
 
 import type { CityParams } from "../../params";
 import type { DensityField } from "../density";
@@ -41,6 +46,8 @@ export const GRID_EVERY: Partial<Record<number, [number, number]>> = {
 
 /** Local streets never run closer than this to a parallel road. */
 export const MIN_GAP_M = 45;
+/** A cul-de-sac's turning circle (12 m paved, 3 m verge) stays clear of the rail right-of-way. */
+export const CLEARANCE_M = 30;
 /** Dead-end local streets shorter than this are dropped: real cul-de-sacs serve a few lots on
  * each side, so they run at least this far from the junction to the turning bulb. */
 export const MIN_STUB_M = 80;
@@ -61,10 +68,21 @@ interface Ctx {
   blocked: (a: Pt, b: Pt) => boolean;
 }
 
+/** What the railway, airport and port ask of the street layout. */
+export interface StreetLimits {
+  /** True if segment ab crosses the tracks or a fence. */
+  blocked?: (a: Pt, b: Pt) => boolean;
+  /** True if p lies within r of the tracks, a fence, the station forecourt or the yard. */
+  near?: (p: Pt, r: number) => boolean;
+  /** Candidate centrelines for streets alongside the tracks. */
+  frontage?: Pt[][];
+}
+
 export function buildLocalStreets(
   primary: RoadGraph, t: Terrain, d: DensityField, zoning: Zoning, bounds: Bounds, params: CityParams, rng: Rng,
-  blocked: (a: Pt, b: Pt) => boolean = () => false,
+  limits: StreetLimits = {},
 ): RoadGraph {
+  const blocked = limits.blocked ?? (() => false);
   const ctx: Ctx = { t, z: zoning, g: primary, W: bounds.widthM, H: bounds.heightM, rng, params, origin: d.centres[0], blocked };
   const r = params.gridRegularity;
   const regions = primaryRegions(primary, bounds);
@@ -73,6 +91,9 @@ export function buildLocalStreets(
   if (r >= 0.5) gridZones.add(ZONE.resLow);
   if (r >= 0.85) gridZones.add(ZONE.suburban);
   const wobble = new Noise2D(rng);
+  // The streets along the tracks go in first, so the grid gives way to them rather than the
+  // other way round.
+  for (const line of limits.frontage ?? []) addFrontage(ctx, line);
   for (const rings of regions) addLattice(ctx, rings, gridZones, wobble);
 
   const organicZones: number[] = [ZONE.suburban];
@@ -81,7 +102,9 @@ export function buildLocalStreets(
     growSuburbs(ctx, organicZones, 0.3 + 0.45 * r);
   }
   joinDangles(ctx);
-  const g = keepComponentNear(pruneStubs(ctx.g, ctx.W, ctx.H), ctx.origin);
+  let g = ctx.g;
+  if (limits.near) g = trimNear(g, limits.near);
+  g = keepComponentNear(pruneStubs(g, ctx.W, ctx.H), ctx.origin);
   assignElevations(g, t);
   return g;
 }
@@ -186,6 +209,8 @@ function addStretches(ctx: Ctx, pts: Pt[], dir: Pt, zoneOk: (p: Pt) => boolean):
 /** Adds a local street segment unless it would cross a highway, water, the railway or an airfield. */
 function addLocal(ctx: Ctx, a: Pt, b: Pt): number[] | null {
   if (segmentWet(ctx.t, a, b) || crossesHighway(ctx.g, a, b) || ctx.blocked(a, b)) return null;
+  // Ends snap onto nearby nodes, which can move them across the tracks where the line bends.
+  if (ctx.blocked(ctx.g.snapTarget(a), ctx.g.snapTarget(b))) return null;
   return ctx.g.addSegment(a, b, "local");
 }
 
@@ -198,14 +223,14 @@ function crossesHighway(g: RoadGraph, a: Pt, b: Pt): boolean {
   return false;
 }
 
-/** True if a road running within 45° of `dir` passes within `within` of p. */
-function nearParallelRoad(g: RoadGraph, p: Pt, dir: Pt, within: number): boolean {
+/** True if a road running within 45° of `dir` (or as set by `cos`) passes within `within` of p. */
+function nearParallelRoad(g: RoadGraph, p: Pt, dir: Pt, within: number, cos = Math.SQRT1_2): boolean {
   for (const e of g.edgesNear(p.x - within, p.y - within, p.x + within, p.y + within)) {
     const ed = g.edges[e];
     const A = g.nodes[ed.a], B = g.nodes[ed.b];
     if (distToSeg(p, A, B) >= within) continue;
     const len = Math.hypot(B.x - A.x, B.y - A.y) || 1;
-    if (Math.abs(((B.x - A.x) * dir.x + (B.y - A.y) * dir.y) / len) > Math.SQRT1_2) return true;
+    if (Math.abs(((B.x - A.x) * dir.x + (B.y - A.y) * dir.y) / len) > cos) return true;
   }
   return false;
 }
@@ -317,6 +342,66 @@ function nearJunction(g: RoadGraph, p: Pt, r: number): boolean {
     }
   }
   return false;
+}
+
+/* ---------------- Along the railway ---------------- */
+
+/** Zones whose blocks get a street along the tracks. */
+const FRONTAGE_ZONES = new Set<number>([ZONE.cbd, ZONE.mixed, ZONE.resHigh, ZONE.resLow, ZONE.suburban, ZONE.commercial, ZONE.industrial]);
+
+/** Lays a street along one side of the tracks wherever the land beside them is built up, on dry
+ * ground, gentle enough, and not already served by a parallel arterial. Grid streets laid later
+ * stop short of the tracks; `joinDangles` carries them onto this one. */
+function addFrontage(ctx: Ctx, line: Pt[]): void {
+  const { t, z } = ctx;
+  let run: Pt[] = [];
+  const flush = () => {
+    if (run.length >= 3) {
+      for (let k = 0; k + 2 < run.length; k += 2) addLocal(ctx, run[k], run[k + 2]);
+      if (run.length % 2 === 0) addLocal(ctx, run[run.length - 2], run[run.length - 1]);
+    }
+    run = [];
+  };
+  for (let k = 0; k < line.length; k++) {
+    const p = line[k];
+    const a = line[Math.max(0, k - 1)], b = line[Math.min(line.length - 1, k + 1)];
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const dir = { x: (b.x - a.x) / len, y: (b.y - a.y) / len };
+    const ok = p.x > 0 && p.y > 0 && p.x < ctx.W && p.y < ctx.H
+      && FRONTAGE_ZONES.has(z.zone[cellIndex(t, p.x, p.y)]) && !isWater(t, p.x, p.y)
+      && !nearParallelRoad(ctx.g, p, dir, MIN_GAP_M * 0.8, 0.9);
+    if (!ok) { flush(); continue; }
+    if (run.length) {
+      const q = run[run.length - 1];
+      const grade = Math.abs(heightAt(t, p.x, p.y) - heightAt(t, q.x, q.y)) / (Math.hypot(p.x - q.x, p.y - q.y) || 1);
+      if (grade > MAX_GRADE) { flush(); continue; }
+    }
+    run.push(p);
+  }
+  flush();
+}
+
+/** Cuts local dead ends back, an edge at a time, until their turning circle clears the tracks,
+ * fences, forecourt and yard. A street along the tracks keeps only the stretch between the streets
+ * that meet it. */
+function trimNear(g: RoadGraph, near: (p: Pt, r: number) => boolean): RoadGraph {
+  const live: number[][] = g.nodes.map(() => []);
+  g.edges.forEach((e, k) => { live[e.a].push(k); live[e.b].push(k); });
+  const drop = new Set<number>();
+  const queue: number[] = [];
+  live.forEach((l, v) => { if (l.length === 1) queue.push(v); });
+  while (queue.length) {
+    const v = queue.pop()!;
+    if (live[v].length !== 1) continue;
+    const k = live[v][0], e = g.edges[k];
+    if (e.cls !== "local" || !near(g.nodes[v], CLEARANCE_M)) continue;
+    drop.add(k);
+    const u = e.a === v ? e.b : e.a;
+    live[v] = [];
+    live[u] = live[u].filter((x) => x !== k);
+    if (live[u].length === 1) queue.push(u);
+  }
+  return drop.size ? filterEdges(g, (k) => !drop.has(k)) : g;
 }
 
 /* ---------------- Clean-up ---------------- */
