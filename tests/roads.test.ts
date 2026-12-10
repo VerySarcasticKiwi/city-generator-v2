@@ -6,7 +6,9 @@ import { RoadGraph, checkPlanarity, components, zFor } from "../src/gen/roads/gr
 import { heightAt, isWater } from "../src/gen/roads/field";
 import { relaxGrades } from "../src/gen/roads/elevation";
 import type { City } from "../src/gen/types";
-import { ARTERIAL_STUB_M, URBAN_DENSITY } from "../src/gen/roads/primary";
+import { ARTERIAL_STUB_M, URBAN_DENSITY, cutNeeded } from "../src/gen/roads/primary";
+import { streetChains } from "../src/gen/names";
+import type { P2 } from "../src/gen/geom";
 
 const WATERS: WaterMode[] = ["none", "river", "coast", "lake"];
 /** 50 varied cities: every water option, a spread of terrain, regularity, size and centres. */
@@ -159,5 +161,44 @@ describe("relaxGrades", () => {
     relaxGrades(g);
     expect(Math.abs(g.nodes[1].z - g.nodes[0].z)).toBeLessThanOrEqual(6 + 1e-6);
     expect(Math.abs(g.nodes[2].z - g.nodes[1].z)).toBeLessThanOrEqual(8 + 1e-6);
+  });
+});
+
+describe("highway alignment", () => {
+  // Hilly cities with a river: the cases where highways used to kink at a crossing or a bluff.
+  const hilly = [1, 2, 5, 9, 12].map((seed) => generateCity({ ...DEFAULT_PARAMS, seed, water: "river", terrainRoughness: 0.6 }, { until: "primary-roads" }));
+
+  it("never bends tighter than a 100 km/h design radius (about 400 m)", () => {
+    for (const c of hilly) {
+      for (const ch of streetChains(c.roads).filter((ch) => ch.cls === "highway")) {
+        // Points every 50 m; the radius through points 100 m either side of each.
+        const q: P2[] = [ch.path[0]];
+        for (let k = 1; k < ch.path.length; k++) {
+          const [a, b] = [ch.path[k - 1], ch.path[k]];
+          const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+          for (let s = 50; s < L; s += 50) q.push([a[0] + ((b[0] - a[0]) * s) / L, a[1] + ((b[1] - a[1]) * s) / L]);
+          q.push(b);
+        }
+        for (let k = 2; k < q.length - 2; k++) {
+          const [a, b, d] = [q[k - 2], q[k], q[k + 2]];
+          const ab = Math.hypot(b[0] - a[0], b[1] - a[1]), bd = Math.hypot(d[0] - b[0], d[1] - b[1]), ad = Math.hypot(d[0] - a[0], d[1] - a[1]);
+          if (ab < 80 || bd < 80) continue; // a short stub where the chain meets a vertex
+          const cross = Math.abs((b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]));
+          const r = cross < 1e-9 ? Infinity : (ab * bd * ad) / (2 * cross);
+          expect(r, `seed ${c.params.seed} at ${b.map(Math.round)}`).toBeGreaterThan(400);
+        }
+      }
+    }
+  });
+
+  it("measures the earthworks a grade limit needs", () => {
+    const flat = cutNeeded([{ x: 0, y: 0 }, { x: 1000, y: 0 }], () => 10, 0.06);
+    expect(flat).toBe(0);
+    // A 30 m step over 100 m at 6% leaves 24 m to cut or fill, half each side.
+    const step = cutNeeded([{ x: 0, y: 0 }, { x: 1000, y: 0 }], (x) => (x < 500 ? 0 : 30), 0.06);
+    expect(step).toBeGreaterThan(13);
+    expect(step).toBeLessThan(15.1);
+    // Over water nothing is needed.
+    expect(cutNeeded([{ x: 0, y: 0 }, { x: 1000, y: 0 }], (x) => (x > 400 && x < 600 ? null : x < 500 ? 0 : 30), 0.06)).toBeLessThan(10);
   });
 });
