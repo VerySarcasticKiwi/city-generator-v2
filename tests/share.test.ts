@@ -26,6 +26,9 @@ describe("share links", () => {
     expect(out.view).toEqual({ mode: "3d", cx: 1234, cy: 988, mpp: 0.457, tilt: 45, bearing: 330 });
     const flat = decodeShare(encodeShare(DEFAULT_PARAMS, { ...view, mode: "2d" }))!;
     expect(flat.view?.tilt).toBe(0);
+    const night = decodeShare(encodeShare(DEFAULT_PARAMS, { ...view, night: true }))!;
+    expect(night.view?.night).toBe(true);
+    expect(encodeShare(DEFAULT_PARAMS, { ...view, night: false })).not.toContain("night");
   });
 
   it("ignores pages without a city and clamps hand-edited values", () => {

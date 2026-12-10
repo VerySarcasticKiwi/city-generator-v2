@@ -178,6 +178,49 @@ try {
   if (!(on > 500) || off !== 0) fail(`label layer ink: ${on} px with names on, ${off} px off`);
   else ok(`street names drawn (${on} px of text for ${name}) and hidden by the checkbox`);
 
+  // Night view: the map darkens, street lights and lit windows appear, and day comes back.
+  const light = () => page.evaluate(() => {
+    const src = document.querySelector("#map canvas:not(.label-layer)");
+    const c = document.createElement("canvas");
+    c.width = src.width; c.height = src.height;
+    const g = c.getContext("2d");
+    g.drawImage(src, 0, 0);
+    const d = g.getImageData(0, 0, c.width, c.height).data;
+    let sum = 0, bright = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      const l = 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+      sum += l;
+      if (l > 140 && d[i] > d[i + 2] + 20) bright++; // warm light
+    }
+    return { mean: sum / (d.length / 4), bright };
+  });
+  await page.evaluate(() => { const m = window.__map; const c = m["city"].density.centres[0]; m.setView({ ...m.view, cx: c.x, cy: c.y, mpp: 1.5 }); });
+  await page.waitForTimeout(800);
+  const day = await light();
+  const gen = await label();
+  await page.click("#night");
+  await page.waitForTimeout(1200);
+  const night = await light();
+  await shot("night-2d");
+  if (!(night.mean < day.mean * 0.5) || night.bright < 500) fail(`night view: mean ${night.mean.toFixed(0)} (day ${day.mean.toFixed(0)}), ${night.bright} lit px`);
+  else ok(`night view darkens the map (mean ${day.mean.toFixed(0)} to ${night.mean.toFixed(0)}) with ${night.bright} px of street light`);
+  if (!/night=1/.test(await page.evaluate(() => { document.querySelector("#copy-link").click(); return location.search; }))) fail("share link does not keep the night view");
+  else ok("share link keeps the night view");
+  await page.click("#view-3d");
+  await page.evaluate(() => { const m = window.__map; const c = m["city"].density.centres[0]; m.setView({ ...m.view, cx: c.x, cy: c.y, mpp: 0.4 }); });
+  await page.waitForTimeout(1500);
+  const night3d = await light();
+  await shot("night-3d");
+  if (night3d.bright < 200) fail(`2.5D night view has only ${night3d.bright} lit px`); else ok(`2.5D night view has lit windows and street lights (${night3d.bright} px)`);
+  await page.click("#night");
+  await page.click("#view-2d");
+  await page.evaluate(() => { const m = window.__map; const c = m["city"].density.centres[0]; m.setView({ ...m.view, cx: c.x, cy: c.y, mpp: 1.5 }); });
+  await page.waitForTimeout(1200);
+  const back = await light();
+  if (Math.abs(back.mean - day.mean) > 2) fail(`day view after night has mean ${back.mean.toFixed(1)}, was ${day.mean.toFixed(1)}`);
+  else ok("switching night off restores the day map exactly");
+  if ((await label()) !== gen) fail("night toggle regenerated the city"); else ok("night toggle did not regenerate");
+
   if (errors.length) fail(`page errors: ${errors.join(" | ")}`); else ok("no page errors");
 } catch (e) {
   fail(e.stack ?? String(e));

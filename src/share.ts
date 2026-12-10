@@ -30,6 +30,7 @@ export interface SharedView {
   mpp: number;
   tilt: number;
   bearing: number;
+  night?: boolean;
 }
 
 export function encodeShare(p: CityParams, view?: SharedView): string {
@@ -45,6 +46,7 @@ export function encodeShare(p: CityParams, view?: SharedView): string {
     q.set("at", [view.cx, view.cy].map((n) => Math.round(n)).join(","));
     q.set("mpp", String(Number(view.mpp.toPrecision(3))));
     if (view.mode === "3d") q.set("tb", [view.tilt, view.bearing].map((n) => Math.round(n)).join(","));
+    if (view.night) q.set("night", "1");
   }
   return q.toString();
 }
@@ -68,7 +70,12 @@ export function decodeShare(search: string): { params: CityParams; view?: Shared
     const [tilt, bearing] = (q.get("tb") ?? "").split(",").map(Number);
     return {
       params,
-      view: { mode, cx: at[0], cy: at[1], mpp, tilt: mode === "3d" && Number.isFinite(tilt) ? tilt : 0, bearing: mode === "3d" && Number.isFinite(bearing) ? bearing : 0 },
+      view: {
+        mode, cx: at[0], cy: at[1], mpp,
+        tilt: mode === "3d" && Number.isFinite(tilt) ? tilt : 0,
+        bearing: mode === "3d" && Number.isFinite(bearing) ? bearing : 0,
+        ...(q.get("night") === "1" ? { night: true } : {}),
+      },
     };
   }
   return { params };

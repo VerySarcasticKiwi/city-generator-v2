@@ -14,7 +14,8 @@ import { buildParkLayer, buildTreeLayer2d, buildTreeLayer3d, treeLodFor, type Tr
 import { buildTransportLayer, RAIL_DETAIL_MAX_MPP } from "./TransportLayer";
 import { buildPortLayer, buildPortLayer3d } from "./PortLayer";
 import { tileGroup } from "./tiles";
-import { texture, TILE } from "./textures";
+import { texture, TILE, windowMask } from "./textures";
+import { buildLightLayer, litWindows, nightLights, type WindowUniforms } from "./night";
 import { overlayImage, type OverlayImage, type OverlayKind } from "./overlays";
 import { canvasMeasure, drawLabels, layoutLabels } from "./labels";
 import { ringCentroid, type P2 } from "../gen/geom";
@@ -39,6 +40,9 @@ const CAMERA_DISTANCE = 20_000;
 /** Shadow camera reach beyond the view: a 250 m tower's shadow at 40° sun elevation is 300 m long. */
 const SHADOW_MARGIN_M = 300;
 
+/** Multiplies the unlit map colours at night (linear RGB): moonlight, a little blue. */
+const NIGHT_TINT = new THREE.Color().setRGB(0.07, 0.085, 0.13, THREE.LinearSRGBColorSpace);
+
 const MIN_MPP = 0.02; // about 2 cm per pixel
 const MAX_MPP = 200;
 
@@ -62,6 +66,11 @@ export class MapView {
   private buildings3d: THREE.Object3D | null = null;
   private shadowPlane: THREE.Mesh | null = null;
   private sun = new THREE.DirectionalLight(0xffffff, 2.2);
+  private sky = new THREE.HemisphereLight(0xf4f6ff, 0x9c9483, 1.6);
+  /** Night view: dimmed map, street lights and lit windows. */
+  private nightOn = false;
+  private lights: ReturnType<typeof buildLightLayer> | null = null;
+  private windows: WindowUniforms = { uNight: { value: 0 } };
   private sunArea = { w: 0, h: 0 };
   private mode: ViewMode = "2d";
   private raycaster = new THREE.Raycaster();
@@ -88,7 +97,7 @@ export class MapView {
     this.scene.add(this.cityGroup);
     // Light for the 2.5D buildings (flat map layers are unlit). Sun from the south-south-west,
     // 40° up: a mid-afternoon sun at these latitudes.
-    this.scene.add(new THREE.HemisphereLight(0xf4f6ff, 0x9c9483, 1.6));
+    this.scene.add(this.sky);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(4096, 4096);
     this.sun.shadow.bias = -0.0005;
@@ -157,6 +166,7 @@ export class MapView {
     this.buildings2d = bl.group;
     this.cityGroup.add(bl.group);
     this.buildings3d = null; // built on first switch to 2.5D
+    this.lights = null; // built on first switch to night
     this.shadowPlane = null;
     this.setupSun(w, h);
     const roads = buildRoadMesh(city.roads, (n) => this.tex(n), (n) => TILE[n]);
@@ -198,7 +208,12 @@ export class MapView {
     const is3d = this.mode === "3d";
     if (is3d && this.city && !this.buildings3d) {
       const extrusion = new THREE.Group();
-      extrusion.add(buildExtrusion(this.city.buildings, (name) => new THREE.MeshLambertMaterial({ vertexColors: true, map: this.tex(name) })).mesh);
+      extrusion.add(buildExtrusion(this.city.buildings, (name) => {
+        const m = new THREE.MeshLambertMaterial({ vertexColors: true, map: this.tex(name) });
+        const mask = windowMask(name);
+        if (mask) litWindows(m, name, mask, this.windows);
+        return m;
+      }).mesh);
       tileGroup(extrusion);
       this.buildings3d = extrusion;
       this.cityGroup.add(this.buildings3d);
@@ -217,10 +232,52 @@ export class MapView {
     if (this.port2d) this.port2d.visible = !is3d;
     if (this.trees2d) this.trees2d.visible = !is3d;
     if (this.buildings3d) this.buildings3d.visible = is3d;
-    if (this.shadowPlane) this.shadowPlane.visible = is3d;
+    if (this.shadowPlane) this.shadowPlane.visible = is3d && !this.nightOn;
     if (this.buildings2d) this.buildings2d.visible = !is3d;
-    this.renderer.shadowMap.enabled = is3d;
+    this.renderer.shadowMap.enabled = is3d && !this.nightOn;
+    this.applyNight();
     this.requestRender();
+  }
+
+  /** Switches between day and night without regenerating anything. */
+  setNight(on: boolean): void {
+    this.nightOn = on;
+    this.applyMode();
+  }
+
+  get night(): boolean {
+    return this.nightOn;
+  }
+
+  /** Night: the unlit map layers take a moonlit tint (their day colours are kept to restore),
+   * the sun becomes a faint moon without shadows, the sky dims, and the light pools and window
+   * glow switch on. Safe to call repeatedly; layers built later are tinted on the next call. */
+  private applyNight(): void {
+    const on = this.nightOn;
+    if (on && this.city && !this.lights) {
+      this.lights = buildLightLayer(nightLights(this.city));
+      this.cityGroup.add(this.lights.mesh);
+      this.applyDetail(this.state.mpp);
+    }
+    if (this.lights) this.lights.mesh.visible = on;
+    this.windows.uNight.value = on ? 1 : 0;
+    this.renderer.setClearColor(on ? 0x0b0f1a : 0xdfe3e7);
+    this.sun.intensity = on ? 0.35 : 2.2;
+    this.sun.color.setHex(on ? 0x9fb4ff : 0xffffff);
+    this.sky.intensity = on ? 0.5 : 1.6;
+    this.sky.color.setHex(on ? 0x7f90c0 : 0xf4f6ff);
+    this.sky.groundColor.setHex(on ? 0x1c2030 : 0x9c9483);
+    this.cityGroup.traverse((o) => {
+      if (o.userData.noNight) return;
+      const mats = (o as THREE.Mesh).material;
+      if (!mats) return;
+      for (const m of Array.isArray(mats) ? mats : [mats]) {
+        if (!(m instanceof THREE.MeshBasicMaterial || m instanceof THREE.LineBasicMaterial || m instanceof THREE.PointsMaterial)) continue;
+        const day: THREE.Color = (m.userData.day ??= m.color.clone());
+        m.color.copy(day);
+        if (on) m.color.multiply(NIGHT_TINT);
+      }
+    });
   }
 
   private tex(name: string): THREE.Texture {
@@ -292,6 +349,7 @@ export class MapView {
     );
     this.overlayMesh.position.set(gw / 2, gh / 2, 0.1);
     this.cityGroup.add(this.overlayMesh);
+    this.applyNight();
     this.requestRender();
     return img;
   }
@@ -366,7 +424,7 @@ export class MapView {
     const g = c.getContext("2d")!;
     g.clearRect(0, 0, w, h);
     if (!this.labelsOn) return;
-    drawLabels(g, this.layout(w, h, dpr));
+    drawLabels(g, this.layout(w, h, dpr), this.nightOn);
   }
 
   /** Fits the whole city in view with a margin. */
@@ -450,6 +508,8 @@ export class MapView {
     if (this.railDetail) this.railDetail.visible = mpp <= RAIL_DETAIL_MAX_MPP;
     if (this.railFar) this.railFar.visible = mpp > RAIL_DETAIL_MAX_MPP;
     this.updateTreeLod(mpp);
+    // Light pools stay at least 3 px across, dimming to match.
+    this.lights?.setMinRadius(1.6 * mpp);
   }
 
   /** Renders the current view at `scale` times the on-screen size (capped by the GPU's largest
@@ -478,7 +538,7 @@ export class MapView {
     canvas.getContext("2d")!.putImageData(img, 0, 0);
     if (this.labelsOn) {
       const g = canvas.getContext("2d")!;
-      drawLabels(g, this.layout(w, h, w / vw));
+      drawLabels(g, this.layout(w, h, w / vw), this.nightOn);
     }
     return canvas;
   }

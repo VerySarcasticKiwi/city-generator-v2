@@ -18,7 +18,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 
 const map = new MapView($("map"));
 const client = new GeneratorClient();
-const setViewMode = bindViewControls(map);
+const { setMode: setViewMode, setNight } = bindViewControls(map);
 // Test hook for the end-to-end checks.
 (window as unknown as { __map: MapView }).__map = map;
 
@@ -94,7 +94,7 @@ function setBusy(busy: boolean) {
 function shareUrl(): string {
   const city = generatedParams ?? form.get();
   const v = map.view;
-  const view: SharedView = { mode: map.viewMode, cx: v.cx, cy: v.cy, mpp: v.mpp, tilt: v.tilt, bearing: v.bearing };
+  const view: SharedView = { mode: map.viewMode, cx: v.cx, cy: v.cy, mpp: v.mpp, tilt: v.tilt, bearing: v.bearing, night: map.night };
   return `${location.origin}${location.pathname}?${encodeShare(city, view)}`;
 }
 let generatedParams: ReturnType<typeof form.get> | null = null;
@@ -122,6 +122,7 @@ async function generate() {
       const v = pendingView;
       pendingView = undefined;
       setViewMode(v.mode);
+      setNight(!!v.night);
       map.setView({ cx: v.cx, cy: v.cy, mpp: v.mpp, tilt: v.tilt, bearing: v.bearing });
     }
     history.replaceState(null, "", `?${encodeShare(city.params)}`);
@@ -165,7 +166,7 @@ exportBtn.addEventListener("click", async () => {
     const canvas = map.snapshot(scale);
     const k = canvas.width / $("map").clientWidth;
     annotate(canvas, map.view.mpp / k, generatedParams, cityName);
-    await download(canvas, fileName(generatedParams, scale, map.viewMode));
+    await download(canvas, fileName(generatedParams, scale, map.night ? `${map.viewMode}-night` : map.viewMode));
     shareStatus.textContent = `Saved ${canvas.width} × ${canvas.height} PNG.`;
   } catch (e) {
     shareStatus.textContent = `PNG export failed: ${(e as Error).message}`;

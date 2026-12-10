@@ -47,11 +47,14 @@ interface Bucket {
   pos: number[];
   col: number[];
   uv: number[];
+  seed: number[];
 }
 
 export function buildExtrusionGeometry(buildings: Building[]): { geometry: THREE.BufferGeometry; stats: ExtrusionStats } {
-  const buckets = new Map<string, Bucket>(EXTRUSION_MATERIALS.map((m) => [m, { pos: [], col: [], uv: [] }]));
+  const buckets = new Map<string, Bucket>(EXTRUSION_MATERIALS.map((m) => [m, { pos: [], col: [], uv: [], seed: [] }]));
   const c = new THREE.Color();
+  // Per-building random number (0..1) for the night window pattern.
+  let seed = 0;
   type V = { p: [number, number, number]; uv: [number, number] };
   const tri = (mat: string, a: V, b: V, d: V, color: THREE.Color) => {
     const bk = buckets.get(mat)!;
@@ -59,6 +62,7 @@ export function buildExtrusionGeometry(buildings: Building[]): { geometry: THREE
       bk.pos.push(v.p[0], v.p[1], v.p[2]);
       bk.col.push(color.r, color.g, color.b);
       bk.uv.push(v.uv[0], v.uv[1]);
+      bk.seed.push(seed);
     }
   };
   const quad = (mat: string, a: V, b: V, d: V, e: V, color: THREE.Color) => {
@@ -67,6 +71,7 @@ export function buildExtrusionGeometry(buildings: Building[]): { geometry: THREE
   };
 
   buildings.forEach((b, i) => {
+    seed = (Math.imul(i + 1, 0x9e3779b1) >>> 0) / 4294967296;
     const facade = FACADE_OF[b.kind];
     const [fw, fh] = TILE[facade];
     const wallHex = pick(WALL[b.kind], i);
@@ -145,7 +150,7 @@ export function buildExtrusionGeometry(buildings: Building[]): { geometry: THREE
 
   let n = 0;
   for (const bk of buckets.values()) n += bk.pos.length;
-  const pos = new Float32Array(n), col = new Float32Array(n), uv = new Float32Array((n / 3) * 2);
+  const pos = new Float32Array(n), col = new Float32Array(n), uv = new Float32Array((n / 3) * 2), bseed = new Float32Array(n / 3);
   const geometry = new THREE.BufferGeometry();
   let at = 0;
   EXTRUSION_MATERIALS.forEach((m, k) => {
@@ -154,11 +159,13 @@ export function buildExtrusionGeometry(buildings: Building[]): { geometry: THREE
     pos.set(bk.pos, at);
     col.set(bk.col, at);
     uv.set(bk.uv, (at / 3) * 2);
+    bseed.set(bk.seed, at / 3);
     at += bk.pos.length;
   });
   geometry.setAttribute("position", new THREE.BufferAttribute(pos, 3));
   geometry.setAttribute("color", new THREE.BufferAttribute(col, 3));
   geometry.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+  geometry.setAttribute("bseed", new THREE.BufferAttribute(bseed, 1));
   geometry.computeVertexNormals(); // non-indexed: each triangle gets its own face normal
   return { geometry, stats: { triangles: n / 9 } };
 }
