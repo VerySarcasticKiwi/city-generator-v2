@@ -22,6 +22,7 @@ export const TILE: Record<string, [number, number]> = {
   "roof-tile": [1.2, 1.2],
   "facade-townhouse": [3.2, 3.2],
   "facade-stone": [4, 5],
+  "facade-college": [3.6, 4.2],
   "facade-garage": [8.1, 3.1],
   "facade-mall": [12, 14],
   "roof-gravel": [6, 6],
@@ -49,6 +50,8 @@ export const FACADE_OF: Record<BuildingKind, string> = {
   stadium: "facade-garage",
   arena: "facade-mall",
   theatre: "facade-stone",
+  college: "facade-college",
+  dorm: "facade-apartment",
 };
 /** Texture resolution, pixels per metre. */
 const PPM = 64;
@@ -126,6 +129,19 @@ const DRAW: Record<string, Draw> = {
     g.beginPath();
     g.arc(m(2.0), h - m(1.2 + 3.4), m(0.4), Math.PI, 0);
     g.fill();
+  },
+  // Collegiate brick: running bond, a stone band at each floor and one tall window per bay.
+  "facade-college": (g, w, h, m, rnd) => {
+    fill(g, w, h, "#ffffff");
+    g.fillStyle = "#e6dcd6";
+    for (let y = 0, row = 0; y < h; y += m(0.075), row++) {
+      g.fillRect(0, y, w, Math.max(1, m(0.012)));
+      for (let x = (row % 2) * m(0.11); x < w; x += m(0.22)) g.fillRect(x, y, Math.max(1, m(0.012)), m(0.075));
+    }
+    noise(g, w, h, rnd, 0.1);
+    g.fillStyle = "#f6f2ea"; // limestone floor band
+    g.fillRect(0, h - m(0.35), w, m(0.25));
+    windowAt(g, m, 1.2, 0.9, 1.2, 2.5, h, "#3d4650", "#f4efe6");
   },
   "facade-retail": (g, w, h, m, rnd) => {
     fill(g, w, h, "#f3f1ec");
@@ -297,6 +313,7 @@ const GLASS: Record<string, [number, number, number, number][]> = {
   "facade-mixed": [[0.8, 1.0, 1.0, 1.8], [2.4, 1.0, 1.0, 1.8]],
   "facade-townhouse": [[1.1, 0.9, 1.0, 1.7]],
   "facade-stone": [[1.6, 1.2, 0.8, 3.6]],
+  "facade-college": [[1.2, 0.9, 1.2, 2.5]],
   "facade-retail": [[0.4, 0, 2.2, 3]],
   "facade-mall": [[1, 0, 7, 3.2]],
   "facade-garage": [[0.45, 1.1, 7.65, 1.65]],

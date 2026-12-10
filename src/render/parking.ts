@@ -6,6 +6,7 @@
 import * as THREE from "three";
 import type { Building } from "../gen/buildings";
 import type { Parcel } from "../gen/parcels";
+import type { Campus } from "../gen/special/campus";
 import type { Landmark } from "../gen/special/landmarks";
 import { pointInRing } from "../gen/buildings";
 import { distToSegment, type P2, type Ring } from "../gen/geom";
@@ -61,7 +62,7 @@ export function stallStripes(area: ParkingArea): [P2, P2][] {
 
 /** The car parks of a city: mall lots, the open ground of commercial lots (strip-mall parking
  * in front of and behind the stores) and downtown lots with no building. */
-export function parkingAreas(parcels: Parcel[], buildings: Building[], landmarks: Landmark[]): ParkingArea[] {
+export function parkingAreas(parcels: Parcel[], buildings: Building[], landmarks: Landmark[], campus: Campus | null = null): ParkingArea[] {
   const byLot = new Map<number, Building[]>();
   for (const b of buildings) {
     if (b.parcel < 0) continue;
@@ -74,6 +75,7 @@ export function parkingAreas(parcels: Parcel[], buildings: Building[], landmarks
     const avoid = [...(byLot.get(l.parcel) ?? []).map((b) => ({ ring: b.outer, clear: 6 })), ...l.ground.map((g) => ({ ring: g.ring, clear: 3 }))];
     for (const ring of l.parking) out.push({ ring, dir: l.dir, avoid });
   }
+  for (const g of campus?.ground ?? []) if (g.kind === "parking") out.push({ ring: g.ring, dir: g.dir ?? [1, 0], avoid: [] });
   parcels.forEach((p, i) => {
     if (held.has(i) || p.holes.length) return;
     const bs = byLot.get(i) ?? [];

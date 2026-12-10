@@ -37,6 +37,7 @@ export const ZONE = {
   park: 8,
   rural: 9,
   transport: 10,
+  campus: 11,
 } as const;
 export type ZoneId = (typeof ZONE)[keyof typeof ZONE];
 
@@ -52,6 +53,7 @@ export const ZONE_LABELS: Record<ZoneId, string> = {
   8: "Parks",
   9: "Rural",
   10: "Rail, port & airport",
+  11: "University",
 };
 
 export interface Zoning {

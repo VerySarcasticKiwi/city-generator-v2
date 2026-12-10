@@ -34,6 +34,9 @@ const WALL: Record<BuildingKind, number[]> = {
   stadium: [0xd6d2ca, 0xcdc8bf],
   arena: [0xc9ced4, 0xd4d0c8],
   theatre: [0xe6dcc8, 0xd9cdb6],
+  // Red and buff brick.
+  college: [0xb0624a, 0xa55a43, 0xbb7458, 0xc9a27e],
+  dorm: [0xc9b49c, 0xb98f74, 0xd2c3ad],
 };
 const PITCHED_ROOF = [0x6b4a3a, 0x5a5f66, 0x7a3b2e, 0x3f4a56, 0x7c6a5a];
 /** Clay tile in old towns; slate on the church. */

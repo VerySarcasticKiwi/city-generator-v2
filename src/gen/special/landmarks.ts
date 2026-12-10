@@ -56,7 +56,7 @@ export interface Landmark {
 /** Smallest town with a mall, people. */
 export const MALL_MIN_POPULATION = 25_000;
 /** A mall stands within this distance of a freeway exit, metres. */
-const MALL_EXIT_REACH_M = 1200;
+const MALL_EXIT_REACH_M = 1500;
 const MALL_BLOCK_MIN_M2 = 50_000;
 const MALL_BLOCK_MAX_M2 = 450_000;
 /** Depth of the concourse with its in-line shops, and of an anchor store, metres. */
@@ -222,7 +222,7 @@ function layOut(b: Block, target: number, rng: Rng): { parts: Part[]; dir: P2 } 
     .filter((s) => b.frontage[s.i])
     .map((s) => ({ ...s, len: Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]) }))
     .sort((p, q) => q.len - p.len);
-  for (const s of sides.slice(0, 3)) {
+  for (const s of sides.slice(0, 5)) {
     const u: P2 = [(s.b[0] - s.a[0]) / s.len, (s.b[1] - s.a[1]) / s.len];
     const n: P2 = [-u[1], u[0]]; // inward: block rings run counter-clockwise
     let s0 = Infinity, s1 = -Infinity, depth = 0;
@@ -481,6 +481,18 @@ function churchOn(lot: Parcel): { nave: Ring; tower: Ring } | null {
     const rect = (u0: number, u1: number, n0: number, n1: number): Ring => [at(u0, n0), at(u1, n0), at(u1, n1), at(u0, n1)];
     for (const L of [26, 20]) {
       const tower = rect(m - 3.5, m + 3.5, 6, 13), nave = rect(m - 7, m + 7, 13, 13 + L);
+      if (insideWithMargin(tower, lot.outer, 1) && insideWithMargin(nave, lot.outer, 1)) return { nave, tower };
+    }
+  }
+  // On a shallow lot the nave runs along the street, the tower at one end of its front.
+  for (const e of fronts) {
+    const u: P2 = [(e.b[0] - e.a[0]) / e.len, (e.b[1] - e.a[1]) / e.len];
+    const n: P2 = [-u[1], u[0]];
+    const m = e.len / 2;
+    const at = (su: number, sn: number): P2 => [e.a[0] + u[0] * su + n[0] * sn, e.a[1] + u[1] * su + n[1] * sn];
+    const rect = (u0: number, u1: number, n0: number, n1: number): Ring => [at(u0, n0), at(u1, n0), at(u1, n1), at(u0, n1)];
+    for (const L of [24, 18]) {
+      const nave = rect(m - L / 2, m + L / 2, 13, 25), tower = rect(m + L / 2 - 7, m + L / 2, 6, 13);
       if (insideWithMargin(tower, lot.outer, 1) && insideWithMargin(nave, lot.outer, 1)) return { nave, tower };
     }
   }

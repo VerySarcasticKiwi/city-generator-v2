@@ -7,6 +7,7 @@ import type { ParkFeatures, Tree } from "../gen/special/parks";
 import { PATH_WIDTH_M } from "../gen/special/parks";
 import type { P2 } from "../gen/geom";
 import type { Landmark } from "../gen/special/landmarks";
+import type { Campus } from "../gen/special/campus";
 
 const PATH = 0xd9ccb0, POND = 0x7fb2d9, SHORE = 0x5f8fb5;
 const CANOPY = [0x4f7a3a, 0x5d8a44, 0x46703a, 0x6a9450];
@@ -222,5 +223,68 @@ export function buildLandmarkGround(landmarks: Landmark[]): THREE.Group {
   }
   const group = new THREE.Group();
   group.add(mesh(plaza, PLAZA), mesh(grass, FIELD_GRASS), mesh(lines, FIELD_LINE));
+  return group;
+}
+
+/** Layer heights, m: at least 1 cm apart, or the 2.5D depth buffer (40 km deep) mixes them up. */
+const Z = { lawn: 0.03, quad: 0.045, track: 0.055, lanes: 0.068, field: 0.08, walk: 0.088, lines: 0.095 };
+const CAMPUS_LAWN = 0xa3c58c, CAMPUS_QUAD = 0x8fbf74, CAMPUS_WALK = 0xe4dfd4, TRACK = 0xb0553d, LOT = 0x8f9296;
+
+/** Campus grounds: lawn, the quad, walks, car parks, the running track and the playing fields
+ * with their markings (football inside the track; soccer on the practice pitches). */
+export function buildCampusGround(campus: Campus | null): THREE.Group {
+  const group = new THREE.Group();
+  if (!campus) return group;
+  const lawn: number[] = [], quad: number[] = [], walk: number[] = [], track: number[] = [], grass: number[] = [], lot: number[] = [], lines: number[] = [];
+  const fillRing = (ring: P2[], z: number, out: number[]) => {
+    const contour = ring.map(([x, y]) => new THREE.Vector2(x, y));
+    for (const t of THREE.ShapeUtils.triangulateShape(contour, [])) for (const k of t) out.push(ring[k][0], ring[k][1], z);
+  };
+  const seg = (a: P2, b: P2) => ribbon([a, b], 0.06, Z.lines, lines);
+  for (const g of campus.ground) {
+    if (g.kind === "lawn") fillRing(g.ring, Z.lawn, lawn);
+    else if (g.kind === "quad") fillRing(g.ring, Z.quad, quad);
+    else if (g.kind === "parking") fillRing(g.ring, Z.quad, lot);
+    else if (g.kind === "track") fillRing(g.ring, Z.track, track);
+    else {
+      fillRing(g.ring, Z.field, grass);
+      const u = g.dir ?? [1, 0], n: P2 = [-u[1], u[0]];
+      let cx = 0, cy = 0;
+      for (const p of g.ring) { cx += p[0]; cy += p[1]; }
+      cx /= g.ring.length; cy /= g.ring.length;
+      const at = (su: number, sn: number): P2 => [cx + u[0] * su + n[0] * sn, cy + u[1] * su + n[1] * sn];
+      const box = (hl: number, hw: number, s0 = 0) => {
+        const c: P2[] = [at(s0 - hl, -hw), at(s0 + hl, -hw), at(s0 + hl, hw), at(s0 - hl, hw)];
+        for (let k = 0; k < 4; k++) ribbon([c[k], c[(k + 1) % 4]], 0.06, Z.lines, lines);
+      };
+      if (g.kind === "field") {
+        box(FIELD_L / 2, FIELD_W / 2);
+        for (let k = 0; k <= 10; k++) {
+          const s = -FIELD_L / 2 + YARD10 + k * YARD10;
+          seg(at(s, -FIELD_W / 2), at(s, FIELD_W / 2));
+        }
+      } else {
+        // Soccer: touchlines, halfway line, centre circle, penalty boxes.
+        box(52.5, 34);
+        seg(at(0, -34), at(0, 34));
+        const circle: P2[] = Array.from({ length: 25 }, (_, k) => at(9.15 * Math.cos((k / 24) * Math.PI * 2), 9.15 * Math.sin((k / 24) * Math.PI * 2)));
+        ribbon(circle, 0.06, Z.lines, lines);
+        box(16.5 / 2, 20.16, -52.5 + 8.25);
+        box(16.5 / 2, 20.16, 52.5 - 8.25);
+      }
+    }
+  }
+  for (const w of campus.walks) ribbon(w.path, w.widthM / 2, Z.walk, walk);
+  // Lane lines on the track: 8 lanes of 1.22 m, drawn as rings shrinking towards the field.
+  for (const g of campus.ground.filter((q) => q.kind === "track")) {
+    const field = campus.ground.find((q) => q.kind === "field");
+    if (!field) continue;
+    for (let k = 1; k < 8; k++) {
+      const f = k / 8;
+      const ring = g.ring.map((p, i) => [p[0] + (field.ring[i][0] - p[0]) * f, p[1] + (field.ring[i][1] - p[1]) * f] as P2);
+      ribbon([...ring, ring[0]], 0.05, Z.lanes, lines);
+    }
+  }
+  group.add(mesh(lawn, CAMPUS_LAWN), mesh(quad, CAMPUS_QUAD), mesh(lot, LOT), mesh(track, TRACK), mesh(grass, FIELD_GRASS), mesh(walk, CAMPUS_WALK), mesh(lines, FIELD_LINE));
   return group;
 }

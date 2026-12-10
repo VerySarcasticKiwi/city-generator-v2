@@ -26,6 +26,8 @@ import { frontageLines } from "./special/rail";
 import { nameCity } from "./names";
 import { insideOldTown, placeChurch, planOldTown } from "./oldtown";
 import { transportBuildings } from "./special/structures";
+import { campusBarriers, campusTrees, connectDrive, grownSite, layOutCampus, siteCampus } from "./special/campus";
+import { rasterizeRings } from "./raster";
 
 interface StageContext {
   params: CityParams;
@@ -136,6 +138,14 @@ export const STAGES: readonly Stage[] = [
           if (!keep.has(z[k]) && insideOldTown(ot, (i + 0.5) * t.cellM, (j + 0.5) * t.cellM)) z[k] = ZONE.mixed;
         }
       }
+      // The university takes an arterial superblock before local streets are laid out.
+      const centre = c.density!.centres[0];
+      const site = siteCampus(ctx.scratch.primary!, c.terrain!, c.zoning, c.density!, ctx.params, ctx.rng("campus"), ot ? (x, y) => insideOldTown(ot, x, y) : undefined);
+      c.campus = site ? layOutCampus(site, [centre.x, centre.y], ctx.params.population, ctx.rng("campus-layout")) : null;
+      if (site) {
+        const t = c.terrain!, held = rasterizeRings([site], t.cols, t.rows, t.cellM);
+        for (let k = 0; k < held.length; k++) if (held[k] && t.water[k] === WATER.land) c.zoning.zone[k] = ZONE.campus;
+      }
     },
   },
   {
@@ -147,10 +157,11 @@ export const STAGES: readonly Stage[] = [
       const g = buildLocalStreets(
         ctx.scratch.primary!, c.terrain!, c.density!, c.zoning!, c.bounds!, ctx.params, ctx.rng("local-streets"),
         {
-          blocked: barrierTest(c.transport!.barriers),
+          blocked: barrierTest([...c.transport!.barriers, ...campusBarriers(c.campus ?? null)]),
           near: nearLinesTest(clearanceLines(c.transport!)),
           frontage: c.transport!.rail ? frontageLines(c.transport!.rail) : [],
           oldTown: c.oldTown,
+          finish: (g) => { if (c.campus) c.campus.drive = connectDrive(g, c.campus); },
         },
       );
       c.roads = { nodes: g.nodes, edges: g.edges };
@@ -174,7 +185,7 @@ export const STAGES: readonly Stage[] = [
         return zz === ZONE.industrial ? 150 : zz === ZONE.commercial ? 90 : EDGE_LOT_DEPTH_M;
       };
       // The market square is paved open space, not lots.
-      const held = c.oldTown ? [...c.transport!.reserved, c.oldTown.square] : c.transport!.reserved;
+      const held = [...c.transport!.reserved, ...(c.oldTown ? [c.oldTown.square] : []), ...(c.campus ? [grownSite(c.campus.site, 4)] : [])];
       c.blocks = buildBlocks(ctx.scratch.streets!, held, c.bounds!, edgeDepth);
       // Lots carved beside the tracks or the airfield take the neighbouring district's zone
       // (industry if there is none): the transport zone itself holds no private lots.
@@ -219,7 +230,13 @@ export const STAGES: readonly Stage[] = [
       houses = kept;
       addGarages(houses, c.parcels!, c.terrain!, c.density!, ctx.params, ctx.rng("garages"));
       if (!ot) houses = addChurches(houses, c.parcels!, ctx.params, ctx.rng("churches"));
-      c.buildings = [...houses, ...(ctx.scratch.landmarkBuildings ?? []), ...transportBuildings(c.transport!)];
+      // Students in the residence halls are part of the population: everyone else's share shrinks.
+      const beds = c.campus?.beds ?? 0;
+      if (beds) {
+        const k = (ctx.params.population - beds) / ctx.params.population;
+        for (const h of houses) h.residents *= k;
+      }
+      c.buildings = [...houses, ...(ctx.scratch.landmarkBuildings ?? []), ...(c.campus?.buildings ?? []), ...transportBuildings(c.transport!)];
     },
   },
   {
@@ -232,7 +249,7 @@ export const STAGES: readonly Stage[] = [
       c.parks = { paths, ponds };
       const t = c.terrain!, z = c.zoning!;
       const zoneAt = (x: number, y: number) => z.zone[cellIndex(t, x, y)];
-      const all = [...trees, ...buildCityTrees(c.roads!, c.parcels!, c.buildings!, zoneAt, ctx.rng("trees")), ...plazaTrees(c.landmarks ?? [], c.buildings!, ctx.rng("plaza-trees"))];
+      const all = [...trees, ...buildCityTrees(c.roads!, c.parcels!, c.buildings!, zoneAt, ctx.rng("trees")), ...plazaTrees(c.landmarks ?? [], c.buildings!, ctx.rng("plaza-trees")), ...campusTrees(c.campus ?? null, ctx.scratch.streets!)];
       const held = heldTest(c.transport!.reserved);
       c.trees = all.filter((tr) => !held(tr.x, tr.y));
     },

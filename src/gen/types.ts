@@ -12,6 +12,7 @@ import type { CityNames } from "./names";
 import type { OldTown } from "./oldtown";
 import type { Interchange } from "./roads/interchanges";
 import type { Landmark } from "./special/landmarks";
+import type { Campus } from "./special/campus";
 
 /** World coordinates are metres. x grows east, y grows north, origin at the south-west corner. */
 export interface Bounds {
@@ -35,6 +36,8 @@ export interface City {
   parcels: Parcel[];
   /** Big single-use sites (a mall) that hold a whole block as one lot. */
   landmarks: Landmark[];
+  /** The university campus (null in small towns or where no site fits). */
+  campus: Campus | null;
   buildings: Building[];
   parks: ParkFeatures;
   trees: Tree[];

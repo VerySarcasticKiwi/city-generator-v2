@@ -55,8 +55,9 @@ export const ZONE_COLORS: Record<Exclude<ZoneId, 0>, [number, number, number]> =
   8: [0x4f, 0x9a, 0x45],
   9: [0xe4, 0xe8, 0xd6],
   10: [0x5a, 0x60, 0x6b],
+  11: [0x2f, 0x6f, 0xa8],
 };
-const ZONE_ORDER: Exclude<ZoneId, 0>[] = [1, 2, 6, 3, 4, 5, 7, 10, 8, 9];
+const ZONE_ORDER: Exclude<ZoneId, 0>[] = [1, 2, 6, 3, 4, 5, 7, 11, 10, 8, 9];
 
 function zoningImage(city: City): OverlayImage {
   const zone = city.zoning.zone;
