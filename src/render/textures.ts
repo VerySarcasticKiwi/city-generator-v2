@@ -22,6 +22,8 @@ export const TILE: Record<string, [number, number]> = {
   "roof-tile": [1.2, 1.2],
   "facade-townhouse": [3.2, 3.2],
   "facade-stone": [4, 5],
+  "facade-garage": [8.1, 3.1],
+  "facade-mall": [12, 14],
   "roof-gravel": [6, 6],
   asphalt: [6, 6],
   setts: [2.4, 2.4],
@@ -42,6 +44,8 @@ export const FACADE_OF: Record<BuildingKind, string> = {
   hangar: "facade-industrial",
   townhouse: "facade-townhouse",
   church: "facade-stone",
+  mall: "facade-mall",
+  garage: "facade-garage",
 };
 /** Texture resolution, pixels per metre. */
 const PPM = 64;
@@ -131,6 +135,30 @@ const DRAW: Record<string, Draw> = {
     g.fillRect(m(0.4), h - m(3), m(2.2), m(3));
     g.fillStyle = "#8a949e";
     g.fillRect(m(1.45), h - m(3), m(0.1), m(3));
+  },
+  // Mall: tilt-up concrete panels 3 m wide with a cornice band, blank above a glazed shopfront
+  // strip at street level (malls face inward; the outside walls are mostly blank).
+  "facade-mall": (g, w, h, m, rnd) => {
+    fill(g, w, h, "#f1ece3");
+    noise(g, w, h, rnd, 0.04);
+    g.fillStyle = "#d3cdc2";
+    for (let x = 0; x < w; x += m(3)) g.fillRect(x, 0, Math.max(1, m(0.04)), h);
+    g.fillRect(0, h - m(8.2), w, m(0.5)); // cornice on the one-storey concourse
+    g.fillRect(0, h - m(12.6), w, m(0.6)); // and on the two-storey anchors
+    g.fillStyle = "#56626e"; // shopfront glass
+    g.fillRect(m(1), h - m(3.2), m(7), m(3.2));
+    g.fillStyle = "#8a949e";
+    for (let x = 1; x < 8; x += 1.75) g.fillRect(m(x), h - m(3.2), Math.max(1, m(0.08)), m(3.2));
+  },
+  // Parking deck: a concrete spandrel wall to waist height on each deck, open above, with columns
+  // every 8.1 m (three parking stalls).
+  "facade-garage": (g, w, h, m, rnd) => {
+    fill(g, w, h, "#3a3d42");
+    g.fillStyle = "#f4f3f0";
+    g.fillRect(0, h - m(1.1), w, m(1.1)); // spandrel
+    g.fillRect(0, 0, w, m(0.35)); // deck edge above
+    g.fillRect(0, 0, m(0.45), h); // column
+    noise(g, w, h, rnd, 0.05);
   },
   "facade-industrial": (g, w, h, m, rnd) => {
     fill(g, w, h, "#ffffff");
@@ -267,6 +295,8 @@ const GLASS: Record<string, [number, number, number, number][]> = {
   "facade-townhouse": [[1.1, 0.9, 1.0, 1.7]],
   "facade-stone": [[1.6, 1.2, 0.8, 3.6]],
   "facade-retail": [[0.4, 0, 2.2, 3]],
+  "facade-mall": [[1, 0, 7, 3.2]],
+  "facade-garage": [[0.45, 1.1, 7.65, 1.65]],
 };
 const maskCache = new Map<string, THREE.Texture>();
 

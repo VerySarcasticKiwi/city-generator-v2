@@ -14,7 +14,8 @@ import { buildLocalStreets } from "./roads/local";
 import type { RoadGraph } from "./roads/graph";
 import { EDGE_LOT_DEPTH_M, buildBlocks } from "./blocks";
 import { buildParcels, OLD_TOWN_LOT, PARCEL_RULES } from "./parcels";
-import { buildBuildings, pointInRing } from "./buildings";
+import { buildBuildings, pointInRing, type Building } from "./buildings";
+import { addGarages, siteMall } from "./special/landmarks";
 import type { Ring } from "./geom";
 import { buildCityTrees, buildParks } from "./special/parks";
 import { WATER } from "./terrain";
@@ -33,7 +34,7 @@ interface StageContext {
   rng: (name: string) => Rng;
   city: Partial<City>;
   /** Intermediate data passed between stages, not part of the result. */
-  scratch: { grid?: { cellM: number; cols: number; rows: number }; base?: Float32Array; primary?: RoadGraph; streets?: RoadGraph };
+  scratch: { grid?: { cellM: number; cols: number; rows: number }; base?: Float32Array; primary?: RoadGraph; streets?: RoadGraph; landmarkBuildings?: Building[] };
 }
 
 interface Stage {
@@ -194,6 +195,15 @@ export const STAGES: readonly Stage[] = [
       const ruleAt = (zone: number, x: number, y: number) =>
         ot && (zone === ZONE.mixed || zone === ZONE.cbd) && insideOldTown(ot, x, y) ? OLD_TOWN_LOT : PARCEL_RULES[zone];
       c.parcels = buildParcels(c.blocks, zoneAt, ctx.rng("parcels"), ruleAt).filter((p) => !(c.blocks![p.block].edge && outside.has(p.zone)));
+      // Landmarks that take a whole block replace its lots before buildings and residents are placed.
+      c.landmarks = [];
+      ctx.scratch.landmarkBuildings = [];
+      const mall = siteMall(c.blocks, c.parcels, c.interchanges ?? [], ctx.params, ctx.rng("mall"));
+      if (mall) {
+        c.parcels = mall.parcels;
+        c.landmarks.push(mall.landmark);
+        ctx.scratch.landmarkBuildings.push(...mall.buildings);
+      }
     },
   },
   {
@@ -206,7 +216,10 @@ export const STAGES: readonly Stage[] = [
       const old = ot ? (x: number, y: number) => insideOldTown(ot, x, y) : undefined;
       let houses = buildBuildings(c.parcels!, c.terrain!, c.density!, ctx.params, ctx.rng("buildings"), old);
       if (ot) houses = placeChurch(ot, c.roads!, houses, c.parcels!);
-      c.buildings = [...houses, ...transportBuildings(c.transport!)];
+      const held = new Set((c.landmarks ?? []).map((l) => l.parcel));
+      houses = houses.filter((b) => !held.has(b.parcel));
+      addGarages(houses, c.parcels!, c.terrain!, c.density!, ctx.params, ctx.rng("garages"));
+      c.buildings = [...houses, ...(ctx.scratch.landmarkBuildings ?? []), ...transportBuildings(c.transport!)];
     },
   },
   {

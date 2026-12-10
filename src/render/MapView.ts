@@ -7,6 +7,8 @@ import * as THREE from "three";
 import type { City } from "../gen/types";
 import { shadeTerrain } from "./terrainShading";
 import { buildRoadMesh, MARKINGS_MAX_MPP } from "./roads/RoadMesh";
+import { buildParkingMarks, parkingAreas } from "./parking";
+
 import { buildParcelLayer, LOT_LINES_MAX_MPP } from "./ParcelLayer";
 import { buildBuildingLayer } from "./BuildingLayer";
 import { buildExtrusion } from "./Extrusion";
@@ -20,6 +22,9 @@ import { overlayImage, type OverlayImage, type OverlayKind } from "./overlays";
 import { canvasMeasure, drawLabels, layoutLabels } from "./labels";
 import { ringCentroid, type P2 } from "../gen/geom";
 import { insideOldTown } from "../gen/oldtown";
+
+/** Parking stalls (2.75 m apart) show below this many metres per pixel. */
+const PARKING_MARKS_MAX_MPP = 0.8;
 
 export interface ViewState {
   /** Centre of the view in world metres. */
@@ -56,6 +61,7 @@ export class MapView {
   private buildingLines: THREE.LineSegments | null = null;
   private buildings2d: THREE.Group | null = null;
   private roadMarkings: THREE.Group | null = null;
+  private parkingMarks: THREE.Group | null = null;
   private railDetail: THREE.Group | null = null;
   private railFar: THREE.Group | null = null;
   private port2d: THREE.Group | null = null;
@@ -150,6 +156,9 @@ export class MapView {
     this.lotLines = lots.lines;
     this.cityGroup.add(lots.group);
     this.cityGroup.add(buildInfieldLayer((city.interchanges ?? []).flatMap((ic) => ic.infields)));
+    this.parkingMarks = new THREE.Group();
+    this.parkingMarks.add(buildParkingMarks(parkingAreas(city.parcels, city.buildings, city.landmarks ?? [])));
+    this.cityGroup.add(this.parkingMarks);
     if (city.oldTown) this.cityGroup.add(pavedSquare(city.oldTown.square, this.tex("setts"), TILE.setts[0]));
     const transport = buildTransportLayer(city.transport);
     this.railDetail = transport.detail;
@@ -175,7 +184,7 @@ export class MapView {
     this.cityGroup.add(roads.group);
     this.cityGroup.add(buildParkLayer(city.parks));
     // Big merged meshes become 1 km tiles so zoomed-in views only draw what is on screen.
-    for (const layer of [lots.group, transport.group, bl.group, roads.group]) tileGroup(layer);
+    for (const layer of [lots.group, transport.group, bl.group, roads.group, this.parkingMarks]) tileGroup(layer);
     this.trees2d = buildTreeLayer2d(city.trees);
     this.cityGroup.add(this.trees2d);
     this.trees3d = new Map();
@@ -506,6 +515,7 @@ export class MapView {
     if (this.lotLines) this.lotLines.visible = mpp <= LOT_LINES_MAX_MPP;
     if (this.buildingLines) this.buildingLines.visible = mpp <= LOT_LINES_MAX_MPP;
     if (this.roadMarkings) this.roadMarkings.visible = mpp <= MARKINGS_MAX_MPP;
+    if (this.parkingMarks) this.parkingMarks.visible = mpp <= PARKING_MARKS_MAX_MPP;
     if (this.railDetail) this.railDetail.visible = mpp <= RAIL_DETAIL_MAX_MPP;
     if (this.railFar) this.railFar.visible = mpp > RAIL_DETAIL_MAX_MPP;
     this.updateTreeLod(mpp);

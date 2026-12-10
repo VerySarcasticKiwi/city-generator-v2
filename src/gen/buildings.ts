@@ -20,6 +20,8 @@ export type BuildingKind =
   | "house" | "apartment" | "office" | "mixed" | "retail" | "industrial" | "farm"
   // Old towns: terraced town houses and the church on the market square.
   | "townhouse" | "church"
+  // Landmarks (special/landmarks.ts).
+  | "mall" | "garage"
   // Transport structures (special/structures.ts), not on private lots.
   | "station" | "terminal" | "hangar";
 export type RoofKind = "flat" | "gable" | "hip";

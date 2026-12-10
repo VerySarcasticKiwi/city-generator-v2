@@ -12,7 +12,7 @@ const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
 const BUILDING: Record<string, string> = {
   house: "#c9bfae", apartment: "#a99c8a", office: "#6f7f8f", mixed: "#9a7d6a", retail: "#b8b2a6",
   industrial: "#9aa3ab", farm: "#a3876b", station: "#8f5f4a", terminal: "#8da0b0", hangar: "#a9b1b8",
-  townhouse: "#b0715a", church: "#8c8578",
+  townhouse: "#b0715a", church: "#8c8578", mall: "#b5a993", garage: "#9b9890",
 };
 const ROAD: Record<RoadClass, { fill: string; casing: string }> = {
   highway: { fill: "#f2c46b", casing: "#a8833a" },

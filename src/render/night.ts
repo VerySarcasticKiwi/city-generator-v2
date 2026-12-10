@@ -11,6 +11,7 @@
  * lit or dark by a hash of the building, bay and floor, so lit windows scatter like real ones. */
 
 import * as THREE from "three";
+import { pointInRing } from "../gen/buildings";
 import type { City } from "../gen/types";
 import type { P2, Ring } from "../gen/geom";
 import { ROAD_SPECS, type RoadClass } from "../gen/roads/classes";
@@ -85,6 +86,25 @@ export function nightLights(city: City): Light[] {
     });
   }
 
+  // Mall car parks: LED pole lights on a 36 m grid along the aisles, clear of the buildings.
+  for (const l of city.landmarks ?? []) {
+    const mine = city.buildings.filter((b) => b.parcel === l.parcel);
+    for (const ring of l.parking) {
+      const u = l.dir, n = [-u[1], u[0]];
+      const o = ring[0];
+      let u0 = Infinity, u1 = -Infinity, n0 = Infinity, n1 = -Infinity;
+      for (const p of ring) {
+        const su = (p[0] - o[0]) * u[0] + (p[1] - o[1]) * u[1], sn = (p[0] - o[0]) * n[0] + (p[1] - o[1]) * n[1];
+        u0 = Math.min(u0, su); u1 = Math.max(u1, su); n0 = Math.min(n0, sn); n1 = Math.max(n1, sn);
+      }
+      for (let a = u0 + 18; a < u1; a += 36) for (let b = n0 + 18; b < n1; b += 36) {
+        const x = o[0] + u[0] * a + n[0] * b, y = o[1] + u[1] * a + n[1] * b;
+        if (!pointInRing([x, y], ring) || mine.some((m) => pointInRing([x, y], m.outer))) continue;
+        out.push({ x, y, r: 20, color: scale(LED, 0.2) });
+      }
+    }
+  }
+
   // Light spilling from shops, offices and their car parks: downtown and the commercial strips
   // glow brighter than the houses around them.
   for (const bd of city.buildings) {
@@ -122,7 +142,7 @@ export function nightLights(city: City): Light[] {
   return out;
 }
 
-const SPILL: Partial<Record<string, number>> = { retail: 0.12, office: 0.1, mixed: 0.08, terminal: 0.12, station: 0.1, apartment: 0.04, church: 0.08 };
+const SPILL: Partial<Record<string, number>> = { mall: 0.16, garage: 0.08, retail: 0.12, office: 0.1, mixed: 0.08, terminal: 0.12, station: 0.1, apartment: 0.04, church: 0.08 };
 
 function centroid(r: Ring): P2 {
   let x = 0, y = 0;
@@ -245,6 +265,8 @@ const WINDOW_GLOW: Record<string, { color: number; lit: number; byFloor: number;
   "facade-retail": { color: 0xffeccc, lit: 0.85, byFloor: 0, gain: 0.85 },
   "facade-townhouse": { color: 0xffbc70, lit: 0.45, byFloor: 0.2, gain: 0.8 },
   "facade-stone": { color: 0xffb860, lit: 0.9, byFloor: 1, gain: 0.7 },
+  "facade-garage": { color: 0xfff1d6, lit: 1, byFloor: 1, gain: 0.5 },
+  "facade-mall": { color: 0xffeccc, lit: 0.9, byFloor: 1, gain: 0.85 },
 };
 
 export interface WindowUniforms {

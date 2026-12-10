@@ -29,6 +29,8 @@ const WALL: Record<BuildingKind, number[]> = {
   // Lime-washed plaster in the ochres, creams and pinks of old towns.
   townhouse: [0xe8d3a9, 0xd9a98c, 0xeee5cf, 0xc9d6cf, 0xdcb9a0, 0xf0e4c8, 0xd8c08f, 0xe6c7b6],
   church: [0xcfc6b4, 0xc2b9a6],
+  mall: [0xe3d8c6, 0xd8ccb8, 0xe9e1d3],
+  garage: [0xc9c6c0, 0xbfbcb5],
 };
 const PITCHED_ROOF = [0x6b4a3a, 0x5a5f66, 0x7a3b2e, 0x3f4a56, 0x7c6a5a];
 /** Clay tile in old towns; slate on the church. */

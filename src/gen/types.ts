@@ -11,6 +11,7 @@ import type { Transport } from "./special/transport";
 import type { CityNames } from "./names";
 import type { OldTown } from "./oldtown";
 import type { Interchange } from "./roads/interchanges";
+import type { Landmark } from "./special/landmarks";
 
 /** World coordinates are metres. x grows east, y grows north, origin at the south-west corner. */
 export interface Bounds {
@@ -32,6 +33,8 @@ export interface City {
   zoning: Zoning;
   blocks: Block[];
   parcels: Parcel[];
+  /** Big single-use sites (a mall) that hold a whole block as one lot. */
+  landmarks: Landmark[];
   buildings: Building[];
   parks: ParkFeatures;
   trees: Tree[];

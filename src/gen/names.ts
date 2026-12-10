@@ -485,6 +485,18 @@ export function nameCity(city: City, rng: Rng): CityNames {
     const [a, b] = city.transport.port!.quay;
     places.push({ name: `Port of ${cityName}`, kind: "landmark", x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, sizeM: Math.hypot(b[0] - a[0], b[1] - a[1]) });
   }
+  for (const l of city.landmarks ?? []) {
+    if (l.kind === "mall") {
+      // Named for where it sits (Northgate Mall), the town, or a developer's favourite words.
+      const dx = l.x - centre.x, dy = l.y - centre.y;
+      const compass = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "East" : "West") : dy > 0 ? "North" : "South";
+      const name = nm.pick([
+        `${compass}gate Mall`, `${cityName} Mall`, `${nm.pick(NATURE)} ${nm.pick(["Crossing", "Square", "Commons"])}`,
+        `${nm.pick(["Valley", "Crossroads", "Pioneer", "Heritage", "Gateway", "Parkway"])} Mall`, `${compass} ${cityName} Plaza`,
+      ]);
+      places.push({ name, kind: "landmark", x: l.x, y: l.y, sizeM: 400 });
+    }
+  }
   const exits = (city.interchanges ?? []).flatMap((ic) => ic.gores.map(([x, y]) => ({ exit: ic.exit, x, y })));
   return { city: cityName, streets, places, waterLines, exits };
 }

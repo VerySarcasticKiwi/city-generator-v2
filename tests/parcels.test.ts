@@ -74,7 +74,9 @@ describe("blocks and parcels", () => {
   it("sizes lots within each zone's range", () => {
     for (const { p, c } of cities) {
       for (const [zone, rule] of Object.entries(PARCEL_RULES)) {
-        const lots = c.parcels.filter((q) => q.zone === Number(zone));
+        // A landmark (a mall) holds its whole block as one lot.
+        const held = new Set(c.landmarks.map((l) => l.parcel));
+        const lots = c.parcels.filter((q, i) => q.zone === Number(zone) && !held.has(i));
         if (lots.length < 20) continue;
         const ok = lots.filter((q) => q.areaM2 >= rule!.minAreaM2 * 0.5 && q.areaM2 <= rule!.maxAreaM2).length;
         expect(ok / lots.length, `${tag(p)} zone ${zone}`).toBeGreaterThan(0.85);
