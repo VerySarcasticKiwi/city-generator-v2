@@ -13,7 +13,7 @@
 
 import * as clip from "../clip";
 import type { Polygon } from "../clip";
-import type { CityParams } from "../../params";
+import { allows, type CityParams } from "../../params";
 import { insideWithMargin, pointInRing, type Building } from "../buildings";
 import type { DensityField } from "../density";
 import type { Rng } from "../rng";
@@ -82,7 +82,7 @@ export function siteCampus(
   primary: RoadGraph, t: Terrain, z: Zoning, d: DensityField, params: CityParams, rng: Rng,
   avoid: (x: number, y: number) => boolean = () => false,
 ): Ring | null {
-  if (params.population < CAMPUS_MIN_POPULATION) return null;
+  if (params.population < CAMPUS_MIN_POPULATION || !allows(params, "campus")) return null;
   const target = campusAreaM2(params.population);
   const centre = d.centres[0];
   const edgeOf = primaryEdgeIndex(primary);

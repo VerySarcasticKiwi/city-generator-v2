@@ -341,6 +341,23 @@ try {
   if (!tp.open || tp.kind !== "building") fail(`tapping a roof in 2.5D shows ${JSON.stringify(tp)}`); else ok(`tapping a roof in 2.5D opens its details (${tp.title})`);
   await touch.close();
 
+  // Landmark checklist: greyed out below the threshold; unchecked landmarks are left out and kept in share links.
+  await page.evaluate(() => { document.querySelector("#landmarks").open = true; });
+  const pop = await page.evaluate(() => Number(document.querySelector("#param-population").value));
+  const airportGrey = await page.evaluate(() => document.querySelector("#landmark-airport").closest(".item").classList.contains("unavailable"));
+  if (airportGrey !== pop < 35_000) fail(`airport greyed ${airportGrey} for ${pop} people`); else ok(`checklist greys out the airport for ${pop.toLocaleString("en-US")} people: ${airportGrey}`);
+  const lmBefore = await page.evaluate(() => ({ cemeteries: window.__map.city.landmarks.filter((l) => l.kind === "cemetery").length, churches: window.__map.city.buildings.filter((b) => b.kind === "church").length }));
+  await page.uncheck("#landmark-cemeteries");
+  await page.uncheck("#landmark-churches");
+  await page.click("#generate");
+  await page.waitForFunction(() => /Generated/.test(document.querySelector("#progress-label")?.textContent ?? "") && !document.querySelector("#generate").disabled, null, { timeout: 120_000 });
+  const lmAfter = await page.evaluate(() => ({ cemeteries: window.__map.city.landmarks.filter((l) => l.kind === "cemetery").length, churches: window.__map.city.buildings.filter((b) => b.kind === "church").length }));
+  if (lmBefore.cemeteries + lmBefore.churches === 0 || lmAfter.cemeteries + lmAfter.churches !== 0) fail(`unchecking cemeteries and churches: before ${JSON.stringify(lmBefore)}, after ${JSON.stringify(lmAfter)}`);
+  else ok(`unchecked landmarks are left out (${lmBefore.cemeteries} cemeteries and ${lmBefore.churches} churches before, none after)`);
+  const noLink = await page.evaluate(() => { document.querySelector("#copy-link").click(); return location.search; });
+  if (!/[?&]no=cemeteries%2Cchurches\b/.test(noLink)) fail(`share link misses the unchecked landmarks: ${noLink}`); else ok("share link keeps the unchecked landmarks");
+  await page.click("#landmarks .bulk button");
+
   if (errors.length) fail(`page errors: ${errors.join(" | ")}`); else ok("no page errors");
 } catch (e) {
   fail(e.stack ?? String(e));

@@ -1,4 +1,5 @@
-import { NUMERIC_PARAMS, STYLE_OPTIONS, WATER_OPTIONS, MAX_SEED, normalizeParams, type CityParams } from "../params";
+import { NUMERIC_PARAMS, STYLE_OPTIONS, WATER_OPTIONS, MAX_SEED, normalizeParams, type CityParams, type LandmarkId } from "../params";
+import { LANDMARKS, landmarkFits } from "../landmarkList";
 
 /** Builds the parameter form with native, keyboard-operable controls. */
 export function buildParamForm(form: HTMLFormElement, initial: CityParams, onChange: (p: CityParams) => void): {
@@ -69,6 +70,53 @@ export function buildParamForm(form: HTMLFormElement, initial: CityParams, onCha
     sliders.set(def.key, { input, output, format: def.format });
   }
 
+  // Landmark checklist: checked means "build it if the town is big enough and there is room".
+  const details = document.createElement("details");
+  details.className = "landmarks";
+  details.id = "landmarks";
+  const summary = document.createElement("summary");
+  details.append(summary);
+  const bulk = document.createElement("div");
+  bulk.className = "bulk";
+  for (const [label, on] of [["All", true], ["None", false]] as const) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = label;
+    b.addEventListener("click", () => {
+      for (const c of checks.values()) c.input.checked = on;
+      update();
+    });
+    bulk.append(b);
+  }
+  details.append(bulk);
+  const checks = new Map<LandmarkId, { input: HTMLInputElement; hint: HTMLSpanElement; row: HTMLLabelElement }>();
+  let group = "";
+  let list: HTMLDivElement | null = null;
+  for (const e of LANDMARKS) {
+    if (e.group !== group) {
+      group = e.group;
+      const h = document.createElement("div");
+      h.className = "group";
+      h.textContent = group;
+      list = document.createElement("div");
+      list.className = "items";
+      details.append(h, list);
+    }
+    const row = document.createElement("label");
+    row.className = "item";
+    if (e.note) row.title = e.note;
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.id = `landmark-${e.id}`;
+    input.addEventListener("change", update);
+    const hint = document.createElement("span");
+    hint.className = "hint";
+    row.append(input, document.createTextNode(e.label), hint);
+    list!.append(row);
+    checks.set(e.id, { input, hint, row });
+  }
+  form.append(details);
+
   function render() {
     seed.value = String(current.seed);
     water.value = current.water;
@@ -79,11 +127,25 @@ export function buildParamForm(form: HTMLFormElement, initial: CityParams, onCha
       s.output.value = s.format(v);
       s.input.setAttribute("aria-valuetext", s.format(v));
     }
+    let on = 0, possible = 0;
+    for (const e of LANDMARKS) {
+      const c = checks.get(e.id)!;
+      const fit = landmarkFits(current, e);
+      c.input.checked = !current.skip.includes(e.id);
+      c.row.classList.toggle("unavailable", !fit.ok);
+      c.hint.textContent = fit.ok ? "" : ` (${fit.why})`;
+      if (fit.ok) {
+        possible++;
+        if (c.input.checked) on++;
+      }
+    }
+    summary.textContent = `Landmarks (${on} of ${possible} possible)`;
   }
 
   function update() {
     const raw: Partial<CityParams> = { ...current, seed: Number(seed.value), water: water.value as CityParams["water"], style: style.value as CityParams["style"] };
     for (const [key, s] of sliders) (raw[key] as number) = Number(s.input.value);
+    raw.skip = [...checks].filter(([, c]) => !c.input.checked).map(([id]) => id);
     current = normalizeParams(raw);
     render();
     onChange(current);

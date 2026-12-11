@@ -15,7 +15,7 @@
  *   lots, at least 1.5 km apart: a column carrying a bulb-shaped tank about 40 m up.
  */
 
-import type { CityParams } from "../../params";
+import { allows, type CityParams } from "../../params";
 import type { Block } from "../blocks";
 import type { Parcel } from "../parcels";
 import type { Rng } from "../rng";
@@ -221,7 +221,7 @@ export function siteServices(api: SiteApi, parcels: Parcel[], params: CityParams
   const centroids = parcels.map((p) => ringCentroid(p.outer));
 
   // Hospital: a block on an arterial, nearest about 1.5 km from downtown.
-  if (params.population >= HOSPITAL_MIN_POPULATION) {
+  if (params.population >= HOSPITAL_MIN_POPULATION && allows(params, "hospital")) {
     const floors = bedTowerFloors(params.population);
     const cands = api.blocksFor(24_000, 160_000, HOSPITAL_ZONES, 0.6)
       .filter((b) => b.outer.some((q, i) => b.frontage[i] && ctx.onArterial([(q[0] + b.outer[(i + 1) % b.outer.length][0]) / 2, (q[1] + b.outer[(i + 1) % b.outer.length][1]) / 2])))
@@ -264,10 +264,10 @@ export function siteServices(api: SiteApi, parcels: Parcel[], params: CityParams
     }
     return null;
   };
-  fireStations(built, ctx.centre, params.population, place);
+  if (allows(params, "fireStations")) fireStations(built, ctx.centre, params.population, place);
 
   // Water towers: the highest home lots, spread apart.
-  if (params.population >= WATER_TOWER_MIN_POPULATION) {
+  if (params.population >= WATER_TOWER_MIN_POPULATION && allows(params, "waterTowers")) {
     const want = 1 + Math.floor(params.population / 40_000);
     const cands = parcels.map((_, i) => i)
       .filter((i) => TOWER_ZONES.has(parcels[i].zone) && parcels[i].areaM2 >= 500)

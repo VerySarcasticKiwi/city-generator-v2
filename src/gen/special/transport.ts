@@ -35,9 +35,11 @@ export const NO_TRANSPORT: Transport = { rail: null, airport: null, port: null, 
 export function buildTransport(
   t: Terrain, d: DensityField, primary: RoadGraph, bounds: Bounds, population: number, rng: (name: string) => Rng,
   ot: OldTown | null = null,
+  /** Whether the user left the airport and the port in. */
+  allow: (what: "airport" | "port") => boolean = () => true,
 ): { transport: Transport; roads: RoadGraph; interchanges: Interchange[] } {
   const rail = buildRail(t, d, primary, bounds, rng("rail"), ot);
-  const ap = buildAirport(t, d, primary, bounds, population, rail?.main ?? [], rng("airport"));
+  const ap = !allow("airport") ? null : buildAirport(t, d, primary, bounds, population, rail?.main ?? [], rng("airport"));
   let g = primary;
   let changed = false;
   if (ap) {
@@ -45,7 +47,7 @@ export function buildTransport(
     if (ap.access) g.addSegment(ap.access[0], ap.access[1], "arterial");
     changed = true;
   }
-  const pr = buildPort(t, d, g, bounds, population, rail?.main ?? [], ap ? [ap.airport.site] : [], rng("port"));
+  const pr = !allow("port") ? null : buildPort(t, d, g, bounds, population, rail?.main ?? [], ap ? [ap.airport.site] : [], rng("port"));
   if (pr) {
     if (pr.cut.size) g = filterEdges(g, (k) => !pr.cut.has(k));
     if (pr.access) g.addSegment(pr.access[0], pr.access[1], "arterial");

@@ -15,7 +15,7 @@
  * A driving range is added beside the clubhouse where the land allows.
  */
 
-import type { CityParams } from "../../params";
+import { allows, type CityParams } from "../../params";
 import { insideWithMargin, pointInRing, type Building } from "../buildings";
 import type { DensityField } from "../density";
 import type { Rng } from "../rng";
@@ -92,6 +92,7 @@ export function siteGolf(
   primary: RoadGraph, t: Terrain, z: Zoning, d: DensityField, params: CityParams, rng: Rng,
   avoid: (x: number, y: number) => boolean = () => false,
 ): { rings: Ring[]; holes: 18 | 9 } | null {
+  if (!allows(params, "golf")) return null;
   const sizes: (18 | 9)[] = params.population >= GOLF_18_MIN_POPULATION ? [18, 9] : params.population >= GOLF_9_MIN_POPULATION ? [9] : [];
   const centre: P2 = [d.centres[0].x, d.centres[0].y];
   // Radius of the built-up area: the course sits towards its edge.

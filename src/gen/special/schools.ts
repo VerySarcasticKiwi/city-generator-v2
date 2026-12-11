@@ -17,7 +17,7 @@
  * park along the street, the grounds behind, packed from the front.
  */
 
-import type { CityParams } from "../../params";
+import { allows, type CityParams } from "../../params";
 import type { Block } from "../blocks";
 import type { Parcel } from "../parcels";
 import type { Rng } from "../rng";
@@ -262,6 +262,7 @@ export function catchments(pts: P2[], w: number[], k: number, iterations = 15): 
 const MIN_APART_M = 500;
 
 export function siteSchools(api: SiteApi, parcels: Parcel[], params: CityParams, peopleAt: (p: P2) => number, rng: Rng): void {
+  if (!allows(params, "schools")) return;
   const homes = parcels.filter((p) => HOME_ZONES.has(p.zone));
   const pts = homes.map((p) => ringCentroid(p.outer));
   const w = homes.map((p, i) => p.areaM2 * Math.max(0, peopleAt(pts[i])));

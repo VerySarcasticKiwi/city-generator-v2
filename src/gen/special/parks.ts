@@ -130,17 +130,24 @@ function rect(c: P2, u: P2, hl: number, hw: number): Ring {
 }
 
 /** `skip`: lots a landmark took (a cemetery on parkland lays out its own ground). */
-export function buildParks(parcels: Parcel[], rng: Rng, skip: Set<number> = new Set()): Required<ParkFeatures> & { trees: Tree[] } {
+export interface ParkOptions {
+  playgrounds: boolean;
+  ponds: boolean;
+  beds: boolean;
+}
+const ALL_FEATURES: ParkOptions = { playgrounds: true, ponds: true, beds: true };
+
+export function buildParks(parcels: Parcel[], rng: Rng, skip: Set<number> = new Set(), opts: ParkOptions = ALL_FEATURES): Required<ParkFeatures> & { trees: Tree[] } {
   const out: Required<ParkFeatures> & { trees: Tree[] } = { paths: [], ponds: [], plazas: [], beds: [], playgrounds: [], meadows: [], trees: [] };
   const noise = new Noise2D(rng);
   for (const [i, lot] of parcels.entries()) {
     if (lot.zone !== ZONE.park || lot.areaM2 < 3000 || skip.has(i)) continue;
-    layOutPark(lot, i, rng, noise, out);
+    layOutPark(lot, i, rng, noise, out, opts);
   }
   return out;
 }
 
-function layOutPark(lot: Parcel, salt: number, rng: Rng, noise: Noise2D, out: Required<ParkFeatures> & { trees: Tree[] }): void {
+function layOutPark(lot: Parcel, salt: number, rng: Rng, noise: Noise2D, out: Required<ParkFeatures> & { trees: Tree[] }, opts: ParkOptions): void {
   const ring = lot.outer;
   const inside = (p: P2, margin: number) => pointInRing(p, ring) && edgeDistance(p, ring) >= margin;
   const pole = interiorPoint(ring);
@@ -150,7 +157,7 @@ function layOutPark(lot: Parcel, salt: number, rng: Rng, noise: Noise2D, out: Re
   let pond: Ring | null = null;
   let plaza: Ring | null = null;
   let hubR = 0;
-  if (lot.areaM2 >= POND_MIN_PARK_M2 && pole.d > 25) {
+  if (opts.ponds && lot.areaM2 >= POND_MIN_PARK_M2 && pole.d > 25) {
     const a = Math.min(0.22 * Math.sqrt(lot.areaM2), pole.d - 15), b = a * rng.range(0.5, 0.8), rot = rng.range(0, Math.PI);
     const p = blob(pole.p, a, b, rot, 28, 0.15, noise);
     if (p.every((q) => inside(q, 6))) {
@@ -238,12 +245,12 @@ function layOutPark(lot: Parcel, salt: number, rng: Rng, noise: Noise2D, out: Re
   out.paths.push(...lotPaths);
   const nearPath = (p: P2, clear: number) => lotPaths.some((path) => polylineDistance(p, path) < PATH_WIDTH_M / 2 + clear);
   const ringClear = (r: Ring, clear: number) => r.every((v) => !nearPath(v, clear)) && !lotPaths.some((path) => path.some((v) => pointInRing(v, r)));
-  const goodBeds = beds.filter((b) => ringClear(b.ring, 0.3));
+  const goodBeds = opts.beds ? beds.filter((b) => ringClear(b.ring, 0.3)) : [];
   out.beds.push(...goodBeds);
 
   // A playground just inside an entrance, beside its path.
   let play: Playground | null = null;
-  if (lot.areaM2 >= PLAYGROUND_MIN_PARK_M2 && lot.areaM2 <= PLAYGROUND_MAX_PARK_M2) {
+  if (opts.playgrounds && lot.areaM2 >= PLAYGROUND_MIN_PARK_M2 && lot.areaM2 <= PLAYGROUND_MAX_PARK_M2) {
     search: for (const en of used.length ? used : entrances) {
       for (const side of [1, -1]) for (const depth of [20, 30]) {
         const c: P2 = [en.start[0] + en.inward[0] * depth + en.along[0] * side * 17, en.start[1] + en.inward[1] * depth + en.along[1] * side * 17];

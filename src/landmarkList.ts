@@ -1,0 +1,54 @@
+/** The landmark checklist: what each entry is called, how it is grouped, and when a town can have
+ * it. Thresholds come from the generator, so the checklist and the cities always agree. */
+
+import type { CityParams, LandmarkId, WaterMode } from "./params";
+import { AIRPORT_MIN_POPULATION } from "./gen/special/airport";
+import { CAMPUS_MIN_POPULATION } from "./gen/special/campus";
+import { CEMETERY_MIN_POPULATION } from "./gen/special/cemetery";
+import { GOLF_9_MIN_POPULATION } from "./gen/special/golf";
+import { ARENA_MIN_POPULATION, GARAGE_MIN_POPULATION, MALL_MIN_POPULATION, PLANT_MIN_POPULATION, THEATRE_MIN_POPULATION } from "./gen/special/landmarks";
+import { HOSPITAL_MIN_POPULATION, WATER_TOWER_MIN_POPULATION } from "./gen/special/services";
+
+export interface LandmarkEntry {
+  id: LandmarkId;
+  label: string;
+  group: string;
+  /** Smallest town that gets one. */
+  minPopulation?: number;
+  /** Water the town must have. */
+  water?: WaterMode[];
+  /** Shown as a tooltip: what else it needs. */
+  note?: string;
+}
+
+export const LANDMARKS: readonly LandmarkEntry[] = [
+  { id: "airport", label: "Airport", group: "Transport", minPopulation: AIRPORT_MIN_POPULATION, note: "Needs about 2.5 km of flat, dry land 2 to 6 km from downtown." },
+  { id: "port", label: "Port", group: "Transport", water: ["coast", "lake"], note: "Needs a coast or a lake with flat shore land." },
+  { id: "schools", label: "Schools", group: "Public services", note: "Elementary schools in every town; a high school from 4,000 people, middle schools from 12,000." },
+  { id: "hospital", label: "Hospital", group: "Public services", minPopulation: HOSPITAL_MIN_POPULATION },
+  { id: "fireStations", label: "Fire stations", group: "Public services" },
+  { id: "waterTowers", label: "Water towers", group: "Public services", minPopulation: WATER_TOWER_MIN_POPULATION },
+  { id: "cemeteries", label: "Cemeteries", group: "Public services", minPopulation: CEMETERY_MIN_POPULATION },
+  { id: "churches", label: "Churches", group: "Public services" },
+  { id: "campus", label: "University campus", group: "Culture and sport", minPopulation: CAMPUS_MIN_POPULATION },
+  { id: "stadium", label: "Stadium or arena", group: "Culture and sport", minPopulation: ARENA_MIN_POPULATION, note: "An arena from 25,000 people, a stadium from 60,000." },
+  { id: "theatre", label: "Performing arts centre", group: "Culture and sport", minPopulation: THEATRE_MIN_POPULATION },
+  { id: "golf", label: "Golf course", group: "Culture and sport", minPopulation: GOLF_9_MIN_POPULATION, note: "9 holes from 7,000 people, 18 from 20,000." },
+  { id: "mall", label: "Shopping mall", group: "Shops and industry", minPopulation: MALL_MIN_POPULATION, note: "Needs a highway exit." },
+  { id: "garages", label: "Parking garages", group: "Shops and industry", minPopulation: GARAGE_MIN_POPULATION },
+  { id: "powerPlant", label: "Power plant", group: "Shops and industry", minPopulation: PLANT_MIN_POPULATION },
+  { id: "factories", label: "Factories", group: "Shops and industry", note: "Sawtooth-roofed factories on industrial land." },
+  { id: "playgrounds", label: "Playgrounds", group: "Parks" },
+  { id: "ponds", label: "Ponds", group: "Parks", note: "In parks over 2 ha." },
+  { id: "flowerBeds", label: "Flower beds", group: "Parks" },
+];
+
+/** Whether a town with these settings can have the landmark, and if not, why. */
+export function landmarkFits(p: Pick<CityParams, "population" | "water">, e: LandmarkEntry): { ok: boolean; why?: string } {
+  if (e.minPopulation && p.population < e.minPopulation) {
+    const n = e.minPopulation;
+    return { ok: false, why: `${n % 1000 === 0 ? `${n / 1000}k` : n.toLocaleString("en-US")}+ people` };
+  }
+  if (e.water && !e.water.includes(p.water)) return { ok: false, why: `needs ${e.water.join(" or ")}` };
+  return { ok: true };
+}
