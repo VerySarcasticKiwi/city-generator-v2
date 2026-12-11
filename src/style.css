@@ -56,3 +56,15 @@ button:disabled { cursor: default; }
 #inspect table { width: 100%; border-collapse: collapse; }
 #inspect th { text-align: left; font-weight: normal; color: #4a5566; padding: 2px 8px 2px 0; vertical-align: top; white-space: nowrap; }
 #inspect td { padding: 2px 0; color: #1d2430; font-variant-numeric: tabular-nums; }
+
+/* Landmark checklist */
+details.landmarks { margin: 4px 0 10px; font-size: 13px; }
+details.landmarks summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+details.landmarks .bulk { display: flex; gap: 6px; margin: 4px 0 2px; }
+details.landmarks .bulk button { font-size: 12px; padding: 2px 10px; }
+details.landmarks .group { margin-top: 8px; color: #4a5566; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+details.landmarks .items { display: grid; grid-template-columns: 1fr; gap: 2px; margin-top: 2px; }
+details.landmarks .item { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+details.landmarks .item.unavailable { color: #9aa3ae; }
+details.landmarks .hint { font-size: 11px; }
+details.landmarks .item.unavailable input { opacity: .45; }

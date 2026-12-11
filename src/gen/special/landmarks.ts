@@ -12,7 +12,7 @@
  * Parking garages: downtowns past 25,000 people have multi-storey garages (4 to 7 decks of about
  * 3.1 m) on mid-value lots near the core, about one per 25,000 people. */
 
-import type { CityParams } from "../../params";
+import { allows, type CityParams } from "../../params";
 import type { Block } from "../blocks";
 import type { Building } from "../buildings";
 import { insideWithMargin, pointInRing } from "../buildings";
@@ -151,7 +151,7 @@ export function siteLandmarks(
 
   // Mall: by a freeway exit (where traffic comes off: the ramp ends on the cross street).
   const exits: P2[] = interchanges.filter((ic) => ic.kind !== "cloverleaf").flatMap((ic) => ic.ramps.map((r) => r[r.length - 1]));
-  if (params.population >= MALL_MIN_POPULATION && exits.length) {
+  if (params.population >= MALL_MIN_POPULATION && exits.length && allows(params, "mall")) {
     const target = Math.min(55_000, Math.max(25_000, 0.5 * params.population));
     const r = rng("mall");
     const cands = blocksFor(MALL_BLOCK_MIN_M2, MALL_BLOCK_MAX_M2, MALL_ZONES).map((b) => {
@@ -162,7 +162,7 @@ export function siteLandmarks(
   }
 
   // Stadium (60,000+) or arena (25,000+): on the edge of downtown, 0.6 to 3.5 km out.
-  if (params.population >= ARENA_MIN_POPULATION) {
+  if (params.population >= ARENA_MIN_POPULATION && allows(params, "stadium")) {
     const stadium = params.population >= STADIUM_MIN_POPULATION;
     const r = rng("stadium");
     const [min, max] = stadium ? [60_000, 400_000] : [18_000, 200_000];
@@ -173,7 +173,7 @@ export function siteLandmarks(
   }
 
   // Performing arts centre: a downtown block near the main centre.
-  if (params.population >= THEATRE_MIN_POPULATION) {
+  if (params.population >= THEATRE_MIN_POPULATION && allows(params, "theatre")) {
     const r = rng("theatre");
     const cands = blocksFor(3_500, 25_000, DOWNTOWN_ZONES, 0.6).map((b) => ({ b, score: fromCentre(b) }))
       .filter((c) => c.score >= 80 && c.score <= 900)
@@ -182,7 +182,7 @@ export function siteLandmarks(
   }
 
   // Power plant: on industrial land, by water (for cooling) or the railway (for coal).
-  if (params.population >= PLANT_MIN_POPULATION) {
+  if (params.population >= PLANT_MIN_POPULATION && allows(params, "powerPlant")) {
     const r = rng("plant");
     const cands = blocksFor(40_000, 600_000, PLANT_ZONES, 0.6).map((b) => {
       const at = plantSite(ringCentroid(b.outer));
@@ -465,7 +465,7 @@ const GARAGE_DECK_M = 3.1;
  * its highest-value land (where the towers are). Their few residents move to the nearest
  * downtown building that houses people, so the population still adds up. */
 export function addGarages(buildings: Building[], parcels: Parcel[], t: Terrain, d: DensityField, params: CityParams, rng: Rng): void {
-  if (params.population < GARAGE_MIN_POPULATION) return;
+  if (params.population < GARAGE_MIN_POPULATION || !allows(params, "garages")) return;
   const want = Math.round(params.population / 25_000);
   const lv = (b: Building) => {
     const c = ringCentroid(parcels[b.parcel].outer);
@@ -513,6 +513,7 @@ const CHURCH_SPACING_M = 450;
 /** Replaces some houses on roomy residential lots with a church: a gabled nave set end-on to the
  * street behind a square tower with a spire. The house's residents move next door. */
 export function addChurches(buildings: Building[], parcels: Parcel[], params: CityParams, rng: Rng): Building[] {
+  if (!allows(params, "churches")) return buildings;
   const want = Math.max(1, Math.round(params.population / PEOPLE_PER_CHURCH));
   const homes = new Set<number>([ZONE.resLow, ZONE.suburban, ZONE.resHigh]);
   const cand = buildings

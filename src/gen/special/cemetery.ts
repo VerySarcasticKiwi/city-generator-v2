@@ -16,7 +16,7 @@ import type { Block } from "../blocks";
 import type { Building } from "../buildings";
 import { pointInRing } from "../buildings";
 import type { Parcel } from "../parcels";
-import type { CityParams } from "../../params";
+import { allows, type CityParams } from "../../params";
 import type { Rng } from "../rng";
 import { disc, distToSegment, openRing, ringArea, ringCentroid, strip, type P2, type Ring } from "../geom";
 import { ZONE } from "../zoning";
@@ -37,7 +37,7 @@ export function cemeteryAreaM2(population: number): number {
 
 /** Sites the town's cemeteries on free blocks (see siteLandmarks' `more`). */
 export function siteCemeteries(api: SiteApi, parcels: Parcel[], params: CityParams, centre: P2, rng: Rng): void {
-  if (params.population < CEMETERY_MIN_POPULATION) return;
+  if (params.population < CEMETERY_MIN_POPULATION || !allows(params, "cemeteries")) return;
   const target = cemeteryAreaM2(params.population);
   // Radius of the town: 90th percentile of home lots' distance from downtown.
   const homes = parcels.filter((p) => p.zone === ZONE.suburban || p.zone === ZONE.resLow || p.zone === ZONE.resHigh)

@@ -5,6 +5,16 @@ export type WaterMode = "none" | "river" | "coast" | "lake";
  * ring road on the line of the old walls), as in Quebec City or Old Montreal. */
 export type CityStyle = "north-american" | "european";
 
+/** Landmarks and park features the user can leave out (the landmark checklist). */
+export const LANDMARK_IDS = [
+  "airport", "port",
+  "schools", "hospital", "fireStations", "waterTowers", "cemeteries", "churches",
+  "campus", "stadium", "theatre", "golf",
+  "mall", "garages", "powerPlant", "factories",
+  "playgrounds", "ponds", "flowerBeds",
+] as const;
+export type LandmarkId = (typeof LANDMARK_IDS)[number];
+
 export interface CityParams {
   seed: number;
   /** Residents. Capped at 100,000. */
@@ -29,6 +39,14 @@ export interface CityParams {
   /** Tallest building allowed, in floors. */
   maxFloors: number;
   style: CityStyle;
+  /** Landmarks left out by the user; everything else is built where the town is big enough and
+   * there is room. */
+  skip: LandmarkId[];
+}
+
+/** Whether the user left this landmark in. */
+export function allows(p: Pick<CityParams, "skip">, id: LandmarkId): boolean {
+  return !p.skip?.includes(id);
 }
 
 export interface NumericParamDef {
@@ -84,6 +102,7 @@ export const DEFAULT_PARAMS: CityParams = {
   industrialShare: 0.08,
   maxFloors: 25,
   style: "north-american",
+  skip: [],
 };
 
 /** Typical range for North American municipal densities, people per km². */
@@ -106,6 +125,9 @@ export function normalizeParams(input: Partial<CityParams>): CityParams {
   p.seed = Number.isFinite(seed) ? clamp(Math.floor(seed), 0, MAX_SEED) : DEFAULT_PARAMS.seed;
   if (!WATER_OPTIONS.some((o) => o.value === p.water)) p.water = DEFAULT_PARAMS.water;
   if (!STYLE_OPTIONS.some((o) => o.value === p.style)) p.style = DEFAULT_PARAMS.style;
+  // Known ids only, once each, in checklist order.
+  const skip = new Set(Array.isArray(p.skip) ? p.skip : []);
+  p.skip = LANDMARK_IDS.filter((id) => skip.has(id));
   return p;
 }
 

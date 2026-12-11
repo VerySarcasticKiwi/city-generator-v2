@@ -2,7 +2,7 @@
  * identical city (the generator is deterministic). Short keys keep links readable. An optional
  * view (2D/2.5D, centre, zoom, tilt, turn) brings the recipient to the same spot. */
 
-import { normalizeParams, type CityParams } from "./params";
+import { normalizeParams, type CityParams, type LandmarkId } from "./params";
 
 /** Bump if the generator changes in a way that alters cities for the same parameters. */
 export const SHARE_VERSION = 1;
@@ -41,6 +41,8 @@ export function encodeShare(p: CityParams, view?: SharedView): string {
     if (key === "style" && p.style === "north-american") continue;
     q.set(short, String(p[key]));
   }
+  // Landmarks the user left out; none (the default) adds nothing, so older links still match.
+  if (p.skip.length) q.set("no", p.skip.join(","));
   if (view) {
     q.set("view", view.mode);
     q.set("at", [view.cx, view.cy].map((n) => Math.round(n)).join(","));
@@ -62,6 +64,8 @@ export function decodeShare(search: string): { params: CityParams; view?: Shared
     if (v === null) continue;
     raw[key] = key === "water" || key === "style" ? v : Number(v);
   }
+  const no = q.get("no");
+  if (no) raw.skip = no.split(",") as LandmarkId[];
   const params = normalizeParams(raw as Partial<CityParams>);
   const mode = q.get("view");
   const at = q.get("at")?.split(",").map(Number);

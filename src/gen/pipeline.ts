@@ -2,7 +2,7 @@
  * Terrain, water, density, roads, rail and airport, zoning, local streets, blocks, parcels, buildings,
  * parks and trees. */
 
-import { normalizeParams, type CityParams } from "../params";
+import { allows, normalizeParams, type CityParams } from "../params";
 import { Rng } from "./rng";
 import type { Bounds, City, GenerateOptions, ProgressEvent } from "./types";
 import { baseHeights, gridFor } from "./terrain";
@@ -119,7 +119,7 @@ export const STAGES: readonly Stage[] = [
     weight: 3,
     run: (ctx) => {
       const c = ctx.city;
-      const { transport, roads, interchanges } = buildTransport(c.terrain!, c.density!, ctx.scratch.primary!, c.bounds!, ctx.params.population, ctx.rng, c.oldTown);
+      const { transport, roads, interchanges } = buildTransport(c.terrain!, c.density!, ctx.scratch.primary!, c.bounds!, ctx.params.population, ctx.rng, c.oldTown, (w) => allows(ctx.params, w));
       c.interchanges = interchanges;
       ctx.scratch.primary = roads;
       c.roads = { nodes: roads.nodes, edges: roads.edges };
@@ -275,14 +275,14 @@ export const STAGES: readonly Stage[] = [
       const ot = c.oldTown;
       const old = ot ? (x: number, y: number) => insideOldTown(ot, x, y) : undefined;
       let houses = buildBuildings(c.parcels!, c.terrain!, c.density!, ctx.params, ctx.rng("buildings"), old);
-      if (ot) houses = placeChurch(ot, c.roads!, houses, c.parcels!);
+      if (ot && allows(ctx.params, "churches")) houses = placeChurch(ot, c.roads!, houses, c.parcels!);
       const held = new Set((c.landmarks ?? []).map((l) => l.parcel));
       const kept = houses.filter((b) => !held.has(b.parcel));
       rehouse(houses.filter((b) => held.has(b.parcel)), kept);
       houses = kept;
       addGarages(houses, c.parcels!, c.terrain!, c.density!, ctx.params, ctx.rng("garages"));
       if (!ot) houses = addChurches(houses, c.parcels!, ctx.params, ctx.rng("churches"));
-      houses = addFactories(houses, c.parcels!, ctx.rng("factories"));
+      if (allows(ctx.params, "factories")) houses = addFactories(houses, c.parcels!, ctx.rng("factories"));
       // Students in the residence halls are part of the population: everyone else's share shrinks.
       const beds = c.campus?.beds ?? 0;
       if (beds) {
@@ -298,7 +298,9 @@ export const STAGES: readonly Stage[] = [
     weight: 2,
     run: (ctx) => {
       const c = ctx.city;
-      const { trees, ...parks } = buildParks(c.parcels!, ctx.rng("parks"), new Set((c.landmarks ?? []).map((l) => l.parcel)));
+      const { trees, ...parks } = buildParks(c.parcels!, ctx.rng("parks"), new Set((c.landmarks ?? []).map((l) => l.parcel)), {
+        playgrounds: allows(ctx.params, "playgrounds"), ponds: allows(ctx.params, "ponds"), beds: allows(ctx.params, "flowerBeds"),
+      });
       c.parks = parks;
       const t = c.terrain!, z = c.zoning!;
       const zoneAt = (x: number, y: number) => z.zone[cellIndex(t, x, y)];
