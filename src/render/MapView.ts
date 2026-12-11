@@ -12,6 +12,7 @@ import { buildParkingMarks, parkingAreas } from "./parking";
 import { buildParcelLayer, LOT_LINES_MAX_MPP } from "./ParcelLayer";
 import { buildBuildingLayer } from "./BuildingLayer";
 import { buildExtrusion } from "./Extrusion";
+import { Inspector, type InspectInfo } from "./inspect";
 import { buildCampusGround, buildGolfGround, buildGraveStones, buildInfieldLayer, buildLandmarkGround, buildParkLayer, buildTreeLayer2d, buildTreeLayer3d, treeLodFor, type TreeLod } from "./NatureLayer";
 import { buildTransportLayer, RAIL_DETAIL_MAX_MPP } from "./TransportLayer";
 import { buildPortLayer, buildPortLayer3d } from "./PortLayer";
@@ -85,6 +86,10 @@ export class MapView {
   private state: ViewState = { cx: 0, cy: 0, mpp: 10, tilt: 0, bearing: 0 };
   private city: City | null = null;
   private listeners: ((s: ViewState) => void)[] = [];
+  private inspector: Inspector | null = null;
+  private highlight: THREE.Group | null = null;
+  private inspected: InspectInfo | null = null;
+  private inspectListeners: ((info: InspectInfo | null) => void)[] = [];
   private frame = 0;
   /** Street and place names, drawn on a 2D canvas over the map. */
   private labelCanvas = document.createElement("canvas");
@@ -113,6 +118,46 @@ export class MapView {
     this.resize();
   }
 
+  /** Called with what a click or tap picked (null: empty ground, or the panel was closed). */
+  onInspect(fn: (info: InspectInfo | null) => void): void {
+    this.inspectListeners.push(fn);
+  }
+
+  /** Inspects what is under a screen point (CSS pixels relative to the map). */
+  inspectAt(px: number, py: number): InspectInfo | null {
+    if (!this.city) return null;
+    const { clientWidth: vw, clientHeight: vh } = this.container;
+    this.raycaster.setFromCamera(new THREE.Vector2((px / vw) * 2 - 1, 1 - (py / vh) * 2), this.camera);
+    const { origin: o, direction: d } = this.raycaster.ray;
+    this.inspector ??= new Inspector(this.city);
+    const info = this.inspector.at([o.x, o.y, o.z], [d.x, d.y, d.z]);
+    this.showHighlight(info);
+    for (const fn of this.inspectListeners) fn(info);
+    return info;
+  }
+
+  /** Closes the inspection (the panel and the highlight). */
+  clearInspect(): void {
+    if (!this.highlight) return;
+    this.showHighlight(null);
+    for (const fn of this.inspectListeners) fn(null);
+  }
+
+  private showHighlight(info: InspectInfo | null): void {
+    this.inspected = info;
+    if (this.highlight) {
+      this.scene.remove(this.highlight);
+      disposeGroup(this.highlight);
+      this.highlight = null;
+    }
+    if (info) {
+      const z = this.mode === "3d" ? info.outline.z : 0.9;
+      this.highlight = buildHighlight(info, z);
+      this.scene.add(this.highlight);
+    }
+    this.requestRender();
+  }
+
   onViewChange(fn: (s: ViewState) => void): void {
     this.listeners.push(fn);
   }
@@ -123,6 +168,8 @@ export class MapView {
 
   setCity(city: City): void {
     this.city = city;
+    this.inspector = null;
+    this.clearInspect();
     disposeGroup(this.cityGroup);
     const { widthM: w, heightM: h } = city.bounds;
 
@@ -250,6 +297,8 @@ export class MapView {
     if (this.shadowPlane) this.shadowPlane.visible = is3d && !this.nightOn;
     if (this.buildings2d) this.buildings2d.visible = !is3d;
     this.renderer.shadowMap.enabled = is3d && !this.nightOn;
+    // A building's highlight sits on its roof in 2.5D and on the ground in 2D.
+    if (this.inspected) this.showHighlight(this.inspected);
     this.applyNight();
     this.requestRender();
   }
@@ -584,8 +633,11 @@ export class MapView {
     const el = this.renderer.domElement;
     const pointers = new Map<number, { x: number; y: number }>();
     let pinchDist = 0;
+    // A tap or click: one pointer, down and up within 8 px and 600 ms (else it was a drag).
+    let tap: { id: number; x: number; y: number; t: number; moved: boolean } | null = null;
 
     el.addEventListener("pointerdown", (e) => {
+      tap = pointers.size === 0 && e.button === 0 ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), moved: false } : null;
       el.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       this.container.style.cursor = "grabbing";
@@ -596,6 +648,7 @@ export class MapView {
       if (!prev) return;
       const cur = { x: e.clientX, y: e.clientY };
       pointers.set(e.pointerId, cur);
+      if (tap && (tap.id !== e.pointerId || Math.hypot(cur.x - tap.x, cur.y - tap.y) > 8)) tap.moved = true;
       if (pointers.size === 1) {
         if (this.mode === "3d" && (e.shiftKey || (e.buttons & 2) !== 0)) {
           this.orbit((cur.x - prev.x) * 0.3, -(cur.y - prev.y) * 0.25);
@@ -617,6 +670,11 @@ export class MapView {
     });
     const end = (e: PointerEvent) => {
       pointers.delete(e.pointerId);
+      if (e.type === "pointerup" && tap && tap.id === e.pointerId && !tap.moved && pointers.size === 0 && performance.now() - tap.t < 600) {
+        const rect = el.getBoundingClientRect();
+        this.inspectAt(e.clientX - rect.left, e.clientY - rect.top);
+      }
+      if (pointers.size === 0) tap = null;
       if (pointers.size < 2) pinchDist = 0;
       if (pointers.size === 0) this.container.style.cursor = "";
     };
@@ -676,4 +734,37 @@ function disposeGroup(g: THREE.Group): void {
       }
     }
   }
+}
+
+/** Orange highlight of what was inspected: a translucent fill with an outline for an area, a
+ * band along a street. Drawn over everything. */
+function buildHighlight(info: InspectInfo, z: number): THREE.Group {
+  const g = new THREE.Group();
+  const color = new THREE.Color().setHex(0xff6a13, THREE.SRGBColorSpace);
+  const over = <T extends THREE.Material>(m: T) => { m.depthTest = false; m.depthWrite = false; return m; };
+  const { ring, path } = info.outline;
+  if (ring) {
+    const pts = ring.map(([x, y]) => new THREE.Vector3(x, y, z));
+    const line = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), over(new THREE.LineBasicMaterial({ color })));
+    const shape = new THREE.Shape(ring.map(([x, y]) => new THREE.Vector2(x, y)));
+    const fill = new THREE.Mesh(new THREE.ShapeGeometry(shape), over(new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.22 })));
+    fill.position.z = z;
+    g.add(fill, line);
+  }
+  if (path) {
+    const pos: number[] = [];
+    const hw = 4;
+    for (let i = 0; i + 1 < path.length; i++) {
+      const a = path[i], b = path[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (L < 1e-6) continue;
+      const nx = (-(b[1] - a[1]) / L) * hw, ny = ((b[0] - a[0]) / L) * hw;
+      pos.push(a[0] + nx, a[1] + ny, z, a[0] - nx, a[1] - ny, z, b[0] - nx, b[1] - ny, z, a[0] + nx, a[1] + ny, z, b[0] - nx, b[1] - ny, z, b[0] + nx, b[1] + ny, z);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.add(new THREE.Mesh(geo, over(new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.45 }))));
+  }
+  g.renderOrder = 10;
+  for (const c of g.children) c.renderOrder = 10;
+  return g;
 }

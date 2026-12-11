@@ -235,6 +235,58 @@ try {
   else ok("switching night off restores the day map exactly");
   if ((await label()) !== gen) fail("night toggle regenerated the city"); else ok("night toggle did not regenerate");
 
+  // Click to inspect: a house and a street in 2D, Escape and empty ground close the panel.
+  await page.click("#view-2d");
+  const inspectBox = await page.locator("#map").boundingBox();
+  const clickCentre = () => page.mouse.click(inspectBox.x + inspectBox.width / 2, inspectBox.y + inspectBox.height / 2);
+  const lookAt = (p, mpp) => page.evaluate(([p, mpp]) => window.__map.setView({ ...window.__map.view, cx: p.x, cy: p.y, mpp }), [p, mpp]);
+  const panel = () => page.evaluate(() => { const el = document.querySelector("#inspect"); return { open: !!el && !el.hidden, title: el?.querySelector(".title")?.textContent ?? "", kind: el?.dataset.kind ?? "" }; });
+  const spots = await page.evaluate(() => {
+    const c = window.__map.city;
+    const mid = (r) => ({ x: r.reduce((s, p) => s + p[0], 0) / r.length, y: r.reduce((s, p) => s + p[1], 0) / r.length });
+    const house = c.buildings.find((b) => b.kind === "house" && b.residents > 1);
+    const street = c.names.streets.find((s) => s.cls === "arterial" && s.path.length > 3);
+    const used = new Set(c.buildings.map((b) => b.parcel));
+    const field = c.parcels.find((p, i) => p.zone === 9 && !used.has(i) && p.areaM2 > 20000) ?? c.parcels.find((p, i) => !used.has(i) && p.zone !== 8 && p.areaM2 > 3000);
+    const a = street.path[1], b = street.path[2];
+    return { house: mid(house.outer), street: { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, name: street.name }, field: mid(field.outer) };
+  });
+  await lookAt(spots.house, 0.3);
+  await clickCentre();
+  let pi = await panel();
+  if (!pi.open || pi.title !== "House") fail(`clicking a house shows ${JSON.stringify(pi)}`); else ok("clicking a house opens its details");
+  await page.keyboard.press("Escape");
+  if ((await panel()).open) fail("Escape did not close the details"); else ok("Escape closes the details");
+  await lookAt(spots.street, 0.5);
+  await clickCentre();
+  pi = await panel();
+  if (!pi.open || pi.title !== spots.street.name) fail(`clicking ${spots.street.name} shows ${JSON.stringify(pi)}`); else ok(`clicking a street shows ${pi.title}`);
+  await lookAt(spots.field, 1);
+  await clickCentre();
+  if ((await panel()).open) fail("clicking empty ground left the details open"); else ok("clicking empty ground closes the details");
+  // A tap on a touch screen in 2.5D picks the building under the finger, not the ground behind it.
+  const touch = await browser.newPage({ viewport: { width: 900, height: 700 }, hasTouch: true });
+  touch.on("pageerror", (e) => errors.push(e.message));
+  await touch.goto("http://localhost:4180/");
+  await touch.click("#generate");
+  await touch.waitForFunction(() => /Generated/.test(document.querySelector("#progress-label")?.textContent ?? ""), null, { timeout: 120_000 });
+  await touch.click("#view-3d");
+  const roof = await touch.evaluate(() => {
+    const m = window.__map, c = m.city;
+    const b = c.buildings.filter((q) => q.kind === "apartment" || q.kind === "office").sort((p, q) => q.heightM - p.heightM)[0];
+    const x = b.outer.reduce((s, p) => s + p[0], 0) / b.outer.length, y = b.outer.reduce((s, p) => s + p[1], 0) / b.outer.length;
+    m.setView({ ...m.view, cx: x, cy: y, mpp: 0.6 });
+    m.renderer.render(m.scene, m.camera);
+    const V = m.camera.position.constructor;
+    const v = new V(x, y, b.heightM - 0.5).project(m.camera);
+    const r = m.renderer.domElement.getBoundingClientRect();
+    return { px: r.left + ((v.x + 1) / 2) * r.width, py: r.top + ((1 - v.y) / 2) * r.height, kind: b.kind };
+  });
+  await touch.touchscreen.tap(roof.px, roof.py);
+  const tp = await touch.evaluate(() => { const el = document.querySelector("#inspect"); return { open: !!el && !el.hidden, kind: el?.dataset.kind ?? "", title: el?.querySelector(".title")?.textContent ?? "" }; });
+  if (!tp.open || tp.kind !== "building") fail(`tapping a roof in 2.5D shows ${JSON.stringify(tp)}`); else ok(`tapping a roof in 2.5D opens its details (${tp.title})`);
+  await touch.close();
+
   if (errors.length) fail(`page errors: ${errors.join(" | ")}`); else ok("no page errors");
 } catch (e) {
   fail(e.stack ?? String(e));
