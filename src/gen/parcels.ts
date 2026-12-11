@@ -7,11 +7,13 @@
  * piece stays one lot. Every parcel therefore touches a street. Lots run no deeper than the zone
  * allows from their street; land behind that, or too big to divide, stays vacant. */
 
-import polygonClipping, { type Polygon } from "polygon-clipping";
+import * as clip from "./clip";
+import type { Polygon } from "./clip";
 import type { Rng } from "./rng";
 import type { Block } from "./blocks";
 import { ZONE } from "./zoning";
 import { clipHalfPlane, distToSegment, obb, openRing, ringArea, ringCentroid, type P2, type Ring } from "./geom";
+import { M } from "./dmath";
 
 export interface Parcel {
   outer: Ring;
@@ -84,7 +86,7 @@ export function buildParcels(
       const rule = ruleAt(zone, c[0], c[1]);
       if (rule && areaM2 > VACANT_FACTOR * rule.maxAreaM2) return;
       const street = streetSides(poly[0], streetEdges);
-      const frontageM = street.reduce((s, [p, q]) => s + Math.hypot(q[0] - p[0], q[1] - p[1]), 0);
+      const frontageM = street.reduce((s, [p, q]) => s + M.hypot(q[0] - p[0], q[1] - p[1]), 0);
       out.push({ outer: poly[0], holes: poly.slice(1), zone, areaM2, frontageM, street, block: b.id });
     };
     const split = (poly: Ring[], level: number, parentZone: number): void => {
@@ -142,7 +144,7 @@ function areaOf(poly: Ring[]): number {
 
 /** Pieces of the polygon on the side (p − o)·n ≥ 0. When the cut line crosses the boundary only
  * twice (always for convex pieces) a half-plane clip is exact; otherwise the cut can make several
- * pieces and goes through the polygon-clipping library. */
+ * pieces and goes through the clipper (see clip.ts). */
 function cut(poly: Ring[], o: P2, n: P2): Ring[][] {
   if (poly.length === 1 && crossings(poly[0], o, n) <= 2) {
     const r = clipHalfPlane(poly[0], o, n);
@@ -158,7 +160,7 @@ function cut(poly: Ring[], o: P2, n: P2): Ring[][] {
   ];
   let res;
   try {
-    res = polygonClipping.intersection(poly.map((r) => [...r, r[0]]) as Polygon, [[...half, half[0]]]);
+    res = clip.intersection(poly.map((r) => [...r, r[0]]) as Polygon, [[...half, half[0]]]);
   } catch {
     return [];
   }
@@ -173,7 +175,7 @@ function longestStreetEdge(r: Ring, streetEdges: [P2, P2][]): [P2, P2] | null {
   let best = 0, out: [P2, P2] | null = null;
   for (let i = 0; i < r.length; i++) {
     const a = r[i], b = r[(i + 1) % r.length];
-    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const len = M.hypot(b[0] - a[0], b[1] - a[1]);
     if (len > best && frontageOf([a, b], streetEdges) > 0) {
       best = len;
       out = [a, [(b[0] - a[0]) / len, (b[1] - a[1]) / len]];
@@ -203,7 +205,7 @@ function crossings(r: Ring, o: P2, n: P2): number {
 
 /** Boundary length lying on the block's street sides. */
 export function frontageOf(r: Ring, streetEdges: [P2, P2][]): number {
-  return streetSides(r, streetEdges).reduce((s, [a, b]) => s + Math.hypot(b[0] - a[0], b[1] - a[1]), 0);
+  return streetSides(r, streetEdges).reduce((s, [a, b]) => s + M.hypot(b[0] - a[0], b[1] - a[1]), 0);
 }
 
 /** The ring's edges that lie on the block's street sides. */

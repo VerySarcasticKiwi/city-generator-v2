@@ -17,6 +17,7 @@ import { segIntersect } from "../roads/graph";
 import { heightAt, isWater, segmentWet } from "../roads/field";
 import type { P2, Ring } from "../geom";
 import type { RailPoint } from "./rail";
+import { M } from "../dmath";
 
 export const RUNWAY_MAX_GRADE = 0.015;
 
@@ -135,11 +136,11 @@ export function buildAirport(
   for (let r = rMin; r <= 6000; r += 250) {
     for (let ai = 0; ai < 30; ai++) {
       const ang = jitter + (ai / 30) * Math.PI * 2;
-      const c: P2 = [centre.x + r * Math.cos(ang), centre.y + r * Math.sin(ang)];
+      const c: P2 = [centre.x + r * M.cos(ang), centre.y + r * M.sin(ang)];
       if (c[0] < 0 || c[1] < 0 || c[0] > W || c[1] > H) continue;
       for (let oi = 0; oi < 12; oi++) {
         const th = jitter * 0.37 + (oi / 12) * Math.PI;
-        const u: P2 = [Math.cos(th), Math.sin(th)];
+        const u: P2 = [M.cos(th), M.sin(th)];
         // Landside (terminal) faces town.
         let v: P2 = [-u[1], u[0]];
         if ((centre.x - c[0]) * v[0] + (centre.y - c[1]) * v[1] < 0) v = [-v[0], -v[1]];
@@ -209,7 +210,7 @@ export function buildAirport(
       if (isLimitedAccess(ed.cls)) return null;
       cut.add(e);
     }
-    const r = Math.hypot(f.c[0] - centre.x, f.c[1] - centre.y);
+    const r = M.hypot(f.c[0] - centre.x, f.c[1] - centre.y);
     const score = Math.abs(r - 3500) / 1000 + (hi - lo) / 6 + people / Math.max(500, population * 0.01) + cut.size * 0.15 + rng.next() * 0.2;
     return { score, cut };
   }
@@ -221,7 +222,7 @@ export function buildAirport(
       if (!edges.length || edges.some((e) => isLimitedAccess(g.edges[e].cls))) return;
       const [, tt] = toLocal(f, n);
       if (tt < lay.t1) return; // behind the car park: would cross the field
-      cands.push({ id, d: Math.hypot(n.x - p.x, n.y - p.y) });
+      cands.push({ id, d: M.hypot(n.x - p.x, n.y - p.y) });
     });
     cands.sort((a, b) => a.d - b.d);
     for (const { id } of cands.slice(0, 8)) {

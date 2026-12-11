@@ -31,6 +31,7 @@ import { isInfield, isLimitedAccess } from "./interchanges";
 import { LATTICE_M } from "./primary";
 import { oldTownLanes, type OldTown } from "../oldtown";
 import { pointInRing } from "../buildings";
+import { M } from "../dmath";
 
 /** All grid districts share one lattice module, an eighth of the arterial spacing (about 100 m),
  * so streets line up across district boundaries and with the arterial grid. Each zone keeps every
@@ -100,7 +101,7 @@ export function buildLocalStreets(
   const ot = limits.oldTown ?? null;
   // The walls pulled in 15 m toward the centre, so streets from outside can still meet the ring road.
   const core = ot ? ot.outline.map(([x, y]): [number, number] => {
-    const dx = x - ot.centre[0], dy = y - ot.centre[1], l = Math.hypot(dx, dy) || 1;
+    const dx = x - ot.centre[0], dy = y - ot.centre[1], l = M.hypot(dx, dy) || 1;
     return [x - (15 * dx) / l, y - (15 * dy) / l];
   }) : null;
   const inOld = (p: Pt) => !!core && pointInRing([p.x, p.y], core);
@@ -169,7 +170,7 @@ function addLattice(ctx: Ctx, rings: Pt[][], gridZones: Set<number>, wobble: Noi
   const organic = Math.max(0, 0.6 - params.gridRegularity) / 0.6;
   for (let fam = 0; fam < 2; fam++) {
     const a = theta + fam * (Math.PI / 2);
-    const dir = { x: Math.cos(a), y: Math.sin(a) };
+    const dir = { x: M.cos(a), y: M.sin(a) };
     const nrm = { x: -dir.y, y: dir.x };
     const corners = [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x0, y: y1 }, { x: x1, y: y1 }];
     const ns = corners.map((c) => (c.x - ctx.origin.x) * nrm.x + (c.y - ctx.origin.y) * nrm.y);
@@ -228,7 +229,7 @@ function addStretches(ctx: Ctx, pts: Pt[], dir: Pt, zoneOk: (p: Pt) => boolean):
     if (!ok) { flush(); continue; }
     if (run.length) {
       const q = run[run.length - 1];
-      const grade = Math.abs(heightAt(ctx.t, p.x, p.y) - heightAt(ctx.t, q.x, q.y)) / Math.hypot(p.x - q.x, p.y - q.y);
+      const grade = Math.abs(heightAt(ctx.t, p.x, p.y) - heightAt(ctx.t, q.x, q.y)) / M.hypot(p.x - q.x, p.y - q.y);
       if (grade > MAX_GRADE) { flush(); continue; }
     }
     run.push(p);
@@ -271,7 +272,7 @@ function nearParallelRoad(g: RoadGraph, p: Pt, dir: Pt, within: number, cos = Ma
     const ed = g.edges[e];
     const A = g.nodes[ed.a], B = g.nodes[ed.b];
     if (distToSeg(p, A, B) >= within) continue;
-    const len = Math.hypot(B.x - A.x, B.y - A.y) || 1;
+    const len = M.hypot(B.x - A.x, B.y - A.y) || 1;
     if (Math.abs(((B.x - A.x) * dir.x + (B.y - A.y) * dir.y) / len) > cos) return true;
   }
   return false;
@@ -285,7 +286,7 @@ function closestOnRoad(g: RoadGraph, p: Pt, within: number, skipNode: number): {
     const A = g.nodes[ed.a], B = g.nodes[ed.b];
     const u = Math.min(1, Math.max(0, projT(A, B, p)));
     const q = { x: A.x + u * (B.x - A.x), y: A.y + u * (B.y - A.y) };
-    const d = Math.hypot(q.x - p.x, q.y - p.y);
+    const d = M.hypot(q.x - p.x, q.y - p.y);
     if (d < within && (!best || d < best.d)) best = { q, d, cls: ed.cls };
   }
   return best;
@@ -293,7 +294,7 @@ function closestOnRoad(g: RoadGraph, p: Pt, within: number, skipNode: number): {
 
 function distToSeg(p: Pt, A: Pt, B: Pt): number {
   const u = Math.min(1, Math.max(0, projT(A, B, p)));
-  return Math.hypot(A.x + u * (B.x - A.x) - p.x, A.y + u * (B.y - A.y) - p.y);
+  return M.hypot(A.x + u * (B.x - A.x) - p.x, A.y + u * (B.y - A.y) - p.y);
 }
 
 /* ---------------- Suburban growth ---------------- */
@@ -315,7 +316,7 @@ function growSuburbs(ctx: Ctx, zones: number[], pConnect: number): void {
   let carry = rng.range(0, 300);
   for (const { e } of primaryEdges) {
     const A = g.nodes[e.a], B = g.nodes[e.b];
-    const len = Math.hypot(B.x - A.x, B.y - A.y);
+    const len = M.hypot(B.x - A.x, B.y - A.y);
     let s = carry;
     while (s < len) {
       const p = { x: A.x + ((B.x - A.x) * s) / len, y: A.y + ((B.y - A.y) * s) / len };
@@ -326,7 +327,7 @@ function growSuburbs(ctx: Ctx, zones: number[], pConnect: number): void {
           if (!zoneOk(probe)) continue;
           const first = { x: p.x + nx * side * STEP_M, y: p.y + ny * side * STEP_M };
           const ids = addLocal(ctx, p, first);
-          if (ids && ids.length > 1) queue.push({ node: ids[ids.length - 1], heading: Math.atan2(ny * side, nx * side), depth: 0 });
+          if (ids && ids.length > 1) queue.push({ node: ids[ids.length - 1], heading: M.atan2(ny * side, nx * side), depth: 0 });
           break;
         }
       }
@@ -359,7 +360,7 @@ function voidSeeds(ctx: Ctx, zoneOk: (p: Pt) => boolean): Agent[] {
   const r = Math.ceil(VOID_M / C);
   for (const e of g.edges) {
     const A = g.nodes[e.a], B = g.nodes[e.b];
-    const n = Math.max(1, Math.ceil(Math.hypot(B.x - A.x, B.y - A.y) / C));
+    const n = Math.max(1, Math.ceil(M.hypot(B.x - A.x, B.y - A.y) / C));
     for (let k = 0; k <= n; k++) {
       const i0 = Math.floor((A.x + ((B.x - A.x) * k) / n) / C), j0 = Math.floor((A.y + ((B.y - A.y) * k) / n) / C);
       for (let j = Math.max(0, j0 - r); j <= Math.min(rows - 1, j0 + r); j++)
@@ -381,7 +382,7 @@ function voidSeeds(ctx: Ctx, zoneOk: (p: Pt) => boolean): Agent[] {
   const chosen: Pt[] = [];
   const out: Agent[] = [];
   for (const p of voids) {
-    if (chosen.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 300)) continue;
+    if (chosen.some((q) => M.hypot(q.x - p.x, q.y - p.y) < 300)) continue;
     const hit = closestOnRoad(g, p, 500, -1);
     if (!hit || isLimitedAccess(hit.cls)) continue;
     const d = hit.d || 1;
@@ -391,7 +392,7 @@ function voidSeeds(ctx: Ctx, zoneOk: (p: Pt) => boolean): Agent[] {
     const ids = addLocal(ctx, hit.q, first);
     if (!ids || ids.length < 2) continue;
     chosen.push(p);
-    out.push({ node: ids[ids.length - 1], heading: Math.atan2(dir.y, dir.x), depth: 0 });
+    out.push({ node: ids[ids.length - 1], heading: M.atan2(dir.y, dir.x), depth: 0 });
   }
   return out;
 }
@@ -408,14 +409,14 @@ function runAgents(ctx: Ctx, queue: Agent[], zoneOk: (p: Pt) => boolean, drift: 
     while (budget.left-- > 0) {
       const cur = g.nodes[node];
       h += 0.08 * drift.noise(cur.x / 300 + phase, cur.y / 300);
-      const next = { x: cur.x + Math.cos(h) * STEP_M, y: cur.y + Math.sin(h) * STEP_M };
+      const next = { x: cur.x + M.cos(h) * STEP_M, y: cur.y + M.sin(h) * STEP_M };
       if (!zoneOk(next)) break;
       const grade = Math.abs(heightAt(t, next.x, next.y) - heightAt(t, cur.x, cur.y)) / STEP_M;
       if (grade > MAX_GRADE) break;
       const hit = closestOnRoad(g, next, MIN_GAP_M, node);
       if (hit) {
         // Close to another street: loop into it, or stop here as a cul-de-sac.
-        const ahead = Math.cos(Math.atan2(hit.q.y - cur.y, hit.q.x - cur.x) - h) > 0.5;
+        const ahead = M.cos(M.atan2(hit.q.y - cur.y, hit.q.x - cur.x) - h) > 0.5;
         if (!isLimitedAccess(hit.cls) && ahead && rng.next() < (hit.cls === "arterial" ? pConnect * 0.3 : pConnect)) addLocal(ctx, cur, hit.q);
         break;
       }
@@ -443,7 +444,7 @@ function nearJunction(g: RoadGraph, p: Pt, r: number): boolean {
   for (const e of g.edgesNear(p.x - r, p.y - r, p.x + r, p.y + r)) {
     for (const v of [g.edges[e].a, g.edges[e].b]) {
       const q = g.nodes[v];
-      if (g.degree(v) >= 3 && Math.hypot(q.x - p.x, q.y - p.y) < r) return true;
+      if (g.degree(v) >= 3 && M.hypot(q.x - p.x, q.y - p.y) < r) return true;
     }
   }
   return false;
@@ -470,7 +471,7 @@ function addFrontage(ctx: Ctx, line: Pt[]): void {
   for (let k = 0; k < line.length; k++) {
     const p = line[k];
     const a = line[Math.max(0, k - 1)], b = line[Math.min(line.length - 1, k + 1)];
-    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const len = M.hypot(b.x - a.x, b.y - a.y) || 1;
     const dir = { x: (b.x - a.x) / len, y: (b.y - a.y) / len };
     const ok = p.x > 0 && p.y > 0 && p.x < ctx.W && p.y < ctx.H
       && FRONTAGE_ZONES.has(z.zone[cellIndex(t, p.x, p.y)]) && !isWater(t, p.x, p.y)
@@ -478,7 +479,7 @@ function addFrontage(ctx: Ctx, line: Pt[]): void {
     if (!ok) { flush(); continue; }
     if (run.length) {
       const q = run[run.length - 1];
-      const grade = Math.abs(heightAt(t, p.x, p.y) - heightAt(t, q.x, q.y)) / (Math.hypot(p.x - q.x, p.y - q.y) || 1);
+      const grade = Math.abs(heightAt(t, p.x, p.y) - heightAt(t, q.x, q.y)) / (M.hypot(p.x - q.x, p.y - q.y) || 1);
       if (grade > MAX_GRADE) { flush(); continue; }
     }
     run.push(p);
@@ -531,7 +532,7 @@ function pruneOpenCountry(g: RoadGraph, ctx: Ctx): RoadGraph {
   }
   const builtBeside = (k: number) => {
     const A = g.nodes[g.edges[k].a], B = g.nodes[g.edges[k].b];
-    const len = Math.hypot(B.x - A.x, B.y - A.y) || 1;
+    const len = M.hypot(B.x - A.x, B.y - A.y) || 1;
     const nx = -(B.y - A.y) / len, ny = (B.x - A.x) / len;
     for (const u of [0.25, 0.5, 0.75]) for (const side of [35, -35]) {
       const x = A.x + (B.x - A.x) * u + nx * side, y = A.y + (B.y - A.y) * u + ny * side;
@@ -568,7 +569,7 @@ function joinDangles(ctx: Ctx): void {
     const ed = g.edges[g.adj[v][0]];
     if (ed.cls !== "local") continue;
     const P = g.nodes[v], Q = g.nodes[ed.a === v ? ed.b : ed.a];
-    const len = Math.hypot(P.x - Q.x, P.y - Q.y) || 1;
+    const len = M.hypot(P.x - Q.x, P.y - Q.y) || 1;
     const dir = { x: (P.x - Q.x) / len, y: (P.y - Q.y) / len };
     const far = { x: P.x + dir.x * 70, y: P.y + dir.y * 70 };
     let best: { t: number; q: Pt } | null = null;
@@ -599,7 +600,7 @@ function pruneStubs(g: RoadGraph, W: number, H: number): RoadGraph {
       const k = adj[at].find((e) => e !== prev);
       if (k === undefined || g.edges[k].cls !== "local") return;
       const e = g.edges[k], next = e.a === at ? e.b : e.a;
-      len += Math.hypot(g.nodes[next].x - g.nodes[at].x, g.nodes[next].y - g.nodes[at].y);
+      len += M.hypot(g.nodes[next].x - g.nodes[at].x, g.nodes[next].y - g.nodes[at].y);
       chain.push(k);
       if (len >= MIN_STUB_M) return;
       prev = k;

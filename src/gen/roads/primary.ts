@@ -19,6 +19,7 @@ import { RoadGraph, components, filterEdges, keepComponentNear, segIntersect, ty
 import { resample, route, smooth } from "./route";
 import { assignElevations } from "./elevation";
 import { insideOldTown, type OldTown } from "../oldtown";
+import { M } from "../dmath";
 
 /** Step between road nodes when growing, metres. */
 export const STEP_M = 100;
@@ -66,7 +67,7 @@ function addHighways(ctx: Ctx, params: CityParams): void {
   const base = rng.range(0, Math.PI);
   for (let h = 0; h < count; h++) {
     const ang = base + h * (Math.PI / 2) + rng.range(-0.35, 0.35);
-    const dir = { x: Math.cos(ang), y: Math.sin(ang) };
+    const dir = { x: M.cos(ang), y: M.sin(ang) };
     const [p, q] = lineThroughBox(main, dir, W, H);
     const jitter = (e: Pt) => clampToEdge(slideAlongEdge(e, rng.range(-400, 400), W), W, H);
     const from = jitter(p), to = jitter(q);
@@ -90,7 +91,7 @@ function addHighways(ctx: Ctx, params: CityParams): void {
     const coarse = resample(path, 200);
     const wet = coarse.map((q) => isWater(ctx.t, q.x, q.y));
     const hg = ROAD_SPECS.highway.maxGrade;
-    const grade = (a: Pt, b: Pt) => Math.abs(heightAt(ctx.t, a.x, a.y) - heightAt(ctx.t, b.x, b.y)) / Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+    const grade = (a: Pt, b: Pt) => Math.abs(heightAt(ctx.t, a.x, a.y) - heightAt(ctx.t, b.x, b.y)) / Math.max(1, M.hypot(a.x - b.x, a.y - b.y));
     // Accept a smoothing move only if it stays off water and does not steepen the ground under the road.
     const smoothPath = relaxCurve(coarse, 40, (q, k, cur) =>
       (wet[k] || !isWater(ctx.t, q.x, q.y)) &&
@@ -105,7 +106,7 @@ function addHighways(ctx: Ctx, params: CityParams): void {
     const easeGrade = 1.5 * hg;
     const relief = (a: Pt, b: Pt) => {
       const ha = heightAt(ctx.t, a.x, a.y), hb = heightAt(ctx.t, b.x, b.y);
-      const n = Math.max(2, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 25));
+      const n = Math.max(2, Math.ceil(M.hypot(b.x - a.x, b.y - a.y) / 25));
       let worst = 0;
       for (let i = 1; i < n; i++) {
         const u = i / n;
@@ -136,11 +137,11 @@ function addLattice(ctx: Ctx, params: CityParams): void {
   const r = params.gridRegularity;
   const theta = rng.range(-1, 1) * ((4 + 20 * (1 - r)) * Math.PI) / 180;
   const wobble = new Noise2D(rng);
-  const diag = Math.hypot(W, H);
+  const diag = M.hypot(W, H);
   const kMax = Math.ceil(diag / LATTICE_M);
   for (let fam = 0; fam < 2; fam++) {
     const a = theta + fam * (Math.PI / 2);
-    const dir = { x: Math.cos(a), y: Math.sin(a) };
+    const dir = { x: M.cos(a), y: M.sin(a) };
     const nrm = { x: -dir.y, y: dir.x };
     for (let k = -kMax; k <= kMax; k++) {
       const core = k % 2 !== 0;
@@ -167,7 +168,7 @@ function addRadial(ctx: Ctx, params: CityParams): void {
   const main = d.centres[0];
   const n = 5 + Math.round(((0.35 - params.gridRegularity) / 0.35) * 3);
   const start = rng.range(0, Math.PI * 2);
-  const diag = Math.hypot(ctx.W, ctx.H);
+  const diag = M.hypot(ctx.W, ctx.H);
   const radials: Pt[][] = [];
   for (let i = 0; i < n; i++) {
     const heading = start + (i * 2 * Math.PI) / n + rng.range(-0.2, 0.2);
@@ -193,7 +194,7 @@ function addRadialConnectors(ctx: Ctx, radials: Pt[][]): void {
       const p = pointAt(A, base * rng.range(0.85, 1.15));
       const q = pointAt(B, base * rng.range(0.85, 1.15));
       if (!p || !q || !onRoad(p) || !onRoad(q)) continue;
-      const straight = Math.hypot(q.x - p.x, q.y - p.y);
+      const straight = M.hypot(q.x - p.x, q.y - p.y);
       if (straight < 300 || straight > 3000) continue;
       const path = route(t, d, p, q, ctx.W, ctx.H, { cellM: 30, maxGrade: ROAD_SPECS.arterial.maxGrade * 0.8, waterCost: 50, densityAvoid: 0 });
       const coarse = resample(path, STEP_M);
@@ -221,7 +222,7 @@ function walkAgent(ctx: Ctx, from: Pt, heading: number, steps: number): Pt[] {
     let best: { score: number; h: number; q: Pt } | null = null;
     for (const dh of [-0.42, -0.21, 0, 0.21, 0.42]) {
       const nh = h + dh;
-      const q = { x: p.x + Math.cos(nh) * STEP_M, y: p.y + Math.sin(nh) * STEP_M };
+      const q = { x: p.x + M.cos(nh) * STEP_M, y: p.y + M.sin(nh) * STEP_M };
       const wet = isWater(ctx.t, q.x, q.y);
       const grade = wet ? 0 : Math.abs(heightAt(ctx.t, q.x, q.y) - heightAt(ctx.t, p.x, p.y)) / STEP_M;
       let dev = Math.abs(nh - heading) % (2 * Math.PI);
@@ -229,7 +230,7 @@ function walkAgent(ctx: Ctx, from: Pt, heading: number, steps: number): Pt[] {
       // The goal heading wanders slowly (old roads followed property lines and ridges).
       const want = 0.35 * drift.noise(s / 25, 0.5);
       let off = nh - (heading + want);
-      off = Math.atan2(Math.sin(off), Math.cos(off));
+      off = M.atan2(M.sin(off), M.cos(off));
       const score = grade / max + 0.25 * Math.abs(dh) / 0.42 + 0.4 * Math.abs(off) / (Math.PI / 4) + 0.6 * Math.max(0, dev - 0.5) + (wet ? 0.5 : 0);
       if (!best || score < best.score) best = { score, h: nh, q };
     }
@@ -299,7 +300,7 @@ function growAlong(ctx: Ctx, cand: Pt[], o: GrowOptions): void {
     }
     if (run.length > 0 && !stepBridge) {
       const prev = run[run.length - 1].p;
-      const grade = (q: Pt) => Math.abs(heightAt(t, q.x, q.y) - heightAt(t, prev.x, prev.y)) / Math.max(1, Math.hypot(q.x - prev.x, q.y - prev.y));
+      const grade = (q: Pt) => Math.abs(heightAt(t, q.x, q.y) - heightAt(t, prev.x, prev.y)) / Math.max(1, M.hypot(q.x - prev.x, q.y - prev.y));
       if (grade(p) > max) {
         let found = false;
         if (o.lateral) {
@@ -349,7 +350,7 @@ function ringOldTown(ctx: Ctx, ot: OldTown): void {
       const dx = B.x - A.x, dy = B.y - A.y;
       const u = Math.max(0, Math.min(1, ((p.x - A.x) * dx + (p.y - A.y) * dy) / (dx * dx + dy * dy || 1)));
       const q = { x: A.x + u * dx, y: A.y + u * dy };
-      const dd = Math.hypot(q.x - p.x, q.y - p.y);
+      const dd = M.hypot(q.x - p.x, q.y - p.y);
       if (dd < bd) { bd = dd; best = q; }
     }
     return best;
@@ -358,11 +359,11 @@ function ringOldTown(ctx: Ctx, ot: OldTown): void {
   for (const n of ends) {
     const p = { x: g.nodes[n].x, y: g.nodes[n].y };
     const q = nearest(p);
-    const len = Math.hypot(q.x - p.x, q.y - p.y);
+    const len = M.hypot(q.x - p.x, q.y - p.y);
     if (len > 250 || segmentWet(ctx.t, p, q)) continue;
     // Only carry the road on roughly the way it was heading (no hairpin back along the ring).
     const e = g.edges[g.adj[n][0]], o = g.nodes[e.a === n ? e.b : e.a];
-    const hx = p.x - o.x, hy = p.y - o.y, hl = Math.hypot(hx, hy) || 1;
+    const hx = p.x - o.x, hy = p.y - o.y, hl = M.hypot(hx, hy) || 1;
     if (len > 1 && ((q.x - p.x) * hx + (q.y - p.y) * hy) / (len * hl) < 0.4) continue;
     g.addSegment(p, q, "arterial");
   }
@@ -380,7 +381,7 @@ function connectCentres(ctx: Ctx): RoadGraph {
     let best = -1, bd = Infinity;
     g.nodes.forEach((n, id) => {
       if (comp[id] !== mainComp) return;
-      const dd = Math.hypot(n.x - c.x, n.y - c.y);
+      const dd = M.hypot(n.x - c.x, n.y - c.y);
       if (dd < bd) { bd = dd; best = id; }
     });
     if (best < 0 || bd < 1) continue;
@@ -421,7 +422,7 @@ export function tidyArterialEnds(
   const max = ROAD_SPECS.arterial.maxGrade * 0.8;
   // Ends this close to the map edge read as roads running on beyond it.
   const margin = 100;
-  const kept = (n: { x: number; y: number }) => keep.some((k) => Math.hypot(k.x - n.x, k.y - n.y) < 5);
+  const kept = (n: { x: number; y: number }) => keep.some((k) => M.hypot(k.x - n.x, k.y - n.y) < 5);
   for (let pass = 0; pass < 6; pass++) {
     const deg = new Uint16Array(g.nodes.length);
     for (const e of g.edges) { deg[e.a]++; deg[e.b]++; }
@@ -447,7 +448,7 @@ export function tidyArterialEnds(
         const e = g.edges[k];
         if (e.cls !== "arterial") break;
         const next = e.a === at ? e.b : e.a;
-        len += Math.hypot(g.nodes[next].x - g.nodes[at].x, g.nodes[next].y - g.nodes[at].y);
+        len += M.hypot(g.nodes[next].x - g.nodes[at].x, g.nodes[next].y - g.nodes[at].y);
         chain.push(k);
         prev = k;
         at = next;
@@ -456,7 +457,7 @@ export function tidyArterialEnds(
       }
       const P = g.nodes[v];
       const back = g.nodes[g.edges[chain[0]].a === v ? g.edges[chain[0]].b : g.edges[chain[0]].a];
-      const bl = Math.hypot(P.x - back.x, P.y - back.y) || 1;
+      const bl = M.hypot(P.x - back.x, P.y - back.y) || 1;
       const dir = { x: (P.x - back.x) / bl, y: (P.y - back.y) / bl };
       // Recently walked nodes (up to 1 km back) are not link targets.
       let best: { q: Pt; score: number } | null = null;
@@ -467,7 +468,7 @@ export function tidyArterialEnds(
         for (const n of [e.a, e.b]) {
           if (chainNodes.has(n) || g.adj[n].some((x) => g.edges[x].cls === "highway")) continue;
           const Q = g.nodes[n];
-          const d = Math.hypot(Q.x - P.x, Q.y - P.y);
+          const d = M.hypot(Q.x - P.x, Q.y - P.y);
           if (d > R || d < 1) continue;
           const cos = ((Q.x - P.x) * dir.x + (Q.y - P.y) * dir.y) / d;
           if (cos < 0.5) continue;
@@ -506,7 +507,7 @@ function linkOk(g: RoadGraph, t: Terrain, p: Pt, q: Pt, max: number, blocked: (a
   const pts = resample([p, q], 20);
   for (let k = 1; k < pts.length; k++) {
     const a = pts[k - 1], b = pts[k];
-    if (Math.abs(heightAt(t, a.x, a.y) - heightAt(t, b.x, b.y)) / Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)) > max) return false;
+    if (Math.abs(heightAt(t, a.x, a.y) - heightAt(t, b.x, b.y)) / Math.max(1, M.hypot(b.x - a.x, b.y - a.y)) > max) return false;
   }
   for (const k of g.edgesNear(Math.min(p.x, q.x), Math.min(p.y, q.y), Math.max(p.x, q.x), Math.max(p.y, q.y))) {
     const e = g.edges[k];
@@ -531,7 +532,7 @@ const HIGHWAY_EASE_CUT_M = 15;
 export function cutNeeded(p: Pt[], h: (x: number, y: number) => number | null, maxGrade: number): number {
   const s: number[] = [], z: number[] = [];
   let dist = 0;
-  for (const q of resample(p, 25).map((q, i, a) => { if (i) dist += Math.hypot(q.x - a[i - 1].x, q.y - a[i - 1].y); return { q, d: dist }; })) {
+  for (const q of resample(p, 25).map((q, i, a) => { if (i) dist += M.hypot(q.x - a[i - 1].x, q.y - a[i - 1].y); return { q, d: dist }; })) {
     const v = h(q.q.x, q.q.y);
     if (v !== null) { s.push(q.d); z.push(v); }
   }
@@ -542,7 +543,7 @@ export function cutNeeded(p: Pt[], h: (x: number, y: number) => number | null, m
 
 /** Circumradius through three points (infinite when they are in line). */
 function radius3(a: Pt, b: Pt, c: Pt): number {
-  const ab = Math.hypot(b.x - a.x, b.y - a.y), bc = Math.hypot(c.x - b.x, c.y - b.y), ca = Math.hypot(a.x - c.x, a.y - c.y);
+  const ab = M.hypot(b.x - a.x, b.y - a.y), bc = M.hypot(c.x - b.x, c.y - b.y), ca = M.hypot(a.x - c.x, a.y - c.y);
   const cross = Math.abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
   return cross < 1e-9 ? Infinity : (ab * bc * ca) / (2 * cross);
 }

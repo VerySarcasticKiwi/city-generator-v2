@@ -21,6 +21,7 @@ import { segIntersect } from "../roads/graph";
 import { heightAt, segmentWet } from "../roads/field";
 import type { P2, Ring } from "../geom";
 import type { RailPoint } from "./rail";
+import { M } from "../dmath";
 
 /** 40 ft ISO container, metres. */
 export const CONTAINER = { length: 12.19, width: 2.44, height: 2.59 } as const;
@@ -119,13 +120,13 @@ export function buildPort(
 
   let best: { f: Frame; score: number; cut: Set<number> } | null = null;
   for (const c of shore) {
-    if (Math.hypot(c[0] - centre.x, c[1] - centre.y) < 1200) continue;
+    if (M.hypot(c[0] - centre.x, c[1] - centre.y) < 1200) continue;
     // Seaward direction: mean offset to open water within 200 m.
     let vx = 0, vy = 0;
     for (let dy = -200; dy <= 200; dy += 25) for (let dx = -200; dx <= 200; dx += 25) {
       if (dx * dx + dy * dy <= 40000 && isOpen(c[0] + dx, c[1] + dy)) { vx += dx; vy += dy; }
     }
-    const vl = Math.hypot(vx, vy);
+    const vl = M.hypot(vx, vy);
     if (vl < 1) continue;
     const v: P2 = [vx / vl, vy / vl], u: P2 = [-v[1], v[0]];
     const f: Frame = { c, u, v };
@@ -184,9 +185,9 @@ export function buildPort(
     for (const e of g.edgesNear(f.c[0] - 3000, f.c[1] - 3000, f.c[0] + 3000, f.c[1] + 3000)) {
       if (g.edges[e].cls !== "highway") continue;
       const p = g.nodes[g.edges[e].a];
-      hwy = Math.min(hwy, Math.hypot(p.x - f.c[0], p.y - f.c[1]));
+      hwy = Math.min(hwy, M.hypot(p.x - f.c[0], p.y - f.c[1]));
     }
-    const r = Math.hypot(f.c[0] - centre.x, f.c[1] - centre.y);
+    const r = M.hypot(f.c[0] - centre.x, f.c[1] - centre.y);
     return {
       score: Math.min(hwy, 4000) / 1500 + Math.abs(r - 2500) / 2000 + (hi - lo) / 4 + (1 - dry / n) * 3 + cut.size * 0.1 + rng.next() * 0.3,
       cut,
@@ -196,7 +197,7 @@ export function buildPort(
   function layout(f: Frame, cut: Set<number>): PortResult {
     const split = -L / 2 + Math.round(L * 0.55);
     const stacks: ContainerStack[] = [];
-    const angle = Math.atan2(f.u[1], f.u[0]);
+    const angle = M.atan2(f.u[1], f.u[0]);
     // Yard blocks: 8 bays (along the quay) × 6 rows, 15 m driving lanes between blocks.
     const bay = CONTAINER.length + 0.4, row = CONTAINER.width + 0.3;
     for (let tt = -70; tt - 6 * row > -D + 25; tt -= 6 * row + 18) {
@@ -255,7 +256,7 @@ export function buildPort(
         const edges = g.adj[id].filter((e) => !cut.has(e));
         if (!edges.length || edges.some((e) => isLimitedAccess(g.edges[e].cls))) return;
         if (local(f, n)[1] > -D) return;
-        cands.push({ id, d: Math.hypot(n.x - p.x, n.y - p.y) });
+        cands.push({ id, d: M.hypot(n.x - p.x, n.y - p.y) });
       });
       cands.sort((a, b) => a.d - b.d);
       for (const { id } of cands.slice(0, 8)) {

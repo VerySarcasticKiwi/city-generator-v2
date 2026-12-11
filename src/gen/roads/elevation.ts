@@ -6,6 +6,7 @@ import { CLASS_RANK, ROAD_SPECS } from "./classes";
 import { heightAt, isWater, waterSurfaceAt } from "./field";
 import { zFor, type RoadGraph, type RoadNode } from "./graph";
 import type { RoadClass } from "./classes";
+import { M } from "../dmath";
 
 /** Bridge deck clearance above the water surface, metres. */
 export const BRIDGE_CLEARANCE_M = 8;
@@ -42,7 +43,7 @@ export function relaxGrades(g: RoadGraph, maxSweeps = 5000): number {
     worst = 0;
     for (const ed of g.edges) {
       const A = g.nodes[ed.a], B = g.nodes[ed.b];
-      const lim = ROAD_SPECS[ed.cls].maxGrade * Math.hypot(B.x - A.x, B.y - A.y);
+      const lim = ROAD_SPECS[ed.cls].maxGrade * M.hypot(B.x - A.x, B.y - A.y);
       const za = zFor(A, ed.cls), zb = zFor(B, ed.cls);
       const diff = zb - za;
       const excess = Math.abs(diff) - lim;

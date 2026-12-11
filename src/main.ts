@@ -13,6 +13,7 @@ import { annotate, download, fileName, saveBlob } from "./export/png";
 import { citySVG } from "./export/svg";
 import { cityGeoJSON } from "./export/geojson";
 import type { City } from "./gen/types";
+import { cityFingerprint } from "./gen/fingerprint";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -21,6 +22,8 @@ const client = new GeneratorClient();
 const { setMode: setViewMode, setNight } = bindViewControls(map);
 // Test hook for the end-to-end checks.
 (window as unknown as { __map: MapView }).__map = map;
+// Test hook: the current city's fingerprint, compared against Node's in the end-to-end checks.
+(window as unknown as { __fingerprint: () => unknown }).__fingerprint = () => (currentCity ? cityFingerprint(currentCity) : null);
 
 const derived = $<HTMLParagraphElement>("derived");
 const generateBtn = $<HTMLButtonElement>("generate");

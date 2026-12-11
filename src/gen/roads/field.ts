@@ -2,6 +2,7 @@
 
 import type { DensityField } from "../density";
 import { WATER, type Terrain } from "../terrain";
+import { M } from "../dmath";
 
 export function cellIndex(t: Terrain, x: number, y: number): number {
   const i = Math.min(t.cols - 1, Math.max(0, Math.floor(x / t.cellM)));
@@ -37,7 +38,7 @@ export function waterSurfaceAt(t: Terrain, x: number, y: number): number {
   let best = Infinity, e = 0;
   for (const r of t.rivers) {
     for (let k = 0; k < r.points.length; k++) {
-      const d = Math.hypot(r.points[k].x - x, r.points[k].y - y);
+      const d = M.hypot(r.points[k].x - x, r.points[k].y - y);
       if (d < best) { best = d; e = r.elevations[k]; }
     }
   }
@@ -46,7 +47,7 @@ export function waterSurfaceAt(t: Terrain, x: number, y: number): number {
 
 /** True if the straight segment a→b passes over water anywhere (sampled at half the cell size). */
 export function segmentWet(t: Terrain, a: { x: number; y: number }, b: { x: number; y: number }): boolean {
-  const len = Math.hypot(b.x - a.x, b.y - a.y);
+  const len = M.hypot(b.x - a.x, b.y - a.y);
   const n = Math.max(1, Math.ceil(len / (t.cellM / 2)));
   for (let k = 0; k <= n; k++) {
     const u = k / n;

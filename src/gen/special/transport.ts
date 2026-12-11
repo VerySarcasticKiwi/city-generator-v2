@@ -2,6 +2,7 @@
  * Runs after the primary roads and before zoning, so districts and streets form around them. */
 
 import { addInterchanges, isLimitedAccess, type Interchange } from "../roads/interchanges";
+import { M } from "../dmath";
 
 /** Ramps keep this far from the railway's centreline and the station, yard, airfield and port:
  * half the rail right-of-way plus half a ramp's. */
@@ -100,7 +101,7 @@ function crossings(g: RoadGraph, rail: Rail): RoadCrossing[] {
       const hit = segIntersect(A, B, g.nodes[ed.a], g.nodes[ed.b]);
       if (!hit) continue;
       const x = A.x + hit.t * (B.x - A.x), y = A.y + hit.t * (B.y - A.y);
-      if (out.some((c) => c.edge === e && Math.hypot(c.x - x, c.y - y) < 1)) continue;
+      if (out.some((c) => c.edge === e && M.hypot(c.x - x, c.y - y) < 1)) continue;
       out.push({ x, y, kind: isLimitedAccess(ed.cls) ? "overpass" : "level", edge: e });
     }
   }
@@ -143,7 +144,7 @@ function distToSeg(p: Pt, a: Pt, b: Pt): number {
   const dx = b.x - a.x, dy = b.y - a.y;
   const l2 = dx * dx + dy * dy;
   const u = l2 ? Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0;
-  return Math.hypot(a.x + u * dx - p.x, a.y + u * dy - p.y);
+  return M.hypot(a.x + u * dx - p.x, a.y + u * dy - p.y);
 }
 
 /** Fast test for "does segment ab cross a barrier line", via a 200 m hash grid. */

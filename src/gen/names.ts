@@ -15,6 +15,7 @@ import { WATER } from "./terrain";
 import { ZONE } from "./zoning";
 import type { P2, Ring } from "./geom";
 import { ringCentroid } from "./geom";
+import { M } from "./dmath";
 
 export interface NamedStreet {
   name: string;
@@ -127,7 +128,7 @@ export function streetChains(net: City["roads"]): Chain[] {
       const e1 = list[i], e2 = list[j];
       if (edges[e1].cls !== edges[e2].cls) continue;
       const a = nodes[other(e1, n)], b = nodes[other(e2, n)];
-      const a1 = Math.atan2(a.y - p.y, a.x - p.x), a2 = Math.atan2(b.y - p.y, b.x - p.x);
+      const a1 = M.atan2(a.y - p.y, a.x - p.x), a2 = M.atan2(b.y - p.y, b.x - p.x);
       let d = Math.abs(a1 - a2) % (2 * Math.PI);
       if (d > Math.PI) d = 2 * Math.PI - d;
       const dev = ((Math.PI - d) * 180) / Math.PI;
@@ -165,7 +166,7 @@ export function streetChains(net: City["roads"]): Chain[] {
     }
     const path: P2[] = ns.map((k) => [nodes[k].x, nodes[k].y]);
     let len = 0;
-    for (let k = 1; k < path.length; k++) len += Math.hypot(path[k][0] - path[k - 1][0], path[k][1] - path[k - 1][1]);
+    for (let k = 1; k < path.length; k++) len += M.hypot(path[k][0] - path[k - 1][0], path[k][1] - path[k - 1][1]);
     const loop = ns[0] === ns[ns.length - 1];
     chains.push({
       cls: edges[e0].cls, nodes: ns, path, lengthM: len, loop,
@@ -175,12 +176,12 @@ export function streetChains(net: City["roads"]): Chain[] {
   return chains;
 }
 
-const chord = (c: Chain) => Math.hypot(c.path[c.path.length - 1][0] - c.path[0][0], c.path[c.path.length - 1][1] - c.path[0][1]);
+const chord = (c: Chain) => M.hypot(c.path[c.path.length - 1][0] - c.path[0][0], c.path[c.path.length - 1][1] - c.path[0][1]);
 const mid = (c: Chain): P2 => {
   let s = c.lengthM / 2;
   for (let k = 1; k < c.path.length; k++) {
     const a = c.path[k - 1], b = c.path[k];
-    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const l = M.hypot(b[0] - a[0], b[1] - a[1]);
     if (s <= l) { const u = l ? s / l : 0; return [a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1])]; }
     s -= l;
   }
@@ -193,7 +194,7 @@ function distToPath(p: P2, path: P2[]): number {
     const dx = b[0] - a[0], dy = b[1] - a[1];
     const l2 = dx * dx + dy * dy || 1;
     const u = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2));
-    best = Math.min(best, Math.hypot(p[0] - a[0] - u * dx, p[1] - a[1] - u * dy));
+    best = Math.min(best, M.hypot(p[0] - a[0] - u * dx, p[1] - a[1] - u * dy));
   }
   return best;
 }
@@ -205,8 +206,8 @@ function gridAngle(net: City["roads"]): number {
   for (const e of net.edges) {
     if (e.cls !== "local") continue;
     const A = net.nodes[e.a], B = net.nodes[e.b];
-    const l = Math.hypot(B.x - A.x, B.y - A.y);
-    let deg = (Math.atan2(B.y - A.y, B.x - A.x) * 180) / Math.PI;
+    const l = M.hypot(B.x - A.x, B.y - A.y);
+    let deg = (M.atan2(B.y - A.y, B.x - A.x) * 180) / Math.PI;
     deg = ((deg % 90) + 90) % 90;
     bins[Math.floor(deg) % 90] += l;
   }
@@ -245,15 +246,15 @@ export function nameCity(city: City, rng: Rng): CityNames {
   // where interchanges break the chain) follows the route it touches.
   const hw = chains.filter((c) => c.cls === "highway").sort((a, b) => b.lengthM - a.lengthM);
   const routes: { name: string; shield: NamedStreet["shield"]; nodes: Set<number>; bearing: number }[] = [];
-  const bearingOf = (c: Chain) => Math.atan2(c.path[c.path.length - 1][1] - c.path[0][1], c.path[c.path.length - 1][0] - c.path[0][0]);
+  const bearingOf = (c: Chain) => M.atan2(c.path[c.path.length - 1][1] - c.path[0][1], c.path[c.path.length - 1][0] - c.path[0][0]);
   const usedRefs = new Set<string>();
   for (const c of hw) {
     // Same route: touches it and runs the same way (two highways crossing share a node too).
     const b0 = bearingOf(c);
-    let r = routes.find((q) => Math.abs(Math.cos(b0 - q.bearing)) > 0.8 && c.nodes.some((n) => q.nodes.has(n)));
+    let r = routes.find((q) => Math.abs(M.cos(b0 - q.bearing)) > 0.8 && c.nodes.some((n) => q.nodes.has(n)));
     if (!r) {
       const b = b0;
-      const eastWest = Math.abs(Math.cos(b)) > Math.abs(Math.sin(b));
+      const eastWest = Math.abs(M.cos(b)) > Math.abs(M.sin(b));
       let ref = "";
       const interstate = routes.length === 0;
       for (let k = 0; k < 20 && (!ref || usedRefs.has(ref)); k++) {
@@ -276,7 +277,7 @@ export function nameCity(city: City, rng: Rng): CityNames {
     const mid = c.path[Math.floor(c.path.length / 2)];
     let ic: Interchange | null = null, bd = Infinity;
     for (const q of city.interchanges ?? []) {
-      const d = Math.hypot(q.x - mid[0], q.y - mid[1]);
+      const d = M.hypot(q.x - mid[0], q.y - mid[1]);
       if (d < bd) { bd = d; ic = q; }
     }
     const route = routes.find((r) => r.nodes.has(c.nodes[0]) || r.nodes.has(c.nodes[c.nodes.length - 1]));
@@ -310,7 +311,7 @@ export function nameCity(city: City, rng: Rng): CityNames {
   }
   const waterNear = (p: P2, kind: number, d: number) => {
     for (let a = 0; a < 8; a++) {
-      const x = p[0] + Math.cos((a * Math.PI) / 4) * d, y = p[1] + Math.sin((a * Math.PI) / 4) * d;
+      const x = p[0] + M.cos((a * Math.PI) / 4) * d, y = p[1] + M.sin((a * Math.PI) / 4) * d;
       if (x < 0 || y < 0 || x >= city.bounds.widthM || y >= city.bounds.heightM) continue;
       if (t.water[cellIndex(t, x, y)] === kind) return true;
     }
@@ -346,7 +347,7 @@ export function nameCity(city: City, rng: Rng): CityNames {
     if (c.lengthM < 150 || c.loop || chord(c) / c.lengthM < 0.97) continue;
     // The numbered and lettered runs belong to the old town grid around downtown.
     const m = mid(c);
-    if (Math.hypot(m[0] - centre.x, m[1] - centre.y) > GRID_CORE_M) continue;
+    if (M.hypot(m[0] - centre.x, m[1] - centre.y) > GRID_CORE_M) continue;
     if (city.campus && pointInRing(m, city.campus.site)) continue; // the campus drive has its own name
     const b = bearingOf(c);
     let d = (((b - theta) * 180) / Math.PI) % 180;
@@ -355,7 +356,7 @@ export function nameCity(city: City, rng: Rng): CityNames {
     else if (Math.abs(d - 90) < 8) fam[1].push(c);
   }
   const buckets = (cs: Chain[], ang: number) => {
-    const nx = -Math.sin(ang), ny = Math.cos(ang);
+    const nx = -M.sin(ang), ny = M.cos(ang);
     const off = cs.map((c) => { const m = mid(c); return { c, o: m[0] * nx + m[1] * ny }; }).sort((a, b) => a.o - b.o);
     const out: { o: number; cs: Chain[] }[] = [];
     for (const x of off) {
@@ -374,7 +375,7 @@ export function nameCity(city: City, rng: Rng): CityNames {
    * between neighbouring parallel streets. Neighbours differ by one, and streets on the same grid
    * line across town share a position, as in a platted town. */
   const positions = (bs: typeof B0, ang: number): number[] => {
-    const ux = Math.cos(ang), uy = Math.sin(ang);
+    const ux = M.cos(ang), uy = M.sin(ang);
     const info = bs.flatMap((b) => b.cs.map((c) => {
       const a = c.path[0], e = c.path[c.path.length - 1];
       const s0 = a[0] * ux + a[1] * uy, s1 = e[0] * ux + e[1] * uy;
@@ -426,8 +427,8 @@ export function nameCity(city: City, rng: Rng): CityNames {
       let name: string | null = null;
       if (c.path.every((p) => distToPath(p, sq) < 6)) name = "Market Square";
       else {
-        const r0 = Math.hypot(c.path[0][0] - ot.centre[0], c.path[0][1] - ot.centre[1]);
-        const r1 = Math.hypot(c.path[c.path.length - 1][0] - ot.centre[0], c.path[c.path.length - 1][1] - ot.centre[1]);
+        const r0 = M.hypot(c.path[0][0] - ot.centre[0], c.path[0][1] - ot.centre[1]);
+        const r1 = M.hypot(c.path[c.path.length - 1][0] - ot.centre[0], c.path[c.path.length - 1][1] - ot.centre[1]);
         const radial = Math.abs(r1 - r0) > 0.6 * c.lengthM;
         if (radial && c.lengthM > 150) name = nm.take(() => nm.pick(OLD_MAIN), 30);
         name ??= nm.take(() => `${nm.pick(OLD_TRADES)} ${c.deadEnd && c.lengthM < 120 ? nm.pick(["Alley", "Court", "Yard"]) : nm.pick(["Lane", "Lane", "St", "Row", "Passage"])}`, 60)
@@ -486,7 +487,7 @@ export function nameCity(city: City, rng: Rng): CityNames {
   }
   if (port) {
     const [a, b] = city.transport.port!.quay;
-    places.push({ name: `Port of ${cityName}`, kind: "landmark", x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, sizeM: Math.hypot(b[0] - a[0], b[1] - a[1]) });
+    places.push({ name: `Port of ${cityName}`, kind: "landmark", x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, sizeM: M.hypot(b[0] - a[0], b[1] - a[1]) });
   }
   for (const l of city.landmarks ?? []) {
     if (l.kind === "mall") {
@@ -578,7 +579,7 @@ function nameDistricts(city: City, nm: Namer, places: PlaceLabel[], highGround: 
   const STEP = 60;
   const BUILT = new Set<number>([ZONE.cbd, ZONE.mixed, ZONE.resHigh, ZONE.resLow, ZONE.suburban, ZONE.commercial, ZONE.industrial]);
   const dirName = (x: number, y: number) => {
-    const a = Math.atan2(y - centre.y, x - centre.x);
+    const a = M.atan2(y - centre.y, x - centre.x);
     return a > Math.PI / 4 && a < (3 * Math.PI) / 4 ? "North" : a < -Math.PI / 4 && a > (-3 * Math.PI) / 4 ? "South" : Math.abs(a) <= Math.PI / 4 ? "East" : "West";
   };
   const DIR = { North: ["North End", "Northside", "North Hill"], South: ["South Side", "Southside", "South End"], East: ["East Side", "Eastgate", "East End"], West: ["West End", "Westside", "Westgate"] };
@@ -615,15 +616,15 @@ function nameDistricts(city: City, nm: Namer, places: PlaceLabel[], highGround: 
     mx /= pts.length; my /= pts.length;
     // Label on built land nearest the middle.
     let lp = pts[0].p, ld = Infinity;
-    for (const q of pts) { const d = Math.hypot(q.p[0] - mx, q.p[1] - my); if (d < ld) { ld = d; lp = q.p; } }
+    for (const q of pts) { const d = M.hypot(q.p[0] - mx, q.p[1] - my); if (d < ld) { ld = d; lp = q.p; } }
     const share = (zs: number[]) => pts.filter((q) => zs.includes(q.zone)).length / pts.length;
     const meanH = pts.reduce((s, q) => s + q.h, 0) / pts.length;
-    const dc = Math.hypot(mx - centre.x, my - centre.y);
+    const dc = M.hypot(mx - centre.x, my - centre.y);
     const containsMain = f === down;
     const sub = subs.find((s) => pointInRing([s.x, s.y], ring));
     const nearWater = (kind: number) => pts.filter((q) => {
       for (let a = 0; a < 4; a++) {
-        const x = q.p[0] + Math.cos((a * Math.PI) / 2) * 120, y = q.p[1] + Math.sin((a * Math.PI) / 2) * 120;
+        const x = q.p[0] + M.cos((a * Math.PI) / 2) * 120, y = q.p[1] + M.sin((a * Math.PI) / 2) * 120;
         if (x >= 0 && y >= 0 && x < city.bounds.widthM && y < city.bounds.heightM && t.water[cellIndex(t, x, y)] === kind) return true;
       }
       return false;

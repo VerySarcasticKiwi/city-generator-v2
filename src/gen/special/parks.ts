@@ -17,6 +17,7 @@ import { ZONE } from "../zoning";
 import { ROAD_SPECS } from "../roads/classes";
 import { distToSegment, type P2, type Ring } from "../geom";
 import { pointInRing } from "../buildings";
+import { M } from "../dmath";
 
 export interface Tree {
   x: number;
@@ -55,9 +56,9 @@ export function buildParks(parcels: Parcel[], rng: Rng): ParkFeatures & { trees:
       const shape = (ra: number, rb: number, wobble: number): Ring =>
         Array.from({ length: 28 }, (_, k) => {
           const t = (k / 28) * Math.PI * 2;
-          const w = 1 + wobble * noise.noise(Math.cos(t) * 1.3 + pole.p[0] * 0.01, Math.sin(t) * 1.3);
-          const x = ra * w * Math.cos(t), y = rb * w * Math.sin(t);
-          return [pole.p[0] + x * Math.cos(rot) - y * Math.sin(rot), pole.p[1] + x * Math.sin(rot) + y * Math.cos(rot)] as P2;
+          const w = 1 + wobble * noise.noise(M.cos(t) * 1.3 + pole.p[0] * 0.01, M.sin(t) * 1.3);
+          const x = ra * w * M.cos(t), y = rb * w * M.sin(t);
+          return [pole.p[0] + x * M.cos(rot) - y * M.sin(rot), pole.p[1] + x * M.sin(rot) + y * M.cos(rot)] as P2;
         });
       const p = shape(a, b, 0.15);
       if (p.every((q) => inside(q, 6))) {
@@ -72,14 +73,14 @@ export function buildParks(parcels: Parcel[], rng: Rng): ParkFeatures & { trees:
     }
     // Paths from each street side to the hub (or to the pond loop).
     for (const [s0, s1] of lot.street) {
-      const L = Math.hypot(s1[0] - s0[0], s1[1] - s0[1]);
+      const L = M.hypot(s1[0] - s0[0], s1[1] - s0[1]);
       if (L < 20) continue;
       const m: P2 = [(s0[0] + s1[0]) / 2, (s0[1] + s1[1]) / 2];
       const n: P2 = [-(s1[1] - s0[1]) / L, (s1[0] - s0[0]) / L]; // inward (lot rings are counter-clockwise)
       const start: P2 = [m[0] + n[0] * 1, m[1] + n[1] * 1];
       let end = pole.p;
       if (hubR) {
-        const dx = start[0] - pole.p[0], dy = start[1] - pole.p[1], d = Math.hypot(dx, dy);
+        const dx = start[0] - pole.p[0], dy = start[1] - pole.p[1], d = M.hypot(dx, dy);
         if (d <= hubR + 5) continue;
         end = [pole.p[0] + (dx / d) * (hubR - 1), pole.p[1] + (dy / d) * (hubR - 1)];
       }
@@ -128,7 +129,7 @@ export function buildCityTrees(
   });
   const nearJunction = (p: P2, r: number) => {
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
-      for (const q of junctions.get(`${Math.floor(p[0] / 50) + i},${Math.floor(p[1] / 50) + j}`) ?? []) if (Math.hypot(p[0] - q[0], p[1] - q[1]) < r) return true;
+      for (const q of junctions.get(`${Math.floor(p[0] / 50) + i},${Math.floor(p[1] / 50) + j}`) ?? []) if (M.hypot(p[0] - q[0], p[1] - q[1]) < r) return true;
     }
     return false;
   };
@@ -155,7 +156,7 @@ export function buildCityTrees(
   for (const e of roads.edges) {
     if (e.cls !== "local" || e.bridge) continue;
     const A = roads.nodes[e.a], B = roads.nodes[e.b];
-    const L = Math.hypot(B.x - A.x, B.y - A.y);
+    const L = M.hypot(B.x - A.x, B.y - A.y);
     if (L < 8) continue;
     const ux = (B.x - A.x) / L, uy = (B.y - A.y) / L;
     // Phase along the edge so trees continue evenly through plain nodes.

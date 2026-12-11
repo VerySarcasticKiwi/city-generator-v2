@@ -39,6 +39,25 @@ try {
   await page.goto("http://localhost:4180/");
   await page.waitForFunction(() => /Generated/.test(document.querySelector("#progress-label")?.textContent ?? ""), null, { timeout: 120_000 });
   ok(`city generated (${await label()})`);
+
+  // Same city in every engine: the browser's city must match, bit for bit, the one Node (V8)
+  // and Bun (JavaScriptCore, Safari's engine) generate from the same settings.
+  const browserFp = await page.evaluate(() => window.__fingerprint());
+  const engineFp = (cmd) => {
+    try {
+      return JSON.parse(execSync(`${cmd} tools/fingerprint.ts`, { cwd: new URL("..", import.meta.url).pathname, stdio: ["ignore", "pipe", "ignore"] }).toString());
+    } catch {
+      return null;
+    }
+  };
+  for (const [engine, cmd] of [["Node", "npx tsx"], ["JavaScriptCore", "npx --yes bun@1.4.5"]]) {
+    const fp = engineFp(cmd);
+    if (!fp) { console.log(`skip: could not run ${engine}`); continue; }
+    if (fp.all !== browserFp.all) {
+      const diff = Object.keys(fp.parts).filter((k) => fp.parts[k] !== browserFp.parts[k]);
+      fail(`${engine} builds a different city from the same seed (differs in: ${diff.join(", ")})`);
+    } else ok(`Chromium and ${engine} build the identical city (fingerprint ${fp.all})`);
+  }
   const before = await label();
   const a = await shot("2d");
 
@@ -85,12 +104,7 @@ try {
 
   // Share link round trip: a preset, in 2.5D, opened in a fresh page.
   const generated = () => page.waitForFunction(() => /Generated/.test(document.querySelector("#progress-label")?.textContent ?? "") && !document.querySelector("#generate").disabled, null, { timeout: 120_000 });
-  const fingerprint = (pg) => pg.evaluate(() => {
-    const c = window.__map["city"];
-    let h = 0;
-    for (const b of c.buildings) for (const [x, y] of b.outer) h = (h * 31 + Math.round(x * 100) + Math.round(y * 100)) % 1_000_000_007;
-    return { buildings: c.buildings.length, edges: c.roads.edges.length, trees: c.trees.length, hash: h, params: c.params };
-  });
+  const fingerprint = (pg) => pg.evaluate(() => ({ buildings: window.__map["city"].buildings.length, hash: window.__fingerprint().all }));
   await page.selectOption("#preset", "prairie-town");
   await page.waitForTimeout(200);
   await generated();

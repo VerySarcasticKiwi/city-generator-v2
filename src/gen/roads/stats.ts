@@ -11,6 +11,7 @@
 
 import { extractFaces } from "./faces";
 import type { Pt, RoadGraph } from "./graph";
+import { M } from "../dmath";
 
 export interface NetworkStats {
   /** Street nodes: junctions and dead ends (degree ≠ 2). */
@@ -58,8 +59,8 @@ export const MAX_BLOCK_M2 = 500_000;
  * since their streets were cut by the frame. */
 export const FRAME_MARGIN_M = 50;
 const BINS = 36;
-const H_MAX = Math.log(BINS);
-const H_GRID = Math.log(4);
+const H_MAX = M.log(BINS);
+const H_GRID = M.log(4);
 
 export function networkStats(g: RoadGraph, frame: { widthM: number; heightM: number }): NetworkStats {
   const deg = new Uint16Array(g.nodes.length);
@@ -83,15 +84,15 @@ export function networkStats(g: RoadGraph, frame: { widthM: number; heightM: num
   const hist = new Float64Array(BINS);
   for (const e of g.edges) {
     const A = g.nodes[e.a], B = g.nodes[e.b];
-    const len = Math.hypot(B.x - A.x, B.y - A.y);
+    const len = M.hypot(B.x - A.x, B.y - A.y);
     lengthM += len;
     // Each street counts in both directions, as in Boeing (2019). Bins are centred on 0°, 10°, ….
-    const bearing = ((Math.atan2(B.x - A.x, B.y - A.y) * 180) / Math.PI + 360) % 360;
+    const bearing = ((M.atan2(B.x - A.x, B.y - A.y) * 180) / Math.PI + 360) % 360;
     for (const b of [bearing, (bearing + 180) % 360]) hist[Math.round(b / 10) % BINS] += len;
   }
   let H = 0;
   const total = hist.reduce((s, v) => s + v, 0);
-  for (const v of hist) if (v > 0) H -= (v / total) * Math.log(v / total);
+  for (const v of hist) if (v > 0) H -= (v / total) * M.log(v / total);
   const order = 1 - ((Math.max(H, H_GRID) - H_GRID) / (H_MAX - H_GRID)) ** 2;
 
   const builtKm2 = builtArea(g, frame);
@@ -140,7 +141,7 @@ function builtArea(g: RoadGraph, frame: { widthM: number; heightM: number }): nu
         if (hit[k]) continue;
         const px = (i + 0.5) * cell, py = (j + 0.5) * cell;
         const t = Math.max(0, Math.min(1, ((px - A.x) * dx + (py - A.y) * dy) / L2));
-        if (Math.hypot(px - A.x - t * dx, py - A.y - t * dy) <= r) hit[k] = 1;
+        if (M.hypot(px - A.x - t * dx, py - A.y - t * dy) <= r) hit[k] = 1;
       }
     }
   }

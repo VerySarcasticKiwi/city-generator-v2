@@ -1,3 +1,4 @@
+import { M } from "./dmath";
 /** Grid helpers shared by generation stages. Grids are row-major, j * cols + i, j = 0 at the south. */
 
 /** Distance in metres from each cell to the nearest seed cell (two-pass chamfer transform). */
@@ -67,7 +68,7 @@ export function rasterizeSegments(
 ): Uint8Array {
   const mask = new Uint8Array(cols * rows);
   for (const [a, b] of segs) {
-    const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / (cellM / 2)));
+    const n = Math.max(1, Math.ceil(M.hypot(b.x - a.x, b.y - a.y) / (cellM / 2)));
     for (let s = 0; s <= n; s++) {
       const x = a.x + ((b.x - a.x) * s) / n, y = a.y + ((b.y - a.y) * s) / n;
       const i = Math.floor(x / cellM), j = Math.floor(y / cellM);

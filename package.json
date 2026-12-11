@@ -13,7 +13,7 @@
     "e2e": "vite build && node e2e/smoke.mjs"
   },
   "dependencies": {
-    "polygon-clipping": "^0.15.7",
+    "clipper2-ts": "^3.0.0",
     "three": "^0.187.0"
   },
   "devDependencies": {

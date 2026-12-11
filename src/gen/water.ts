@@ -6,6 +6,7 @@ import type { Rng } from "./rng";
 import { Noise2D } from "./noise";
 import { MinHeap } from "./heap";
 import { WATER, reliefFor, type River, type Terrain } from "./terrain";
+import { M } from "./dmath";
 
 type Grid = { cellM: number; cols: number; rows: number };
 
@@ -51,7 +52,7 @@ function makeCoast(t: Terrain, bounds: Bounds, relief: number, rng: Rng): void {
   const { cols, rows, heights, water } = t;
   // Sea lies roughly toward one of the four sides, rotated up to ±30°.
   const angle = rng.int(0, 3) * (Math.PI / 2) + rng.range(-Math.PI / 6, Math.PI / 6);
-  const dx = Math.cos(angle), dy = Math.sin(angle);
+  const dx = M.cos(angle), dy = M.sin(angle);
   const seaFraction = rng.range(0.2, 0.35);
   const shoreNoise = new Noise2D(rng);
   const W = bounds.widthM, H = bounds.heightM;
@@ -128,9 +129,9 @@ function makeLake(t: Terrain, relief: number, rng: Rng): void {
   for (let j = 0; j < rows; j++) {
     for (let i = 0; i < cols; i++) {
       const { x, y } = centre(t, i, j);
-      const a = Math.atan2(y - cy, x - cx);
-      const rr = r * (1 + 0.35 * shape.noise(Math.cos(a) * 1.5 + 5, Math.sin(a) * 1.5 + 5));
-      const s = Math.hypot(x - cx, y - cy) / (rr * 1.6);
+      const a = M.atan2(y - cy, x - cx);
+      const rr = r * (1 + 0.35 * shape.noise(M.cos(a) * 1.5 + 5, M.sin(a) * 1.5 + 5));
+      const s = M.hypot(x - cx, y - cy) / (rr * 1.6);
       if (s < 1) heights[j * cols + i] -= depth * (1 - s * s) * (1 - s * s);
     }
   }
@@ -201,7 +202,7 @@ function makeRiver(t: Terrain, bounds: Bounds, relief: number, rng: Rng): void {
   if (flip) [src, mouth] = [{ x: W - mouth.x, y: H - mouth.y }, { x: W - src.x, y: H - src.y }];
 
   // Valley tilt: about 2 m per km toward the mouth, so the river has somewhere to go.
-  const len = Math.hypot(mouth.x - src.x, mouth.y - src.y);
+  const len = M.hypot(mouth.x - src.x, mouth.y - src.y);
   const ux = (mouth.x - src.x) / len, uy = (mouth.y - src.y) / len;
   for (let j = 0; j < rows; j++) {
     for (let i = 0; i < cols; i++) {
@@ -288,13 +289,13 @@ function meander(path: { x: number; y: number }[], widthM: number, rng: Rng, W: 
   for (let k = 0; k < n; k++) {
     const a = even[Math.max(0, k - 1)], b = even[Math.min(n - 1, k + 1)];
     const tx = b.x - a.x, ty = b.y - a.y;
-    const tl = Math.hypot(tx, ty) || 1;
+    const tl = M.hypot(tx, ty) || 1;
     const s = k * step;
     const local = 1 + 0.6 * drift.noise(s / (wavelength * 2), 0.5);
     phase += ((2 * Math.PI) / wavelength) * step * local;
     // Fade meanders out at both ends so the river meets the edge squarely.
     const fade = Math.min(1, k / 20, (n - 1 - k) / 20);
-    const off = amp * fade * (0.6 + 0.4 * drift.noise(s / (wavelength * 1.5), 3.3)) * Math.sin(phase);
+    const off = amp * fade * (0.6 + 0.4 * drift.noise(s / (wavelength * 1.5), 3.3)) * M.sin(phase);
     const p = { x: even[k].x - (ty / tl) * off, y: even[k].y + (tx / tl) * off };
     out.push({ x: Math.min(W, Math.max(0, p.x)), y: Math.min(H, Math.max(0, p.y)) });
   }
@@ -306,7 +307,7 @@ function resample(path: { x: number; y: number }[], step: number): { x: number; 
   let carry = 0;
   for (let k = 0; k < path.length - 1; k++) {
     const a = path[k], b = path[k + 1];
-    const seg = Math.hypot(b.x - a.x, b.y - a.y);
+    const seg = M.hypot(b.x - a.x, b.y - a.y);
     let d = step - carry;
     while (d <= seg) {
       const u = d / seg;
@@ -367,7 +368,7 @@ function carveChannel(t: Terrain, pts: { x: number; y: number }[], widthM: numbe
       for (let i = i0; i <= i1; i++) {
         const x = (i + 0.5) * cellM, y = (j + 0.5) * cellM;
         const u = Math.min(1, Math.max(0, ((x - a.x) * vx + (y - a.y) * vy) / vv));
-        const d = Math.hypot(x - (a.x + u * vx), y - (a.y + u * vy));
+        const d = M.hypot(x - (a.x + u * vx), y - (a.y + u * vy));
         const k = j * cols + i;
         if (d < best[k]) {
           best[k] = d;

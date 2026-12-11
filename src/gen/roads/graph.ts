@@ -2,6 +2,7 @@
  * snap together. Edges are straight segments; curves are chains of short edges. */
 
 import type { RoadClass } from "./classes";
+import { M } from "../dmath";
 
 export interface RoadNode {
   x: number;
@@ -62,7 +63,7 @@ export class RoadGraph {
     let best = -1, bd = within;
     this.forCells(p.x - within, p.y - within, p.x + within, p.y + within, this.nodeHash, (id) => {
       const n = this.nodes[id];
-      const d = Math.hypot(n.x - p.x, n.y - p.y);
+      const d = M.hypot(n.x - p.x, n.y - p.y);
       if (d < bd) { bd = d; best = id; }
     });
     return best;
@@ -115,7 +116,7 @@ export class RoadGraph {
       const n = this.nodes[id];
       const t = projT(A, B, n);
       if (t <= 1e-9 || t >= 1 - 1e-9) return;
-      if (Math.hypot(A.x + t * dx - n.x, A.y + t * dy - n.y) < 1 && (!onWay || t < onWay.t)) onWay = { t, n: id };
+      if (M.hypot(A.x + t * dx - n.x, A.y + t * dy - n.y) < 1 && (!onWay || t < onWay.t)) onWay = { t, n: id };
     });
     const ow = onWay as { t: number; n: number } | null;
     if (ow && (!first || ow.t <= first.t)) {
@@ -201,7 +202,7 @@ export class RoadGraph {
       const t = projT(C, D, p);
       if (t <= 0 || t >= 1) continue;
       const x = C.x + t * (D.x - C.x), y = C.y + t * (D.y - C.y);
-      const d = Math.hypot(x - p.x, y - p.y);
+      const d = M.hypot(x - p.x, y - p.y);
       if (d < bd) { bd = d; bp = { x, y }; }
     }
     return bp;
@@ -217,7 +218,7 @@ export class RoadGraph {
       const t = projT(C, D, p);
       if (t <= 0 || t >= 1) continue;
       const x = C.x + t * (D.x - C.x), y = C.y + t * (D.y - C.y);
-      const d = Math.hypot(x - p.x, y - p.y);
+      const d = M.hypot(x - p.x, y - p.y);
       if (d < bd) { bd = d; best = e; bp = { x, y }; }
     }
     if (best >= 0 && bp) return this.splitEdge(best, bp);
@@ -227,12 +228,12 @@ export class RoadGraph {
   private tooCloseInAngle(u: number, v: number, cls: RoadClass): boolean {
     const U = this.nodes[u], V = this.nodes[v];
     const min = cls === "local" ? LOCAL_MIN_ANGLE_RAD : MIN_ANGLE_RAD;
-    const ang = Math.atan2(V.y - U.y, V.x - U.x);
+    const ang = M.atan2(V.y - U.y, V.x - U.x);
     for (const e of this.adj[u]) {
       const ed = this.edges[e];
       const w = ed.a === u ? ed.b : ed.a;
       const W = this.nodes[w];
-      let d = Math.abs(Math.atan2(W.y - U.y, W.x - U.x) - ang);
+      let d = Math.abs(M.atan2(W.y - U.y, W.x - U.x) - ang);
       if (d > Math.PI) d = 2 * Math.PI - d;
       if (d < (this.edges[e].cls === "local" ? min : MIN_ANGLE_RAD)) return true;
     }
@@ -288,7 +289,7 @@ export function checkPlanarity(g: RoadGraph): PlanarityReport {
   const seen = new Set<string>();
   g.edges.forEach((ed, e) => {
     const A = g.nodes[ed.a], B = g.nodes[ed.b];
-    if (Math.hypot(B.x - A.x, B.y - A.y) < 1e-6 || ed.a === ed.b) r.zeroLength++;
+    if (M.hypot(B.x - A.x, B.y - A.y) < 1e-6 || ed.a === ed.b) r.zeroLength++;
     const key = ed.a < ed.b ? `${ed.a}-${ed.b}` : `${ed.b}-${ed.a}`;
     if (seen.has(key)) r.duplicateEdges++;
     seen.add(key);
@@ -303,7 +304,7 @@ export function checkPlanarity(g: RoadGraph): PlanarityReport {
       if (n === ed.a || n === ed.b) continue;
       const P = g.nodes[n];
       const t = projT(A, B, P);
-      if (t > 1e-6 && t < 1 - 1e-6 && Math.hypot(A.x + t * (B.x - A.x) - P.x, A.y + t * (B.y - A.y) - P.y) < 0.5) r.nodesOnEdges++;
+      if (t > 1e-6 && t < 1 - 1e-6 && M.hypot(A.x + t * (B.x - A.x) - P.x, A.y + t * (B.y - A.y) - P.y) < 0.5) r.nodesOnEdges++;
     }
   });
   return r;
@@ -368,7 +369,7 @@ export function keepComponentNear(g: RoadGraph, p: Pt): RoadGraph {
   let near = -1, bd = Infinity;
   g.nodes.forEach((n, id) => {
     if (comp[id] < 0) return;
-    const d = Math.hypot(n.x - p.x, n.y - p.y);
+    const d = M.hypot(n.x - p.x, n.y - p.y);
     if (d < bd) { bd = d; near = id; }
   });
   const keep = near >= 0 ? comp[near] : sizes.indexOf(Math.max(...sizes));
