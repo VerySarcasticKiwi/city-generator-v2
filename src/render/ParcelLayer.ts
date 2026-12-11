@@ -14,7 +14,7 @@ export const PARCEL_FILL: Record<number, number> = {
   // Paved: retail lots are mostly parking, industrial lots are yards.
   [ZONE.commercial]: 0xb9b9b7,
   [ZONE.industrial]: 0xcac7c1,
-  [ZONE.park]: 0xc5e0ab,
+  [ZONE.park]: 0xb7da93,
   [ZONE.rural]: 0xe6e8cc,
 };
 const LINE = 0xb9ae9c;

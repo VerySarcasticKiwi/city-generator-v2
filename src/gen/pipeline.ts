@@ -298,8 +298,8 @@ export const STAGES: readonly Stage[] = [
     weight: 2,
     run: (ctx) => {
       const c = ctx.city;
-      const { paths, ponds, trees } = buildParks(c.parcels!, ctx.rng("parks"), new Set((c.landmarks ?? []).map((l) => l.parcel)));
-      c.parks = { paths, ponds };
+      const { trees, ...parks } = buildParks(c.parcels!, ctx.rng("parks"), new Set((c.landmarks ?? []).map((l) => l.parcel)));
+      c.parks = parks;
       const t = c.terrain!, z = c.zoning!;
       const zoneAt = (x: number, y: number) => z.zone[cellIndex(t, x, y)];
       const all = [...trees, ...buildCityTrees(c.roads!, c.parcels!, c.buildings!, zoneAt, ctx.rng("trees")), ...plazaTrees(c.landmarks ?? [], c.buildings!, ctx.rng("plaza-trees")), ...campusTrees(c.campus ?? null, ctx.scratch.streets!),

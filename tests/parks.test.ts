@@ -75,4 +75,37 @@ describe("parks and trees", () => {
       }
     }
   });
+
+  it("mixes tree species in groves, with flowering and coloured trees along the paths", () => {
+    for (const { p, c } of cities) {
+      const taken = new Set((c.landmarks ?? []).map((l) => l.parcel)); // cemeteries lay out their own trees
+      const big = c.parcels.filter((q, i) => q.zone === ZONE.park && q.areaM2 > 20_000 && !taken.has(i));
+      for (const q of big) {
+        const mine = c.trees.filter((t) => pointInRing([t.x, t.y], q.outer));
+        const species = new Set(mine.map((t) => t.species));
+        expect(species.size, tag(p)).toBeGreaterThanOrEqual(3);
+      }
+      const ornamental = c.trees.filter((t) => t.species === "cherry" || t.species === "redbud" || t.species === "copper-beech" || t.species === "honey-locust");
+      expect(ornamental.length, tag(p)).toBeGreaterThan(50);
+    }
+  });
+
+  it("puts plazas, flower beds, playgrounds and meadows inside parks and off the paths", () => {
+    for (const { p, c } of cities) {
+      const parks = c.parcels.filter((q) => q.zone === ZONE.park);
+      const inPark = (v: P2) => parks.some((q) => pointInRing(v, q.outer));
+      const pk = c.parks;
+      expect(pk.beds!.length, tag(p)).toBeGreaterThan(5);
+      expect(pk.playgrounds!.length, tag(p)).toBeGreaterThan(0);
+      for (const r of [...pk.plazas!, ...pk.beds!.map((b) => b.ring), ...pk.playgrounds!.map((g) => g.ring), ...pk.meadows!]) for (const v of r) expect(inPark(v), tag(p)).toBe(true);
+      const nearPath = (v: P2, d: number) => pk.paths.some((l) => l.some((a, i) => i > 0 && distToSegment(v, l[i - 1], a) < d));
+      for (const g of pk.playgrounds!) {
+        for (const v of g.ring) expect(nearPath(v, 1.5 + 1.9), tag(p)).toBe(false);
+        expect(g.items.map((it) => it.kind).sort()).toEqual(["climber", "sandpit", "slide", "swings"]);
+        for (const it of g.items) for (const v of it.ring) expect(pointInRing(v, g.ring), tag(p)).toBe(true);
+      }
+      for (const b of pk.beds!) for (const v of b.ring) expect(nearPath(v, 1.5 + 0.2), tag(p)).toBe(false);
+      for (const t of c.trees) for (const g of pk.playgrounds!) expect(pointInRing([t.x, t.y], g.ring), tag(p)).toBe(false);
+    }
+  });
 });
