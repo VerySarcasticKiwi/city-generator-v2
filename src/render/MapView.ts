@@ -287,6 +287,10 @@ export class MapView {
       this.shadowPlane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.ShadowMaterial({ opacity: 0.28 }));
       this.shadowPlane.position.set(w / 2, h / 2, 0.7);
       this.shadowPlane.receiveShadow = true;
+      // No depth writes: the lot fills are transparent too, and a depth-writing plane drawn before
+      // them hid whole tiles of lots (and the park grass) in 2.5D. Drawn after the ground layers.
+      (this.shadowPlane.material as THREE.Material).depthWrite = false;
+      this.shadowPlane.renderOrder = 0.5;
       this.cityGroup.add(this.shadowPlane);
     }
     this.updateTreeLod();

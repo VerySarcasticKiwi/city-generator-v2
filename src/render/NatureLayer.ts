@@ -1,9 +1,10 @@
-/** Parks and trees: gravel footpaths, ponds, and trees drawn as canopy discs from above (2D) or
- * as trunks with round or conical crowns at true height (2.5D). Trees are instanced: one draw
- * call per shape however many there are. */
+/** Parks and trees: winding gravel footpaths, paved hubs, flower beds, playgrounds, meadows and
+ * ponds; trees drawn as canopy discs from above (2D) or as trunks with round or conical crowns at
+ * true height (2.5D), coloured by species. Trees are instanced: one draw call per shape however
+ * many there are. */
 
 import * as THREE from "three";
-import type { ParkFeatures, Tree } from "../gen/special/parks";
+import type { BedColor, ParkFeatures, PlayKind, Tree, TreeSpecies } from "../gen/special/parks";
 import { PATH_WIDTH_M } from "../gen/special/parks";
 import type { P2 } from "../gen/geom";
 import type { Landmark } from "../gen/special/landmarks";
@@ -11,27 +12,100 @@ import type { Campus } from "../gen/special/campus";
 import { TRACK_R_M, TRACK_STRAIGHT_M, oval } from "../gen/special/campus";
 import type { GolfCourse } from "../gen/special/golf";
 
-const PATH = 0xd9ccb0, POND = 0x7fb2d9, SHORE = 0x5f8fb5;
+const PATH = 0xece2cc, PATH_EDGE = 0xc2b393, POND = 0x7fb2d9, SHORE = 0x5f8fb5;
+const MEADOW = 0xa5c578, CHIPS = 0xc9a06a, CHIPS_EDGE = 0x9c7748, BED_EDGE = 0x6e4f36;
+const BED: Record<BedColor, number> = { red: 0xd8343f, yellow: 0xf2c230, purple: 0x8a4fc0, pink: 0xf08bb8, white: 0xf7f4ea, orange: 0xf08a2c };
+const PLAY: Record<PlayKind, number> = { swings: 0xd23b2f, slide: 0xf2b632, climber: 0x2f7fc1, sandpit: 0xead7a2 };
 const CANOPY = [0x4f7a3a, 0x5d8a44, 0x46703a, 0x6a9450];
 const CONIFER = [0x2f5a3a, 0x37633f];
+/** Summer canopy colours by species; the ornamentals are in flower or have coloured leaves. */
+export const SPECIES_COLOR: Record<TreeSpecies, number> = {
+  maple: 0x5a8a3c, oak: 0x4b7334, linden: 0x6d9a46, birch: 0x95bd5c, pine: 0x34603c, spruce: 0x2c5338, "blue-spruce": 0x5d8b8a,
+  cherry: 0xeba9c3, redbud: 0xc9649f, "copper-beech": 0x7b3f4c, "honey-locust": 0xaebb52,
+};
 const TRUNK = 0x6b5440;
 const INFIELD = 0xb3c897;
+/** Park ground layers, m above the lot fill (0.05); 2.5 cm apart so 2.5D does not flicker. */
+const PZ = { meadow: 0.075, pathEdge: 0.1, path: 0.125, bed: 0.15, chips: 0.15, chipsEdge: 0.14, sand: 0.175 };
 
 export function buildParkLayer(parks: ParkFeatures): THREE.Group {
   const group = new THREE.Group();
-  const path: number[] = [];
-  for (const line of parks.paths) ribbon(line, PATH_WIDTH_M / 2, 0.09, path);
-  group.add(mesh(path, PATH));
+  const meadow: number[] = [];
+  for (const ring of parks.meadows ?? []) fill(ring, PZ.meadow, meadow);
+  const path: number[] = [], edge: number[] = [];
+  for (const line of parks.paths) {
+    ribbon(line, PATH_WIDTH_M / 2 + 0.35, PZ.pathEdge, edge);
+    ribbon(line, PATH_WIDTH_M / 2, PZ.path, path);
+  }
+  for (const ring of parks.plazas ?? []) {
+    ribbon([...ring, ring[0]], 0.35, PZ.pathEdge, edge);
+    fill(ring, PZ.path, path);
+  }
+  group.add(mesh(meadow, MEADOW), mesh(edge, PATH_EDGE), mesh(path, PATH));
+  // Flower beds: a soil edge round a block of colour.
+  const beds = new Map<BedColor, number[]>(), bedEdge: number[] = [];
+  for (const b of parks.beds ?? []) {
+    ribbon([...b.ring, b.ring[0]], 0.25, PZ.bed - 0.01, bedEdge);
+    let l = beds.get(b.color);
+    if (!l) beds.set(b.color, (l = []));
+    fill(b.ring, PZ.bed, l);
+  }
+  group.add(mesh(bedEdge, BED_EDGE));
+  for (const [color, pos] of beds) group.add(mesh(pos, BED[color]));
+  // Playgrounds: wood-chip surfacing with an edge, and the equipment as small coloured blocks.
+  const chips: number[] = [], chipsEdge: number[] = [];
+  const kit = new THREE.Group();
+  for (const pg of parks.playgrounds ?? []) {
+    ribbon([...pg.ring, pg.ring[0]], 0.5, PZ.chipsEdge, chipsEdge);
+    fill(pg.ring, PZ.chips, chips);
+    for (const it of pg.items) kit.add(playItem(it.kind, it.ring, it.h));
+  }
+  group.add(mesh(chipsEdge, CHIPS_EDGE), mesh(chips, CHIPS), kit);
   const pond: number[] = [], shore: number[] = [];
   for (const ring of parks.ponds) {
-    const contour = ring.map(([x, y]) => new THREE.Vector2(x, y));
-    for (const t of THREE.ShapeUtils.triangulateShape(contour, [])) for (const k of t) pond.push(ring[k][0], ring[k][1], 0.1);
+    fill(ring, 0.1, pond);
     ribbon([...ring, ring[0]], 0.6, 0.095, shore);
   }
   group.add(mesh(pond, POND), mesh(shore, SHORE));
   return group;
 }
 
+/** Playground equipment, at true size, in its bright paint. */
+function playItem(kind: PlayKind, ring: P2[], h: number): THREE.Object3D {
+  const [a, b, c] = ring;
+  const cx = (ring[0][0] + ring[2][0]) / 2, cy = (ring[0][1] + ring[2][1]) / 2;
+  const L = Math.hypot(b[0] - a[0], b[1] - a[1]), W = Math.hypot(c[0] - b[0], c[1] - b[1]);
+  const rot = Math.atan2(b[1] - a[1], b[0] - a[0]);
+  const mat = new THREE.MeshLambertMaterial({ color: new THREE.Color().setHex(PLAY[kind], THREE.SRGBColorSpace) });
+  const grey = new THREE.MeshLambertMaterial({ color: new THREE.Color().setHex(0x6d7177, THREE.SRGBColorSpace) });
+  const g = new THREE.Group();
+  const box = (x: number, y: number, z0: number, sx: number, sy: number, sz: number, m = mat) => {
+    const o = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), m);
+    o.position.set(x, y, z0 + sz / 2);
+    o.castShadow = true;
+    g.add(o);
+    return o;
+  };
+  const base = PZ.sand;
+  if (kind === "swings") {
+    box(0, 0, base + h - 0.15, L, 0.15, 0.15);
+    for (const x of [-L / 2 + 0.1, L / 2 - 0.1]) box(x, 0, base, 0.15, W, h - 0.15);
+    for (const x of [-L / 4, L / 4]) box(x, 0, base + 0.45, 0.55, 0.3, 0.06, grey);
+  } else if (kind === "slide") {
+    box(0, -W / 2 + 0.6, base, 1.2, 1.2, h * 0.75);
+    const ramp = box(0, W / 4, base + h * 0.35, 0.6, W * 0.75, 0.08);
+    ramp.rotation.x = -Math.atan2(h * 0.7, W * 0.75);
+  } else if (kind === "climber") {
+    for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) box((x * L) / 2.2, (y * W) / 2.2, base, 0.15, 0.15, h, grey);
+    box(0, 0, base + h * 0.55, L * 0.95, W * 0.95, 0.15);
+    box(0, 0, base + h - 0.1, L * 0.95, 0.12, 0.12);
+  } else {
+    box(0, 0, base - 0.02, L, W, h);
+  }
+  g.position.set(cx, cy, 0);
+  g.rotation.z = rot;
+  return g;
+}
 /** Interchange infields: mown grass between the ramps and the highway. */
 export function buildInfieldLayer(rings: P2[][]): THREE.Mesh {
   const pos: number[] = [];
@@ -46,18 +120,25 @@ export function buildInfieldLayer(rings: P2[][]): THREE.Mesh {
 export function buildTreeLayer2d(trees: Tree[]): THREE.Group {
   const group = new THREE.Group();
   const geo = new THREE.CircleGeometry(1, 12);
-  const material = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.85 });
+  const material = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.92 });
+  // A soft shadow to the east-north-east of each crown (the sun is in the west-south-west), so
+  // trees stand off the ground.
+  const shade = new THREE.MeshBasicMaterial({ color: new THREE.Color().setHex(0x1d3318, THREE.SRGBColorSpace), transparent: true, opacity: 0.22, depthWrite: false });
   const mat = new THREE.Matrix4(), c = new THREE.Color();
   for (const ids of tileIds(trees).values()) {
+    const s = new THREE.InstancedMesh(geo, shade, ids.length);
     const m = new THREE.InstancedMesh(geo, material, ids.length);
     ids.forEach((id, i) => {
       const t = trees[id];
+      mat.makeScale(t.r * 1.05, t.r * 1.05, 1).setPosition(t.x + t.r * 0.3, t.y + t.r * 0.12, 0.64);
+      s.setMatrixAt(i, mat);
       mat.makeScale(t.r, t.r, 1).setPosition(t.x, t.y, 0.65);
       m.setMatrixAt(i, mat);
       m.setColorAt(i, c.setHex(pickColor(t, id), THREE.SRGBColorSpace));
     });
+    s.computeBoundingSphere();
     m.computeBoundingSphere();
-    group.add(m);
+    group.add(s, m);
   }
   return group;
 }
@@ -164,8 +245,15 @@ export function buildTreeLayer3d(trees: Tree[], level: TreeLod = "near"): THREE.
 }
 
 function pickColor(t: Tree, i: number): number {
+  const h = Math.imul(i, 2654435761) >>> 0;
+  if (t.species) {
+    // Each tree a shade lighter or darker than its species, so groves are not flat.
+    const base = SPECIES_COLOR[t.species], k = 0.92 + ((h >>> 8) % 17) / 100;
+    const ch = (s: number) => Math.min(255, Math.round(((base >> s) & 255) * k));
+    return (ch(16) << 16) | (ch(8) << 8) | ch(0);
+  }
   const list = t.kind === "conifer" ? CONIFER : CANOPY;
-  return list[(Math.imul(i, 2654435761) >>> 0) % list.length];
+  return list[h % list.length];
 }
 
 function mesh(pos: number[], color: number): THREE.Mesh {
@@ -174,6 +262,12 @@ function mesh(pos: number[], color: number): THREE.Mesh {
   const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: new THREE.Color().setHex(color, THREE.SRGBColorSpace) }));
   m.receiveShadow = true;
   return m;
+}
+
+/** Triangles filling a simple ring at height z. */
+function fill(ring: P2[], z: number, out: number[]): void {
+  const contour = ring.map(([x, y]) => new THREE.Vector2(x, y));
+  for (const t of THREE.ShapeUtils.triangulateShape(contour, [])) for (const k of t) out.push(ring[k][0], ring[k][1], z);
 }
 
 /** Triangles of a strip of half-width hw along a polyline, at height z. */

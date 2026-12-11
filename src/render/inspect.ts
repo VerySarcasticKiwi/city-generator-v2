@@ -153,7 +153,24 @@ export class Inspector {
     for (const lot of c.parcels) {
       if (lot.zone !== ZONE.park || !pointInRing(p, lot.outer)) continue;
       const name = this.placeIn(lot.outer, "park");
-      return { kind: "park", title: name ?? "Park", subtitle: name ? "Park" : undefined, rows: [["Area", area(lot.areaM2)]], outline: { ring: lot.outer, z: 0.6 } };
+      const pk = c.parks, mine = (r: Ring) => pointInRing(ringCentroid(r), lot.outer);
+      const rows: [string, string][] = [["Area", area(lot.areaM2)]];
+      const xs = lot.outer.map((v) => v[0]), ys = lot.outer.map((v) => v[1]);
+      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+      const trees = c.trees.filter((t) => t.x >= x0 && t.x <= x1 && t.y >= y0 && t.y <= y1 && pointInRing([t.x, t.y], lot.outer));
+      if (trees.length) {
+        const count = new Map<string, number>();
+        for (const t of trees) if (t.species) count.set(t.species, (count.get(t.species) ?? 0) + 1);
+        const top = [...count].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k]) => k.replace("-", " "));
+        rows.push(["Trees", `${fmt(trees.length)}${top.length ? ` (mostly ${top.join(", ")})` : ""}`]);
+      }
+      const paths = pk.paths.filter((l) => pointInRing(l[l.length >> 1], lot.outer));
+      if (paths.length) rows.push(["Footpaths", length(paths.reduce((s, l) => s + l.slice(1).reduce((a, q, i) => a + Math.hypot(q[0] - l[i][0], q[1] - l[i][1]), 0), 0))]);
+      const beds = (pk.beds ?? []).filter((b) => mine(b.ring)).length;
+      if (beds) rows.push(["Flower beds", String(beds)]);
+      if ((pk.playgrounds ?? []).some((g) => mine(g.ring))) rows.push(["Playground", "Yes"]);
+      if (pk.ponds.some(mine)) rows.push(["Pond", "Yes"]);
+      return { kind: "park", title: name ?? "Park", subtitle: name ? "Park" : undefined, rows, outline: { ring: lot.outer, z: 0.6 } };
     }
     return null;
   }
