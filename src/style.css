@@ -40,3 +40,14 @@ button:disabled { cursor: default; }
 .actions.share { margin-top: 12px; align-items: stretch; }
 .actions.share select { flex: 0 0 auto; font: inherit; }
 #share-status { font-size: 13px; color: #4a5566; min-height: 1.3em; margin: 6px 0 0; }
+
+/* Click to inspect */
+#inspect { position: absolute; left: 16px; top: 16px; width: 290px; max-height: calc(100% - 90px); overflow-y: auto; background: #fff; border-radius: 4px; box-shadow: 0 1px 4px rgba(0,0,0,.25); font-size: 13px; padding: 10px 12px; z-index: 3; }
+#inspect header { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 6px; }
+#inspect h2 { font-size: 15px; margin: 0; line-height: 1.25; }
+#inspect .sub { margin: 2px 0 0; color: #4a5566; }
+#inspect .close { border: 0; background: none; font-size: 20px; line-height: 1; padding: 0 2px; cursor: pointer; color: #4a5566; }
+#inspect .close:hover { color: #1d2430; }
+#inspect table { width: 100%; border-collapse: collapse; }
+#inspect th { text-align: left; font-weight: normal; color: #4a5566; padding: 2px 8px 2px 0; vertical-align: top; white-space: nowrap; }
+#inspect td { padding: 2px 0; color: #1d2430; font-variant-numeric: tabular-nums; }

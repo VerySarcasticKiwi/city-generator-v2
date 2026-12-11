@@ -9,6 +9,7 @@ import { bindViewControls } from "./ui/ViewToggle";
 import { RAMP_CSS, type OverlayKind } from "./render/overlays";
 import { decodeShare, encodeShare, type SharedView } from "./share";
 import { bindPresets } from "./ui/Presets";
+import { bindInfoPanel } from "./ui/InfoPanel";
 import { annotate, download, fileName, saveBlob } from "./export/png";
 import { citySVG } from "./export/svg";
 import { cityGeoJSON } from "./export/geojson";
@@ -20,6 +21,8 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const map = new MapView($("map"));
 const client = new GeneratorClient();
 const { setMode: setViewMode, setNight } = bindViewControls(map);
+// Click to inspect.
+map.onInspect(bindInfoPanel($("map"), () => map.clearInspect()));
 // Test hook for the end-to-end checks.
 (window as unknown as { __map: MapView }).__map = map;
 // Test hook: the current city's fingerprint, compared against Node's in the end-to-end checks.
