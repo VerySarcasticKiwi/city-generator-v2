@@ -5,7 +5,7 @@
  *    module and origin and follow the surrounding arterials, so in regular cities local streets
  *    line up across arterials and district edges as they do in US grid towns.
  *  - Suburbs (and organic low-density areas) grow from a few arterial entrances, at least 120 m
- *    from arterial junctions (access management). Streets curve gently, branch every 70 to 110 m,
+ *    from arterial junctions (access management). Streets curve gently, branch every 70 to 100 m,
  *    and end in cul-de-sacs or loop back to an existing street when they come within 45 m of it.
  *  - Streets never cross highways or water, skip parks and rural land, and stay under 12% grade.
  *    Ends left dangling near another street are joined to it as T-junctions.
@@ -55,10 +55,10 @@ export const CLEARANCE_M = 30;
 /** Dead-end local streets shorter than this are dropped: real cul-de-sacs serve a few lots on
  * each side, so they run at least this far from the junction to the turning bulb. */
 export const MIN_STUB_M = 80;
-/** Suburban streets branch every 70 to 110 m (about two to four lots), which brings junction
+/** Suburban streets branch every 70 to 100 m (about two to four lots), which brings junction
  * density and segment length into the range of the OpenStreetMap reference towns. */
 const BRANCH_MIN_M = 70;
-const BRANCH_MAX_M = 110;
+const BRANCH_MAX_M = 100;
 const SAMPLE_M = 25;
 const STEP_M = 40;
 const MAX_GRADE = ROAD_SPECS.local.maxGrade;

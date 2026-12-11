@@ -26,11 +26,13 @@ export function loadReferences(): ReferenceCity[] {
 }
 
 const seeds = Number(process.env.SEEDS ?? 10);
-const variants: [string, Partial<CityParams>][] = [
+// VARIANTS=default limits the run to the named variants (faster while tuning).
+const only = process.env.VARIANTS?.split(",");
+const variants = ([
   ["default", {}],
   ["grid", { gridRegularity: 0.95 }],
   ["organic", { gridRegularity: 0.15 }],
-];
+] as [string, Partial<CityParams>][]).filter(([name]) => !only || only.includes(name));
 
 const fmt = (v: number, d: number) => (Number.isFinite(v) ? v.toFixed(d) : "–");
 const refs = loadReferences();
