@@ -24,6 +24,7 @@ export const TILE: Record<string, [number, number]> = {
   "facade-stone": [4, 5],
   "facade-college": [3.6, 4.2],
   "facade-school": [6, 4.2],
+  "facade-hospital": [3.6, 4.2],
   "facade-plant": [6, 1.2],
   "facade-garage": [8.1, 3.1],
   "facade-mall": [12, 14],
@@ -54,6 +55,9 @@ export const FACADE_OF: Record<BuildingKind, string> = {
   theatre: "facade-stone",
   college: "facade-college",
   school: "facade-school",
+  hospital: "facade-hospital",
+  fire: "facade-townhouse",
+  watertower: "facade-plant",
   dorm: "facade-apartment",
   plant: "facade-plant",
   chimney: "facade-plant",
@@ -160,6 +164,15 @@ const DRAW: Record<string, Draw> = {
     g.fillRect(0, h - m(3.0), w, m(0.18));
     windowAt(g, m, 0.4, 1.1, 2.55, 1.8, h, "#46525c", "#eceae4");
     windowAt(g, m, 3.05, 1.1, 2.55, 1.8, h, "#46525c", "#eceae4");
+  },
+  // Hospital: smooth panels with a punched window per 3.6 m bay, a spandrel band at each floor.
+  "facade-hospital": (g, w, h, m, rnd) => {
+    fill(g, w, h, "#ffffff");
+    noise(g, w, h, rnd, 0.03);
+    g.fillStyle = "#e3e3df";
+    g.fillRect(0, h - m(0.9), w, m(0.08));
+    g.fillRect(0, 0, w, Math.max(1, m(0.04)));
+    windowAt(g, m, 0.6, 1.0, 2.4, 2.0, h, "#4d6170", "#f2f3f1");
   },
   // Power plant: cast concrete and metal cladding, formwork lifts every 1.2 m, panel joints, no windows.
   "facade-plant": (g, w, h, m, rnd) => {
@@ -341,6 +354,7 @@ const GLASS: Record<string, [number, number, number, number][]> = {
   "facade-stone": [[1.6, 1.2, 0.8, 3.6]],
   "facade-college": [[1.2, 0.9, 1.2, 2.5]],
   "facade-school": [[0.4, 1.1, 2.55, 1.8], [3.05, 1.1, 2.55, 1.8]],
+  "facade-hospital": [[0.6, 1.0, 2.4, 2.0]],
   "facade-retail": [[0.4, 0, 2.2, 3]],
   "facade-mall": [[1, 0, 7, 3.2]],
   "facade-garage": [[0.45, 1.1, 7.65, 1.65]],

@@ -42,6 +42,10 @@ const WALL: Record<BuildingKind, number[]> = {
   chimney: [0xa65a44, 0xc7c3bb, 0x9b5240],
   // Schools: tan and red brick.
   school: [0xd2b48c, 0xc9a27e, 0xb87a5c, 0xd9c4a3],
+  // Hospital: white and pale stone panels; fire stations: red brick; water towers: painted steel.
+  hospital: [0xeef0ee, 0xe6e4dc, 0xdfe5e8],
+  fire: [0xa8473a, 0x9c4034, 0xb35a44],
+  watertower: [0xdfe8ee, 0xe9eef0, 0xcfdde6],
 };
 const PITCHED_ROOF = [0x6b4a3a, 0x5a5f66, 0x7a3b2e, 0x3f4a56, 0x7c6a5a];
 /** Clay tile in old towns; slate on the church. */

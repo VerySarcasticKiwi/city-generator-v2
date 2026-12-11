@@ -24,7 +24,8 @@ import type { Rng } from "../rng";
 import { ringArea, ringCentroid, type P2, type Ring } from "../geom";
 import { ZONE } from "../zoning";
 import { M } from "../dmath";
-import { fits, frame, type LandmarkGround, type Plan, type SchoolLevel, type SiteApi } from "./landmarks";
+import { frame, type Plan, type SchoolLevel, type SiteApi } from "./landmarks";
+import { blacktop, ccw, lot, pack, rect, type Item, type Slot } from "./sitepack";
 import { TRACK_LANES_M, TRACK_R_M, TRACK_STRAIGHT_M, oval } from "./campus";
 
 /** People per school of each level. */
@@ -50,47 +51,11 @@ const REACH_M: Record<SchoolLevel, number> = { elementary: 1_400, middle: 2_400,
 /** Zones a school may replace: homes, shops and (for the big schools) farmland at the edge. */
 const SCHOOL_ZONES = new Set<number>([ZONE.resLow, ZONE.resHigh, ZONE.suburban, ZONE.mixed, ZONE.commercial, ZONE.rural]);
 const HOME_ZONES = new Set<number>([ZONE.resLow, ZONE.resHigh, ZONE.suburban, ZONE.mixed]);
-/** Clearance between the pieces of a school's grounds, and from the block edge, m. */
-const GAP_M = 6, EDGE_M = 5;
-/** Setback of the building from the street, m. */
-const SETBACK_M = 10;
 /** Diamond sizes, m from home plate to the fence: baseball 100 m (330 ft), softball and youth
  * baseball about 65 m (220 ft); bases 27.43 m (90 ft) and 18.29 m (60 ft) apart. */
 export const BASEBALL_FENCE_M = 100, SOFTBALL_FENCE_M = 65;
 /** Tennis court with its run-off, m (court 23.77 × 10.97). */
 export const COURT_CELL_W_M = 18.3, COURT_CELL_L_M = 36.6;
-
-type Frame = NonNullable<ReturnType<typeof frame>>;
-
-/** A piece of the grounds before it is placed: its extent along and across the street, and how to
- * draw it given a local frame L(s, t) (s along the piece's long axis) and that axis. */
-interface Item {
-  w: number;
-  d: number;
-  make: (L: (s: number, t: number) => P2, axis: P2) => Piece;
-}
-
-interface Piece {
-  parts?: Plan["parts"];
-  ground?: LandmarkGround[];
-  parking?: Ring[];
-}
-
-/** One required or optional piece, with alternatives tried in order (e.g. a track, else a pitch). */
-interface Slot {
-  required: boolean;
-  options: Item[];
-  /** Whether the piece may be turned 90° (long side across the street). */
-  turn?: boolean;
-  /** Placed as close to the building as it fits (car parks, the playground), not first-come. */
-  near?: boolean;
-}
-
-const ccw = (r: Ring): Ring => (ringArea(r) < 0 ? [...r].reverse() : r);
-
-function rect(L: (s: number, t: number) => P2, s0: number, s1: number, t0: number, t1: number): Ring {
-  return ccw([L(s0, t0), L(s1, t0), L(s1, t1), L(s0, t1)]);
-}
 
 const school = (ring: Ring, heightM: number, floors: number): Plan["parts"][number] => ({ ring, heightM, floors, kind: "school" });
 
@@ -140,14 +105,6 @@ function highBuilding(): Item {
       ],
     }),
   };
-}
-
-function lot(w: number, d: number): Item {
-  return { w, d, make: (L) => ({ parking: [rect(L, 0, w, 0, d)] }) };
-}
-
-function blacktop(w: number, d: number): Item {
-  return { w, d, make: (L) => ({ ground: [{ ring: rect(L, 0, w, 0, d), kind: "blacktop" }] }) };
 }
 
 /** A soccer pitch of l × b with 4 m of run-off round it. */
@@ -253,56 +210,6 @@ function slotsFor(level: SchoolLevel, rng: Rng, strict: boolean): Slot[] {
     { required: false, options: [pitch(100, 64)], turn: true },
     { required: false, options: [lot(60, 40)], turn: true, near: true },
   ];
-}
-
-/** Packs a school's pieces on a block: each piece takes the first free spot scanning from the
- * street backwards, left to right. Null if a required piece does not fit. */
-function pack(b: Block, f: Frame, slots: Slot[], level: SchoolLevel, zone: number): Plan | null {
-  const boxes: [number, number, number, number][] = [];
-  const out: Required<Piece> = { parts: [], ground: [{ ring: ccw(b.outer), kind: "lawn" }], parking: [] };
-  const n: P2 = [-f.u[1], f.u[0]];
-  let label: P2 | null = null;
-  const STEP = 6;
-  for (const slot of slots) {
-    let placed = false;
-    for (const item of slot.options) {
-      // The first free spot from the front, or for `near` pieces the free spot closest to the building.
-      let best: { s: number; t: number; turned: boolean; w: number; d: number; cost: number } | null = null;
-      for (const turned of slot.turn ? [false, true] : [false]) {
-        const w = turned ? item.d : item.w, d = turned ? item.w : item.d;
-        search: for (let t = SETBACK_M; t + d <= f.depth - EDGE_M; t += STEP) {
-          for (let s = f.s0 + EDGE_M; s + w <= f.s1 - EDGE_M; s += STEP) {
-            if (boxes.some(([a0, a1, c0, c1]) => s < a1 + GAP_M && s + w > a0 - GAP_M && t < c1 + GAP_M && t + d > c0 - GAP_M)) continue;
-            const cost = slot.near && boxes.length ? gapTo(boxes[0], s, s + w, t, t + d) : 0;
-            if (best && cost >= best.cost) continue;
-            if (!fits(b, f.rect(s, s + w, t, t + d), EDGE_M)) continue;
-            best = { s, t, turned, w, d, cost };
-            if (!slot.near) break search;
-          }
-        }
-        if (best && !slot.near) break;
-      }
-      if (!best) continue;
-      const { s, t, turned, w, d } = best;
-      const L = turned ? (p: number, q: number) => f.at(s + q, t + p) : (p: number, q: number) => f.at(s + p, t + q);
-      const piece = item.make(L, turned ? n : f.u);
-      out.parts.push(...(piece.parts ?? []));
-      out.ground.push(...(piece.ground ?? []));
-      out.parking.push(...(piece.parking ?? []));
-      if (!label) label = f.at(s + w / 2, t + d / 2);
-      boxes.push([s, s + w, t, t + d]);
-      placed = true;
-      break;
-    }
-    if (!placed && slot.required) return null;
-  }
-  return { kind: level, zone, dir: f.u, parking: out.parking, ground: out.ground, label: label!, parts: out.parts };
-}
-
-/** Gap between two boxes [u0, u1, n0, n1] (0 when they touch or overlap). */
-function gapTo(a: [number, number, number, number], u0: number, u1: number, n0: number, n1: number): number {
-  const du = Math.max(0, a[0] - u1, u0 - a[1]), dn = Math.max(0, a[2] - n1, n0 - a[3]);
-  return Math.sqrt(du * du + dn * dn);
 }
 
 function layOutSchool(b: Block, level: SchoolLevel, zone: number, rng: Rng, strict: boolean): Plan | null {

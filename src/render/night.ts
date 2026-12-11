@@ -267,6 +267,7 @@ const WINDOW_GLOW: Record<string, { color: number; lit: number; byFloor: number;
   "facade-stone": { color: 0xffb860, lit: 0.9, byFloor: 1, gain: 0.7 },
   "facade-college": { color: 0xffd9a0, lit: 0.35, byFloor: 0.5, gain: 0.7 },
   "facade-school": { color: 0xe8f0ff, lit: 0.12, byFloor: 1, gain: 0.5 },
+  "facade-hospital": { color: 0xf0f4ff, lit: 0.7, byFloor: 0.3, gain: 0.6 },
   "facade-garage": { color: 0xfff1d6, lit: 1, byFloor: 1, gain: 0.5 },
   "facade-mall": { color: 0xffeccc, lit: 0.9, byFloor: 1, gain: 0.85 },
 };
