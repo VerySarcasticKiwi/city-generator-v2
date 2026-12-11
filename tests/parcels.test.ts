@@ -6,6 +6,9 @@ import { MIN_FRONTAGE_M, PARCEL_RULES, VACANT_FACTOR } from "../src/gen/parcels"
 import { distToSegment, ringArea, type P2 } from "../src/gen/geom";
 import { ZONE } from "../src/gen/zoning";
 import type { City } from "../src/gen/types";
+import { WATER } from "../src/gen/terrain";
+import { pointInRing } from "../src/gen/buildings";
+import { cellIndex } from "../src/gen/roads/field";
 
 const WATERS: WaterMode[] = ["none", "river", "coast", "lake"];
 const CASES: Partial<CityParams>[] = Array.from({ length: 8 }, (_, i) => ({
@@ -104,6 +107,28 @@ describe("blocks and parcels", () => {
       };
       if (Number.isFinite(med(ZONE.industrial))) expect(med(ZONE.industrial), tag(p)).toBeGreaterThan(3 * med(ZONE.cbd));
       expect(c.parcels.some((q) => q.zone === ZONE.none), tag(p)).toBe(false);
+    }
+  });
+
+  it("stops lots at the water's edge, so no park or yard covers a river", () => {
+    for (const { p, c } of cities) {
+      const t = c.terrain;
+      let lotM2 = 0, wetM2 = 0, worst = 0;
+      for (const q of c.parcels) {
+        const xs = q.outer.map((v) => v[0]), ys = q.outer.map((v) => v[1]);
+        let n = 0, w = 0;
+        for (let x = Math.min(...xs) + 1; x < Math.max(...xs); x += 2) for (let y = Math.min(...ys) + 1; y < Math.max(...ys); y += 2) {
+          if (!pointInRing([x, y], q.outer)) continue;
+          n++;
+          if (t.water[cellIndex(t, x, y)] !== WATER.land) w++;
+        }
+        lotM2 += n * 4;
+        wetM2 += w * 4;
+        // The water outline is smoothed to within half a terrain cell, so a lot may graze it.
+        if (q.areaM2 > 2_000 && n) worst = Math.max(worst, w / n);
+      }
+      expect(wetM2 / lotM2, tag(p)).toBeLessThan(0.002);
+      expect(worst, tag(p)).toBeLessThan(0.12);
     }
   });
 });

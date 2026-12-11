@@ -14,6 +14,7 @@ import type { Block } from "./blocks";
 import { ZONE } from "./zoning";
 import { clipHalfPlane, distToSegment, obb, openRing, ringArea, ringCentroid, type P2, type Ring } from "./geom";
 import { M } from "./dmath";
+import { pointInRing } from "./buildings";
 
 export interface Parcel {
   outer: Ring;
@@ -63,7 +64,14 @@ export const OLD_TOWN_LOT: ParcelRule = { frontageM: 8, maxDepthM: 32, minAreaM2
 export function buildParcels(
   blocks: Block[], zoneAt: (x: number, y: number) => number, rng: Rng,
   ruleAt: (zone: number, x: number, y: number) => ParcelRule | undefined = (zone) => PARCEL_RULES[zone],
+  /** True on rivers, lakes and sea. A riverbank piece curves round the water, so its centroid
+   * can fall in it; the zone is then read at a point on its own land. */
+  onWater: (x: number, y: number) => boolean = () => false,
 ): Parcel[] {
+  const where = (r: Ring): P2 => {
+    const c = ringCentroid(r);
+    return onWater(c[0], c[1]) ? dryPoint(r, onWater) ?? c : c;
+  };
   const out: Parcel[] = [];
   for (const b of blocks) {
     const streetEdges: [P2, P2][] = [];
@@ -73,7 +81,7 @@ export function buildParcels(
     if (!streetEdges.length) continue; // only reached from a highway: no lots
     const frontage = (poly: Ring[]) => frontageOf(poly[0], streetEdges);
     const emit = (poly: Ring[], parentZone: number) => {
-      const c = ringCentroid(poly[0]);
+      const c = where(poly[0]);
       let zone = zoneAt(c[0], c[1]);
       // A lot cut by a neighbouring district's rule that is too small for its own zone keeps the
       // use of the district it was cut from.
@@ -90,7 +98,7 @@ export function buildParcels(
       out.push({ outer: poly[0], holes: poly.slice(1), zone, areaM2, frontageM, street, block: b.id });
     };
     const split = (poly: Ring[], level: number, parentZone: number): void => {
-      const c = ringCentroid(poly[0]);
+      const c = where(poly[0]);
       const zone = zoneAt(c[0], c[1]);
       const rule = ruleAt(zone, c[0], c[1]);
       const area = areaOf(poly);
@@ -136,6 +144,17 @@ export function buildParcels(
     split([b.outer, ...b.holes], 0, ZONE.none);
   }
   return out;
+}
+
+/** The first point of a grid over the ring (about 20 steps across) that is inside it and dry. */
+function dryPoint(r: Ring, onWater: (x: number, y: number) => boolean): P2 | null {
+  const xs = r.map((p) => p[0]), ys = r.map((p) => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const step = Math.max(2, Math.min(x1 - x0, y1 - y0) / 20);
+  for (let y = y0 + step / 2; y < y1; y += step) {
+    for (let x = x0 + step / 2; x < x1; x += step) if (!onWater(x, y) && pointInRing([x, y], r)) return [x, y];
+  }
+  return null;
 }
 
 function areaOf(poly: Ring[]): number {
