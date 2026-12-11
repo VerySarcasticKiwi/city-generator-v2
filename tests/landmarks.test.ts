@@ -4,7 +4,7 @@ import { generateCity } from "../src/gen/pipeline";
 import { insideWithMargin, pointInRing } from "../src/gen/buildings";
 import { ZONE } from "../src/gen/zoning";
 import { STALL_D_M, STALL_W_M, stallStripes } from "../src/render/parking";
-import type { P2, Ring } from "../src/gen/geom";
+import { ringCentroid, type P2, type Ring } from "../src/gen/geom";
 
 const CASES: Partial<CityParams>[] = [
   { seed: 1 },
@@ -95,8 +95,9 @@ describe("churches", () => {
       expect(naves.length, tag(p)).toBe(towers.length);
       expect(naves.length, tag(p)).toBeGreaterThanOrEqual(Math.max(1, Math.round(c.params.population / 4000 * 0.6)));
       expect(naves.length, tag(p)).toBeLessThanOrEqual(Math.max(1, Math.round(c.params.population / 4000)));
-      const cs = naves.map((b) => c.parcels[b.parcel].outer).map((r) => r.reduce((s, q) => [s[0] + q[0] / r.length, s[1] + q[1] / r.length], [0, 0]));
-      for (let i = 0; i < cs.length; i++) for (let j = i + 1; j < cs.length; j++) expect(Math.hypot(cs[i][0] - cs[j][0], cs[i][1] - cs[j][1]), tag(p)).toBeGreaterThan(440);
+      // Spacing is between the lots' centroids, as the generator measures it.
+      const cs = naves.map((b) => ringCentroid(c.parcels[b.parcel].outer));
+      for (let i = 0; i < cs.length; i++) for (let j = i + 1; j < cs.length; j++) expect(Math.hypot(cs[i][0] - cs[j][0], cs[i][1] - cs[j][1]), tag(p)).toBeGreaterThanOrEqual(449.9);
       for (const b of [...naves, ...towers]) {
         expect([ZONE.resLow, ZONE.suburban, ZONE.resHigh], tag(p)).toContain(c.parcels[b.parcel].zone);
         expect(b.residents).toBe(0);

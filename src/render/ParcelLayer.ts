@@ -27,8 +27,9 @@ export const LOT_LINES_MAX_MPP = 2.5;
 
 /** `ground` (browser only) is a subtle texture tile of `groundTileM` metres laid over the fills. */
 /** `old` marks lots inside an old town, whose open ground is yards and gardens, not parking. */
+/** `covered` lots get no fill: their own ground layer covers them (school grounds). */
 export function buildParcelLayer(
-  parcels: Parcel[], ground?: THREE.Texture, groundTileM = 20, built?: Set<number>, old?: (p: Parcel) => boolean,
+  parcels: Parcel[], ground?: THREE.Texture, groundTileM = 20, built?: Set<number>, old?: (p: Parcel) => boolean, covered?: Set<number>,
 ): { group: THREE.Group; lines: THREE.LineSegments } {
   const pos: number[] = [], col: number[] = [], line: number[] = [];
   const c = new THREE.Color();
@@ -39,7 +40,7 @@ export function buildParcelLayer(
     const contour = p.outer.map(([x, y]) => new THREE.Vector2(x, y));
     const holes = p.holes.map((h) => h.map(([x, y]) => new THREE.Vector2(x, y)));
     const all = [...contour, ...holes.flat()];
-    for (const tri of THREE.ShapeUtils.triangulateShape(contour, holes)) {
+    if (!covered?.has(i)) for (const tri of THREE.ShapeUtils.triangulateShape(contour, holes)) {
       for (const k of tri) {
         pos.push(all[k].x, all[k].y, 0.05);
         col.push(c.r, c.g, c.b);

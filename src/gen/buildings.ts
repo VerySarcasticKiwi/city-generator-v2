@@ -25,6 +25,8 @@ export type BuildingKind =
   | "mall" | "garage" | "stadium" | "arena" | "theatre"
   // University campus (special/campus.ts): academic halls, library and tower; residence halls.
   | "college" | "dorm"
+  // Schools (special/schools.ts).
+  | "school"
   // Power plant halls, boilers, tanks and cooling towers; chimneys (plants and factories).
   | "plant" | "chimney"
   // Transport structures (special/structures.ts), not on private lots.

@@ -532,8 +532,43 @@ export function nameCity(city: City, rng: Rng): CityNames {
     const c = ringCentroid(b.outer);
     places.push({ name, kind: "landmark", x: c[0], y: c[1], sizeM: 60 });
   }
+  nameSchools(city, nm, cityName, places);
   const exits = (city.interchanges ?? []).flatMap((ic) => ic.gores.map(([x, y]) => ({ exit: ic.exit, x, y })));
   return { city: cityName, streets, places, waterLines, exits };
+}
+
+const NAMESAKES = ["Lincoln", "Washington", "Jefferson", "Roosevelt", "Kennedy", "Franklin", "Madison", "Adams", "Garfield",
+  "Wilson", "Monroe", "Hamilton", "Edison", "Whitman", "Emerson", "Longfellow", "Hawthorne", "Twain", "Audubon", "Carver"];
+
+/** Schools: elementary schools after presidents, writers and local families or their
+ * neighbourhood's trees and hills; middle schools after people; high schools after the town or
+ * its side of town (the first high school takes the town's name). */
+function nameSchools(city: City, nm: Namer, cityName: string, places: PlaceLabel[]): void {
+  const used = new Set<string>();
+  const centre = city.density.centres[0];
+  // "Lincoln Elementary" and "Lincoln Elementary School" are the same name.
+  const key = (name: string) => name.replace(/ School$/, "");
+  const unique = (make: () => string) => {
+    let name = make();
+    for (let k = 0; k < 8 && used.has(key(name)); k++) name = make();
+    used.add(key(name));
+    return name;
+  };
+  let highs = 0;
+  for (const l of city.landmarks ?? []) {
+    let name: string;
+    if (l.kind === "elementary") {
+      name = unique(() => nm.pick([`${nm.pick(NAMESAKES)} Elementary`, `${nm.pick(SURNAMES)} Elementary`, `${nm.pick(NATURE)} Elementary`, `${nm.pick(NAMESAKES)} Elementary School`]));
+    } else if (l.kind === "middle") {
+      name = unique(() => nm.pick([`${nm.pick(NAMESAKES)} Middle School`, `${nm.pick(SURNAMES)} Middle School`, `${nm.pick(NATURE)} Middle School`]));
+    } else if (l.kind === "high") {
+      const dx = l.x - centre.x, dy = l.y - centre.y;
+      const side = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "East" : "West") : dy > 0 ? "North" : "South";
+      name = unique(() => (highs === 0 ? `${cityName} High School` : nm.pick([`${cityName} ${side} High School`, `${nm.pick(NAMESAKES)} High School`, `${nm.pick(SURNAMES)} High School`])));
+      highs++;
+    } else continue;
+    places.push({ name, kind: "landmark", x: l.x, y: l.y, sizeM: l.kind === "elementary" ? 90 : l.kind === "middle" ? 120 : 160 });
+  }
 }
 
 /** Rivers along their course; lakes and the sea at their widest point. */

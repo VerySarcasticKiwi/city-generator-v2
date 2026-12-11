@@ -23,6 +23,7 @@ export const TILE: Record<string, [number, number]> = {
   "facade-townhouse": [3.2, 3.2],
   "facade-stone": [4, 5],
   "facade-college": [3.6, 4.2],
+  "facade-school": [6, 4.2],
   "facade-plant": [6, 1.2],
   "facade-garage": [8.1, 3.1],
   "facade-mall": [12, 14],
@@ -52,6 +53,7 @@ export const FACADE_OF: Record<BuildingKind, string> = {
   arena: "facade-mall",
   theatre: "facade-stone",
   college: "facade-college",
+  school: "facade-school",
   dorm: "facade-apartment",
   plant: "facade-plant",
   chimney: "facade-plant",
@@ -145,6 +147,19 @@ const DRAW: Record<string, Draw> = {
     g.fillStyle = "#f6f2ea"; // limestone floor band
     g.fillRect(0, h - m(0.35), w, m(0.25));
     windowAt(g, m, 1.2, 0.9, 1.2, 2.5, h, "#3d4650", "#f4efe6");
+  },
+  // School: stack-bond brick with a ribbon of classroom windows (a 5.2 m band per 6 m bay).
+  "facade-school": (g, w, h, m, rnd) => {
+    fill(g, w, h, "#ffffff");
+    g.fillStyle = "#e2dad2";
+    for (let y = 0; y < h; y += m(0.1)) g.fillRect(0, y, w, Math.max(1, m(0.012)));
+    for (let x = 0; x < w; x += m(0.2)) g.fillRect(x, 0, Math.max(1, m(0.012)), h);
+    noise(g, w, h, rnd, 0.08);
+    g.fillStyle = "#f2efe9"; // precast sill and head bands
+    g.fillRect(0, h - m(1.0), w, m(0.12));
+    g.fillRect(0, h - m(3.0), w, m(0.18));
+    windowAt(g, m, 0.4, 1.1, 2.55, 1.8, h, "#46525c", "#eceae4");
+    windowAt(g, m, 3.05, 1.1, 2.55, 1.8, h, "#46525c", "#eceae4");
   },
   // Power plant: cast concrete and metal cladding, formwork lifts every 1.2 m, panel joints, no windows.
   "facade-plant": (g, w, h, m, rnd) => {
@@ -325,6 +340,7 @@ const GLASS: Record<string, [number, number, number, number][]> = {
   "facade-townhouse": [[1.1, 0.9, 1.0, 1.7]],
   "facade-stone": [[1.6, 1.2, 0.8, 3.6]],
   "facade-college": [[1.2, 0.9, 1.2, 2.5]],
+  "facade-school": [[0.4, 1.1, 2.55, 1.8], [3.05, 1.1, 2.55, 1.8]],
   "facade-retail": [[0.4, 0, 2.2, 3]],
   "facade-mall": [[1, 0, 7, 3.2]],
   "facade-garage": [[0.45, 1.1, 7.65, 1.65]],
