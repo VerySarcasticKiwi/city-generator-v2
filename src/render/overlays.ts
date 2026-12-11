@@ -4,7 +4,7 @@
 import type { City } from "../gen/types";
 import { ZONE_LABELS, type ZoneId } from "../gen/zoning";
 
-export type OverlayKind = "none" | "density" | "landValue" | "zoning";
+export type OverlayKind = "none" | "density" | "landValue" | "zoning" | "roads";
 
 /** Orange ramp, light to dark, ending at a deep burnt orange. */
 const RAMP: [number, number, number][] = [
@@ -38,8 +38,11 @@ export interface OverlayImage {
   /** Legend: value at the dark end, and its label. */
   max: number;
   unit: string;
-  /** For categorical overlays: legend entries in display order. */
-  categories?: { label: string; color: string }[];
+  /** Legend title, when the overlay sets its own. */
+  title?: string;
+  /** For categorical overlays: legend entries in display order. Line entries carry a width in
+   * pixels and are drawn as a line swatch, with a note under the label. */
+  categories?: { label: string; color: string; note?: string; linePx?: number }[];
 }
 
 /** Zoning colours follow the US planning convention (APA Land-Based Classification Standards):
@@ -80,7 +83,7 @@ function zoningImage(city: City): OverlayImage {
   };
 }
 
-export function overlayImage(city: City, kind: Exclude<OverlayKind, "none">): OverlayImage {
+export function overlayImage(city: City, kind: Exclude<OverlayKind, "none" | "roads">): OverlayImage {
   if (kind === "zoning") return zoningImage(city);
   const { cols, rows, cellM } = city.terrain;
   const src = kind === "density" ? city.density.people : city.density.landValue;

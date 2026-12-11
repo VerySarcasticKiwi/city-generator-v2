@@ -56,3 +56,55 @@ export function saveBlob(blob: Blob, name: string): void {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
+
+/** Draws a categorical legend in the bottom-right corner, as on screen: a swatch (a line for line
+ * entries, with its on-screen width) and a label per entry, with an optional note. */
+export function drawLegend(canvas: HTMLCanvasElement, title: string, cats: { label: string; color: string; note?: string; linePx?: number }[]): void {
+  const g = canvas.getContext("2d")!;
+  const k = Math.max(1, canvas.width / 1200);
+  const pad = 8 * k, sw = 26 * k, gap = 7 * k;
+  const lineH = (c: (typeof cats)[number]) => (c.note ? 28 : 17) * k;
+  g.textBaseline = "top";
+  g.font = `600 ${Math.round(12 * k)}px system-ui, sans-serif`;
+  let textW = g.measureText(title).width;
+  for (const c of cats) {
+    g.font = `${Math.round(12 * k)}px system-ui, sans-serif`;
+    let w = sw + gap + g.measureText(c.label).width;
+    if (c.note) {
+      g.font = `${Math.round(10.5 * k)}px system-ui, sans-serif`;
+      w = Math.max(w, sw + gap + g.measureText(c.note).width);
+    }
+    textW = Math.max(textW, w);
+  }
+  const boxW = textW + 2 * pad;
+  const boxH = 2 * pad + 18 * k + cats.reduce((a, c) => a + lineH(c), 0);
+  const x = canvas.width - 16 * k - boxW, y0 = canvas.height - 16 * k - boxH;
+  g.fillStyle = "rgba(255,255,255,0.92)";
+  g.fillRect(x, y0, boxW, boxH);
+  g.fillStyle = "#1d2430";
+  g.font = `600 ${Math.round(12 * k)}px system-ui, sans-serif`;
+  g.fillText(title, x + pad, y0 + pad);
+  let y = y0 + pad + 18 * k;
+  for (const c of cats) {
+    const mid = y + 7 * k;
+    if (c.linePx) {
+      const lw = Math.max(3, c.linePx) * k;
+      g.fillStyle = "#5a6170";
+      g.fillRect(x + pad - 1.2 * k, mid - lw / 2 - 1.2 * k, sw + 2.4 * k, lw + 2.4 * k);
+      g.fillStyle = c.color;
+      g.fillRect(x + pad, mid - lw / 2, sw, lw);
+    } else {
+      g.fillStyle = c.color;
+      g.fillRect(x + pad, mid - 6 * k, 12 * k, 12 * k);
+    }
+    g.fillStyle = "#1d2430";
+    g.font = `${Math.round(12 * k)}px system-ui, sans-serif`;
+    g.fillText(c.label, x + pad + sw + gap, y);
+    if (c.note) {
+      g.fillStyle = "#4a5566";
+      g.font = `${Math.round(10.5 * k)}px system-ui, sans-serif`;
+      g.fillText(c.note, x + pad + sw + gap, y + 14 * k);
+    }
+    y += lineH(c);
+  }
+}

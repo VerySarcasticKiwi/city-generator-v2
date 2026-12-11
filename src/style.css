@@ -30,6 +30,11 @@ button:disabled { cursor: default; }
 #legend .cats li { display: flex; align-items: center; gap: 5px; color: #1d2430; }
 #legend .cats .sw { width: 12px; height: 12px; border-radius: 2px; flex: none; box-shadow: inset 0 0 0 1px rgba(0,0,0,.15); }
 #legend.categorical .ramp, #legend.categorical .ticks { display: none; }
+#legend.lines { width: 230px; }
+#legend.lines .cats { grid-template-columns: 1fr; gap: 5px; }
+#legend .cats .sw.line { width: 26px; border-radius: 1px; box-shadow: 0 0 0 1.2px #5a6170; }
+#legend .cats .txt { display: flex; flex-direction: column; line-height: 1.2; }
+#legend .cats .txt small { color: #4a5566; font-size: 10.5px; }
 #view-controls { position: absolute; top: 12px; right: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 #view-controls .seg, #view-controls .orbit { display: flex; background: #fff; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,.25); overflow: hidden; }
 #view-controls .orbit[hidden], #view-controls .hint[hidden] { display: none; }

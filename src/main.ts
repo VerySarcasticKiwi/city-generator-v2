@@ -6,11 +6,11 @@ import { MapView } from "./render/MapView";
 import { buildParamForm } from "./ui/Sliders";
 import { pickScaleBar } from "./ui/scaleBar";
 import { bindViewControls } from "./ui/ViewToggle";
-import { RAMP_CSS, type OverlayKind } from "./render/overlays";
+import { RAMP_CSS, type OverlayImage, type OverlayKind } from "./render/overlays";
 import { decodeShare, encodeShare, type SharedView } from "./share";
 import { bindPresets } from "./ui/Presets";
 import { bindInfoPanel } from "./ui/InfoPanel";
-import { annotate, download, fileName, saveBlob } from "./export/png";
+import { annotate, download, drawLegend, fileName, saveBlob } from "./export/png";
 import { citySVG } from "./export/svg";
 import { cityGeoJSON } from "./export/geojson";
 import type { City } from "./gen/types";
@@ -59,21 +59,33 @@ map.onViewChange((v) => {
 const overlaySelect = $<HTMLSelectElement>("overlay");
 const legend = $<HTMLDivElement>("legend");
 legend.querySelector<HTMLDivElement>(".ramp")!.style.background = RAMP_CSS;
+let legendInfo: OverlayImage | null = null;
 function applyOverlay() {
   const kind = overlaySelect.value as OverlayKind;
   const img = map.setOverlay(kind);
+  legendInfo = img;
   legend.hidden = !img;
   legend.classList.toggle("categorical", !!img?.categories);
   const cats = legend.querySelector<HTMLUListElement>(".cats")!;
   cats.innerHTML = "";
+  legend.classList.toggle("lines", !!img?.categories?.some((c) => c.linePx));
   if (img?.categories) {
-    legend.querySelector(".title")!.textContent = "Zoning";
+    legend.querySelector(".title")!.textContent = img.title ?? "Zoning";
     for (const c of img.categories) {
       const li = document.createElement("li");
       const sw = document.createElement("span");
       sw.className = "sw";
       sw.style.background = c.color;
-      li.append(sw, document.createTextNode(c.label));
+      if (c.linePx) {
+        sw.classList.add("line");
+        sw.style.height = `${Math.max(3, c.linePx)}px`;
+        const text = document.createElement("span");
+        text.className = "txt";
+        const note = document.createElement("small");
+        note.textContent = c.note ?? "";
+        text.append(document.createTextNode(c.label), note);
+        li.append(sw, text);
+      } else li.append(sw, document.createTextNode(c.label));
       cats.append(li);
     }
   } else if (img) {
@@ -172,6 +184,7 @@ exportBtn.addEventListener("click", async () => {
     const canvas = map.snapshot(scale);
     const k = canvas.width / $("map").clientWidth;
     annotate(canvas, map.view.mpp / k, generatedParams, cityName);
+    if (legendInfo?.categories) drawLegend(canvas, legendInfo.title ?? "Zoning", legendInfo.categories);
     await download(canvas, fileName(generatedParams, scale, map.night ? `${map.viewMode}-night` : map.viewMode));
     shareStatus.textContent = `Saved ${canvas.width} × ${canvas.height} PNG.`;
   } catch (e) {

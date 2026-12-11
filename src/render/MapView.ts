@@ -20,6 +20,7 @@ import { tileGroup } from "./tiles";
 import { texture, TILE, windowMask } from "./textures";
 import { buildLightLayer, litWindows, nightLights, type WindowUniforms } from "./night";
 import { overlayImage, type OverlayImage, type OverlayKind } from "./overlays";
+import { buildRoadOverlay, overlayClassesIn, type RoadOverlay } from "./roadOverlay";
 import { canvasMeasure, drawLabels, layoutLabels } from "./labels";
 import { ringCentroid, type P2 } from "../gen/geom";
 import { insideOldTown } from "../gen/oldtown";
@@ -58,6 +59,7 @@ export class MapView {
   private camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 2 * CAMERA_DISTANCE);
   private cityGroup = new THREE.Group();
   private overlayMesh: THREE.Mesh | null = null;
+  private roadOverlay: RoadOverlay | null = null;
   private lotLines: THREE.LineSegments | null = null;
   private buildingLines: THREE.LineSegments | null = null;
   private buildings2d: THREE.Group | null = null;
@@ -241,6 +243,8 @@ export class MapView {
     this.cityGroup.add(this.trees2d);
     this.trees3d = new Map();
     this.overlayMesh = null; // disposed with the group; the caller re-applies the overlay
+    this.roadOverlay?.dispose();
+    this.roadOverlay = null;
     this.buildMarkers();
     this.applyMode();
     this.fit();
@@ -395,12 +399,28 @@ export class MapView {
       m.dispose();
       this.overlayMesh = null;
     }
+    if (this.roadOverlay) {
+      this.cityGroup.remove(this.roadOverlay.group);
+      this.roadOverlay.dispose();
+      this.roadOverlay = null;
+    }
+    if (this.city && kind === "roads") {
+      const t = this.city.terrain;
+      this.roadOverlay = buildRoadOverlay(this.city.roads, t.cols * t.cellM, t.rows * t.cellM);
+      this.roadOverlay.setMpp(this.state.mpp);
+      this.cityGroup.add(this.roadOverlay.group);
+      this.requestRender();
+      return {
+        pixels: new Uint8ClampedArray(0), max: 0, unit: "", title: "Road hierarchy (highest first)",
+        categories: overlayClassesIn(this.city.roads).map((c) => ({ label: c.label, color: c.color, note: c.note, linePx: c.minPx })),
+      };
+    }
     if (!this.city || kind === "none") {
       this.requestRender();
       return null;
     }
     const t = this.city.terrain;
-    const img = overlayImage(this.city, kind);
+    const img = overlayImage(this.city, kind as Exclude<OverlayKind, "none" | "roads">);
     const tex = new THREE.DataTexture(img.pixels, t.cols, t.rows, THREE.RGBAFormat);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.magFilter = THREE.LinearFilter;
@@ -566,6 +586,8 @@ export class MapView {
   /** Shows the detail that is legible at this many metres per pixel: lot and building lines, road
    * markings, rails and sleepers, and the tree level of detail. */
   private applyDetail(mpp: number): void {
+    // Line widths follow the screen, so an export at 2× or 4× keeps the on-screen look.
+    this.roadOverlay?.setMpp(this.state.mpp);
     if (this.lotLines) this.lotLines.visible = mpp <= LOT_LINES_MAX_MPP;
     if (this.buildingLines) this.buildingLines.visible = mpp <= LOT_LINES_MAX_MPP;
     if (this.roadMarkings) this.roadMarkings.visible = mpp <= MARKINGS_MAX_MPP;

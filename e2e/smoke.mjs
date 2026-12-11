@@ -235,6 +235,60 @@ try {
   else ok("switching night off restores the day map exactly");
   if ((await label()) !== gen) fail("night toggle regenerated the city"); else ok("night toggle did not regenerate");
 
+  // Road hierarchy overlay: lines coloured by class, a legend in rank order, and both in the PNG.
+  const near = (d, i, [r, g, b]) => Math.abs(d[i] - r) < 14 && Math.abs(d[i + 1] - g) < 14 && Math.abs(d[i + 2] - b) < 14;
+  const ROAD_RGB = { highway: [0x4a, 0x14, 0x86], arterial: [0xe0, 0x47, 0x5b], local: [0xf0, 0x8a, 0x24] };
+  const roadPx = (src) => page.evaluate(async ({ src, ROAD_RGB, nearSrc }) => {
+    const near = new Function(`return ${nearSrc}`)();
+    let c = document.querySelector("#map canvas:not(.label-layer)");
+    if (src) {
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      c = Object.assign(document.createElement("canvas"), { width: img.width, height: img.height });
+      c.getContext("2d").drawImage(img, 0, 0);
+    } else {
+      const copy = Object.assign(document.createElement("canvas"), { width: c.width, height: c.height });
+      copy.getContext("2d").drawImage(c, 0, 0);
+      c = copy;
+    }
+    const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+    const out = { highway: 0, arterial: 0, local: 0, legendHighway: 0 };
+    for (let i = 0; i < d.length; i += 4) {
+      for (const k of ["highway", "arterial", "local"]) if (near(d, i, ROAD_RGB[k])) out[k]++;
+      const x = (i / 4) % c.width, y = Math.floor(i / 4 / c.width);
+      if (x > c.width - 280 && y > c.height - 220 && near(d, i, ROAD_RGB.highway)) out.legendHighway++;
+    }
+    return out;
+  }, { src, ROAD_RGB, nearSrc: near.toString() });
+  const roadsOff = await roadPx();
+  await page.selectOption("#overlay", "roads");
+  await page.waitForTimeout(1000);
+  const legendItems = await page.$$eval("#legend:not([hidden]) .cats li", (lis) => lis.map((li) => li.firstChild.nextSibling.firstChild.textContent));
+  const rankOrder = ["Highway", "Ramp", "Arterial", "Local street", "Old-town lane"];
+  if (legendItems.length < 3 || legendItems.join() !== rankOrder.filter((x) => legendItems.includes(x)).join()) fail(`road legend not in rank order: ${legendItems}`);
+  else ok(`road overlay legend lists ${legendItems.join(" > ")}`);
+  const roadsOn = await roadPx();
+  await shot("road-overlay-2d");
+  if (roadsOn.arterial < 2000 || roadsOn.local < 5000 || roadsOn.arterial < roadsOff.arterial * 5) fail(`road overlay: ${JSON.stringify(roadsOn)} (off ${JSON.stringify(roadsOff)})`);
+  else ok(`road overlay colours roads by class (${roadsOn.arterial} arterial px, ${roadsOn.local} local px)`);
+  await page.selectOption("#png-scale", "1");
+  const [roadDl] = await Promise.all([page.waitForEvent("download", { timeout: 120_000 }), page.click("#export-png")]);
+  const roadPath = new URL(`./out/road-overlay-${roadDl.suggestedFilename()}`, import.meta.url).pathname;
+  await roadDl.saveAs(roadPath);
+  const inPng = await roadPx(`data:image/png;base64,${readFileSync(roadPath).toString("base64")}`);
+  if (inPng.arterial < 2000 || inPng.legendHighway < 40) fail(`road overlay missing from PNG: ${JSON.stringify(inPng)}`);
+  else ok(`PNG export includes the road overlay and its legend (${inPng.arterial} arterial px, ${inPng.legendHighway} legend px)`);
+  await page.click("#view-3d");
+  await page.waitForTimeout(1200);
+  const on3d = await roadPx();
+  await shot("road-overlay-3d");
+  if (on3d.arterial < 1000 || on3d.local < 2000) fail(`2.5D road overlay hidden: ${JSON.stringify(on3d)}`); else ok(`road overlay shows in 2.5D (${on3d.arterial} arterial px)`);
+  await page.click("#view-2d");
+  await page.selectOption("#overlay", "none");
+  await page.waitForTimeout(800);
+  if (!(await page.locator("#legend").isHidden())) fail("legend stays after the overlay is turned off"); else ok("turning the overlay off hides the legend");
+
   // Click to inspect: a house and a street in 2D, Escape and empty ground close the panel.
   await page.click("#view-2d");
   const inspectBox = await page.locator("#map").boundingBox();
