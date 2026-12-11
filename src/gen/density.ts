@@ -9,6 +9,7 @@ import type { Rng } from "./rng";
 import { Noise2D } from "./noise";
 import { WATER, type Terrain } from "./terrain";
 import { distanceTransform } from "./raster";
+import { M } from "./dmath";
 
 export interface Centre {
   x: number;
@@ -45,7 +46,7 @@ export function slopes(t: Terrain): Float32Array {
       const d = heights[Math.max(0, j - 1) * cols + i], u = heights[Math.min(rows - 1, j + 1) * cols + i];
       const dx = (r - l) / ((Math.min(cols - 1, i + 1) - Math.max(0, i - 1)) * cellM);
       const dy = (u - d) / ((Math.min(rows - 1, j + 1) - Math.max(0, j - 1)) * cellM);
-      out[j * cols + i] = Math.hypot(dx, dy);
+      out[j * cols + i] = M.hypot(dx, dy);
     }
   }
   return out;
@@ -93,7 +94,7 @@ export function placeCentres(t: Terrain, params: CityParams, rng: Rng, slope: Fl
     }
     const x = (i + 0.5) * cellM, y = (j + 0.5) * cellM;
     // Prefer the middle of the map so the city fills its limits.
-    const off = Math.hypot((x - W / 2) / (W / 2), (y - H / 2) / (H / 2));
+    const off = M.hypot((x - W / 2) / (W / 2), (y - H / 2) / (H / 2));
     return 1.0 * (flat / n) + (hasWater ? 0.8 * waterfront(toWater[k]) : 0) - 0.9 * off * off;
   };
 
@@ -115,9 +116,9 @@ export function placeCentres(t: Terrain, params: CityParams, rng: Rng, slope: Fl
   const ideal = Math.max(1500, side * 0.35);
   for (let s = 1; s < params.centres; s++) {
     const p = pickBest(600, (x, y) => {
-      const nearest = Math.min(...centres.map((c) => Math.hypot(c.x - x, c.y - y)));
+      const nearest = Math.min(...centres.map((c) => M.hypot(c.x - x, c.y - y)));
       if (nearest < minSep) return -10;
-      const dMain = Math.hypot(main.x - x, main.y - y);
+      const dMain = M.hypot(main.x - x, main.y - y);
       return -0.6 * Math.abs(dMain - ideal) / ideal;
     });
     centres.push({ ...p, weight: rng.range(0.3, 0.5), kind: "sub" });
@@ -142,7 +143,7 @@ export function buildDensity(t: Terrain, params: CityParams, rng: Rng): DensityF
       if (water[k] !== WATER.land) continue;
       const x = (i + 0.5) * cellM, y = (j + 0.5) * cellM;
       let d = 0;
-      for (const c of centres) d += c.weight * Math.exp(-b * Math.hypot(x - c.x, y - c.y));
+      for (const c of centres) d += c.weight * M.exp(-b * M.hypot(x - c.x, y - c.y));
       // Neighbourhood-scale variation (about 800 m) of ±15%, like real census tracts.
       const v = d * slopeSuitability(slope[k]) * (1 + 0.15 * texture.fbm(x / 800, y / 800, 2));
       people[k] = v;

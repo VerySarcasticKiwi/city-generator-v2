@@ -4,6 +4,7 @@
 import type { Bounds } from "./types";
 import { Noise2D } from "./noise";
 import type { Rng } from "./rng";
+import { M } from "./dmath";
 
 export const WATER = { land: 0, sea: 1, lake: 2, river: 3 } as const;
 export type WaterKind = (typeof WATER)[keyof typeof WATER];
@@ -44,7 +45,7 @@ export function gridFor(bounds: Bounds): { cellM: number; cols: number; rows: nu
 /** Total relief across the map for a roughness slider value, metres.
  * 0 = prairie town (about 5 m), 1 = hill city (about 150 m). */
 export function reliefFor(roughness: number): number {
-  return 5 + 145 * Math.pow(roughness, 1.5);
+  return 5 + 145 * M.pow(roughness, 1.5);
 }
 
 /** Base land heightmap from fractal noise, before any water shaping. Minimum is 0. */

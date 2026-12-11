@@ -25,6 +25,7 @@ import { cellIndex } from "../roads/field";
 import { distToSegment, ringArea, ringCentroid, type P2, type Ring } from "../geom";
 import type { Tree } from "./parks";
 import { ZONE } from "../zoning";
+import { M } from "../dmath";
 
 export type LandmarkKind = "mall" | "stadium" | "arena" | "theatre" | "plant";
 
@@ -109,7 +110,7 @@ export function siteLandmarks(
     const ok = lots.filter((i) => zones.has(parcels[i].zone)).reduce((s, i) => s + parcels[i].areaM2, 0);
     return ok >= share * area;
   });
-  const fromCentre = (b: Block) => { const c = ringCentroid(b.outer); return Math.hypot(c[0] - centre[0], c[1] - centre[1]); };
+  const fromCentre = (b: Block) => { const c = ringCentroid(b.outer); return M.hypot(c[0] - centre[0], c[1] - centre[1]); };
   const plans: { b: Block; plan: Plan }[] = [];
   const place = (cands: Candidate[], lay: (b: Block) => Plan | null) => {
     cands.sort((p, q) => p.score - q.score || p.b.id - q.b.id);
@@ -129,7 +130,7 @@ export function siteLandmarks(
     const r = rng("mall");
     const cands = blocksFor(MALL_BLOCK_MIN_M2, MALL_BLOCK_MAX_M2, MALL_ZONES).map((b) => {
       const c = ringCentroid(b.outer);
-      return { b, score: Math.min(...exits.map((e) => Math.hypot(e[0] - c[0], e[1] - c[1]))) };
+      return { b, score: Math.min(...exits.map((e) => M.hypot(e[0] - c[0], e[1] - c[1]))) };
     }).filter((c) => c.score <= MALL_EXIT_REACH_M);
     place(cands, (b) => layOutMall(b, target, r));
   }
@@ -184,7 +185,7 @@ export function siteLandmarks(
     const parcel = kept.length;
     kept.push({
       outer: b.outer, holes: b.holes, zone: plan.zone, areaM2: b.areaM2, block: b.id, street,
-      frontageM: street.reduce((s, [p, q]) => s + Math.hypot(q[0] - p[0], q[1] - p[1]), 0),
+      frontageM: street.reduce((s, [p, q]) => s + M.hypot(q[0] - p[0], q[1] - p[1]), 0),
     });
     for (const part of plan.parts) {
       buildings.push({
@@ -207,7 +208,7 @@ const DOWNTOWN_ZONES = new Set<number>([ZONE.cbd, ZONE.mixed]);
 function frame(b: Block, which = 0): { at: (su: number, sn: number) => P2; rect: (u0: number, u1: number, n0: number, n1: number) => Ring; u: P2; s0: number; s1: number; depth: number } | null {
   const sides = b.outer.map((p, i) => ({ a: p, b: b.outer[(i + 1) % b.outer.length], i }))
     .filter((s) => b.frontage[s.i])
-    .map((s) => ({ ...s, len: Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]) }))
+    .map((s) => ({ ...s, len: M.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]) }))
     .sort((p, q) => q.len - p.len);
   const s = sides[which];
   if (!s) return null;
@@ -244,7 +245,7 @@ function layOutMall(b: Block, target: number, rng: Rng): Plan | null {
 function layOut(b: Block, target: number, rng: Rng): { parts: Part[]; dir: P2 } | null {
   const sides = b.outer.map((p, i) => ({ a: p, b: b.outer[(i + 1) % b.outer.length], i }))
     .filter((s) => b.frontage[s.i])
-    .map((s) => ({ ...s, len: Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]) }))
+    .map((s) => ({ ...s, len: M.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]) }))
     .sort((p, q) => q.len - p.len);
   for (const s of sides.slice(0, 5)) {
     const u: P2 = [(s.b[0] - s.a[0]) / s.len, (s.b[1] - s.a[1]) / s.len];
@@ -315,7 +316,7 @@ function layOutStadium(b: Block, rng: Rng): Plan | null {
       // Superellipse (exponent 4): straight sides with rounded corners, as stadium bowls are.
       const N = 32;
       const pt = (a: number, bb: number, t: number): P2 => {
-        const c = Math.cos(t), sn = Math.sin(t);
+        const c = M.cos(t), sn = M.sin(t);
         return f.at(cu + a * Math.sign(c) * Math.sqrt(Math.abs(c)), cn + bb * Math.sign(sn) * Math.sqrt(Math.abs(sn)));
       };
       const inner = Array.from({ length: N }, (_, i) => pt(ai, bi, (2 * Math.PI * i) / N));
@@ -327,7 +328,7 @@ function layOutStadium(b: Block, rng: Rng): Plan | null {
       const mid = Array.from({ length: N }, (_, i) => pt((ai + ao) / 2 - 3 * k, (bi + bo) / 2 - 3 * k, (2 * Math.PI * i) / N));
       for (let i = 0; i < N; i++) {
         const j = (i + 1) % N, t = (2 * Math.PI * (i + 0.5)) / N;
-        const h = 12 + 12 * Math.pow(Math.abs(Math.sin(t)), 1.5);
+        const h = 12 + 12 * M.pow(Math.abs(M.sin(t)), 1.5);
         const lo = Math.max(7, h * 0.5);
         parts.push({ ring: [inner[i], inner[j], mid[j], mid[i]], heightM: lo, floors: Math.round(lo / 4), kind: "stadium" });
         parts.push({ ring: [mid[i], mid[j], outer[j], outer[i]], heightM: h, floors: Math.round(h / 4), kind: "stadium" });
@@ -429,7 +430,7 @@ export function addGarages(buildings: Building[], parcels: Parcel[], t: Terrain,
   for (const { b } of cand) {
     if (picked.length >= want) break;
     const [x, y] = ringCentroid(b.outer);
-    if (picked.some((q) => { const c = ringCentroid(q.outer); return Math.hypot(c[0] - x, c[1] - y) < GARAGE_SPACING_M; })) continue;
+    if (picked.some((q) => { const c = ringCentroid(q.outer); return M.hypot(c[0] - x, c[1] - y) < GARAGE_SPACING_M; })) continue;
     picked.push(b);
   }
   for (const b of picked) {
@@ -439,7 +440,7 @@ export function addGarages(buildings: Building[], parcels: Parcel[], t: Terrain,
       for (const o of buildings) {
         if (o === b || o.residents <= 0 || picked.includes(o)) continue;
         const c = ringCentroid(o.outer);
-        const dd = Math.hypot(c[0] - x, c[1] - y);
+        const dd = M.hypot(c[0] - x, c[1] - y);
         if (dd < bd) { bd = dd; best = o; }
       }
       if (best) { best.residents += b.residents; b.residents = 0; }
@@ -473,7 +474,7 @@ export function addChurches(buildings: Building[], parcels: Parcel[], params: Ci
     if (placed.length >= want) break;
     const lot = parcels[b.parcel];
     const c = ringCentroid(lot.outer);
-    if (placed.some((q) => Math.hypot(q[0] - c[0], q[1] - c[1]) < CHURCH_SPACING_M)) continue;
+    if (placed.some((q) => M.hypot(q[0] - c[0], q[1] - c[1]) < CHURCH_SPACING_M)) continue;
     const plan = churchOn(lot);
     if (!plan) continue;
     placed.push(c);
@@ -482,7 +483,7 @@ export function addChurches(buildings: Building[], parcels: Parcel[], params: Ci
     let best = -1, bd = Infinity;
     buildings.forEach((o, k) => {
       if (k === i || drop.has(k) || o.residents <= 0) return;
-      const oc = ringCentroid(o.outer), d = Math.hypot(oc[0] - c[0], oc[1] - c[1]);
+      const oc = ringCentroid(o.outer), d = M.hypot(oc[0] - c[0], oc[1] - c[1]);
       if (d < bd) { bd = d; best = k; }
     });
     if (best >= 0) buildings[best].residents += b.residents;
@@ -496,7 +497,7 @@ export function addChurches(buildings: Building[], parcels: Parcel[], params: Ci
 }
 
 function churchOn(lot: Parcel): { nave: Ring; tower: Ring } | null {
-  const fronts = lot.street.map(([a, b]) => ({ a, b, len: Math.hypot(b[0] - a[0], b[1] - a[1]) })).filter((e) => e.len >= 16).sort((p, q) => q.len - p.len);
+  const fronts = lot.street.map(([a, b]) => ({ a, b, len: M.hypot(b[0] - a[0], b[1] - a[1]) })).filter((e) => e.len >= 16).sort((p, q) => q.len - p.len);
   for (const e of fronts) {
     const u: P2 = [(e.b[0] - e.a[0]) / e.len, (e.b[1] - e.a[1]) / e.len];
     const n: P2 = [-u[1], u[0]];
@@ -536,7 +537,7 @@ export function plazaTrees(landmarks: Landmark[], buildings: Building[], rng: Rn
       const sign = ringArea(g.ring) > 0 ? 1 : -1;
       for (let i = 0; i < g.ring.length; i++) {
         const a = g.ring[i], b = g.ring[(i + 1) % g.ring.length];
-        const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        const len = M.hypot(b[0] - a[0], b[1] - a[1]);
         if (len < 2 * INSET + 1) continue;
         const u: P2 = [(b[0] - a[0]) / len, (b[1] - a[1]) / len], n: P2 = [-u[1] * sign, u[0] * sign];
         const count = Math.floor((len - 2 * INSET) / STEP);
@@ -546,7 +547,7 @@ export function plazaTrees(landmarks: Landmark[], buildings: Building[], rng: Rn
           const p: P2 = [a[0] + u[0] * s + n[0] * INSET, a[1] + u[1] * s + n[1] * INSET];
           if (!pointInRing(p, g.ring)) continue;
           if (parts.some((q) => pointInRing(p, q.outer) || q.outer.some((c, j) => distToSegment(p, c, q.outer[(j + 1) % q.outer.length]) < CLEAR))) continue;
-          if (trees.some((t) => Math.hypot(t.x - p[0], t.y - p[1]) < STEP * 0.7)) continue;
+          if (trees.some((t) => M.hypot(t.x - p[0], t.y - p[1]) < STEP * 0.7)) continue;
           trees.push({ x: p[0], y: p[1], r: rng.range(2.4, 3.4), h: rng.range(7, 10), kind: "deciduous" });
         }
       }
@@ -563,7 +564,7 @@ export function rehouse(dropped: Building[], kept: Building[]): void {
   for (const d of dropped) {
     if (d.residents <= 0) continue;
     const [x, y] = ringCentroid(d.outer);
-    const near = homes.map((h) => ({ h, dd: Math.hypot(h.c[0] - x, h.c[1] - y) })).sort((p, q) => p.dd - q.dd).slice(0, 5);
+    const near = homes.map((h) => ({ h, dd: M.hypot(h.c[0] - x, h.c[1] - y) })).sort((p, q) => p.dd - q.dd).slice(0, 5);
     for (const { h } of near) h.b.residents += d.residents / near.length;
     d.residents = 0;
   }
@@ -593,7 +594,7 @@ function layOutPlant(b: Block, kind: "gas" | "coal", cooling: boolean, rng: Rng)
       const box = (a0: number, a1: number, n0: number, n1: number) => f.rect(s0 + a0, s0 + a1, n0, n1);
       const round = (sa: number, nb: number, r: number, n = 20): Ring => Array.from({ length: n }, (_, i) => {
         const t = (2 * Math.PI * i) / n;
-        return f.at(s0 + sa + r * Math.cos(t), nb + r * Math.sin(t));
+        return f.at(s0 + sa + r * M.cos(t), nb + r * M.sin(t));
       });
       const parts: Plan["parts"] = [];
       const ground: LandmarkGround[] = [];
@@ -645,7 +646,7 @@ export function addFactories(buildings: Building[], parcels: Parcel[], rng: Rng)
   for (const b of buildings) {
     out.push(b);
     if (b.kind !== "industrial" || b.outer.length !== 4 || b.footprintM2 < 1200) continue;
-    const sides = [0, 1].map((k) => Math.hypot(b.outer[k + 1][0] - b.outer[k][0], b.outer[k + 1][1] - b.outer[k][1]));
+    const sides = [0, 1].map((k) => M.hypot(b.outer[k + 1][0] - b.outer[k][0], b.outer[k + 1][1] - b.outer[k][1]));
     if (Math.min(...sides) < 20) continue;
     const r = rng.next();
     if (r < 0.4) b.roof = "sawtooth";
@@ -656,11 +657,11 @@ export function addFactories(buildings: Building[], parcels: Parcel[], rng: Rng)
     const rad = rng.range(1.6, 2.4);
     for (const k of [0, 1, 2, 3]) {
       const p = b.outer[k];
-      const dx = p[0] - c[0], dy = p[1] - c[1], L = Math.hypot(dx, dy) || 1;
+      const dx = p[0] - c[0], dy = p[1] - c[1], L = M.hypot(dx, dy) || 1;
       const at: P2 = [p[0] + (dx / L) * (rad + 4), p[1] + (dy / L) * (rad + 4)];
       const ring: Ring = Array.from({ length: 14 }, (_, i) => {
         const t = (2 * Math.PI * i) / 14;
-        return [at[0] + rad * Math.cos(t), at[1] + rad * Math.sin(t)] as P2;
+        return [at[0] + rad * M.cos(t), at[1] + rad * M.sin(t)] as P2;
       });
       if (!insideWithMargin(ring, lot.outer, 1.5) || ring.some((q) => pointInRing(q, b.outer))) continue;
       const h = rng.range(25, 45);

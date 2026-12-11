@@ -16,6 +16,7 @@ import type { P2, Ring } from "./geom";
 import { isWater } from "./roads/field";
 import { pointInRing } from "./buildings";
 import type { Pt } from "./roads/graph";
+import { M } from "./dmath";
 
 export interface OldTown {
   centre: P2;
@@ -45,11 +46,11 @@ export function planOldTown(t: Terrain, d: DensityField, bounds: Bounds, params:
   const radii: number[] = [];
   for (let i = 0; i < N; i++) {
     const th = (i / N) * 2 * Math.PI;
-    const e = 1 / Math.hypot(Math.cos(th - axis), Math.sin(th - axis) / stretch);
-    let r = R * e * Math.sqrt(stretch) * (1 + h.reduce((s, q) => s + q.a * Math.sin(q.k * th + q.p), 0));
+    const e = 1 / M.hypot(M.cos(th - axis), M.sin(th - axis) / stretch);
+    let r = R * e * Math.sqrt(stretch) * (1 + h.reduce((s, q) => s + q.a * M.sin(q.k * th + q.p), 0));
     while (r > 0.4 * R) {
-      const x = c.x + r * Math.cos(th), y = c.y + r * Math.sin(th);
-      if (x > 50 && y > 50 && x < bounds.widthM - 50 && y < bounds.heightM - 50 && !isWater(t, x, y) && !isWater(t, x + 30 * Math.cos(th), y + 30 * Math.sin(th))) break;
+      const x = c.x + r * M.cos(th), y = c.y + r * M.sin(th);
+      if (x > 50 && y > 50 && x < bounds.widthM - 50 && y < bounds.heightM - 50 && !isWater(t, x, y) && !isWater(t, x + 30 * M.cos(th), y + 30 * M.sin(th))) break;
       r -= 15;
     }
     radii.push(r);
@@ -61,7 +62,7 @@ export function planOldTown(t: Terrain, d: DensityField, bounds: Bounds, params:
   }
   const outline: Ring = radii.map((r, i) => {
     const th = (i / N) * 2 * Math.PI;
-    return [c.x + r * Math.cos(th), c.y + r * Math.sin(th)];
+    return [c.x + r * M.cos(th), c.y + r * M.sin(th)];
   });
   // Market square: an irregular pentagon or hexagon of 40 to 60 m "radius", on dry land.
   const n = rng.int(5, 6), rot = rng.range(0, 2 * Math.PI), sr = rng.range(38, 55);
@@ -69,7 +70,7 @@ export function planOldTown(t: Terrain, d: DensityField, bounds: Bounds, params:
   for (let i = 0; i < n; i++) {
     const th = rot + ((i + rng.range(-0.2, 0.2)) / n) * 2 * Math.PI;
     const r = sr * rng.range(0.8, 1.2);
-    square.push([c.x + r * Math.cos(th), c.y + r * Math.sin(th)]);
+    square.push([c.x + r * M.cos(th), c.y + r * M.sin(th)]);
   }
   return { centre: [c.x, c.y], radiusM: R, outline, square };
 }
@@ -84,7 +85,7 @@ function wallRadius(ot: OldTown, th: number): number {
   let f = ((th / (2 * Math.PI)) % 1 + 1) % 1 * N;
   const i = Math.floor(f) % N;
   f -= Math.floor(f);
-  const r = (k: number) => Math.hypot(ot.outline[k][0] - ot.centre[0], ot.outline[k][1] - ot.centre[1]);
+  const r = (k: number) => M.hypot(ot.outline[k][0] - ot.centre[0], ot.outline[k][1] - ot.centre[1]);
   return r(i) * (1 - f) + r((i + 1) % N) * f;
 }
 
@@ -101,8 +102,8 @@ export function oldTownLanes(ot: OldTown, rng: Rng, add: (a: Pt, b: Pt) => boole
     add({ x: a[0], y: a[1] }, { x: b[0], y: b[1] });
   }
   // Main lanes leave from the square's corners toward the gates.
-  const spokes: Spoke[] = ot.square.map((p) => ({ th: Math.atan2(p[1] - cy, p[0] - cx), pts: [{ x: p[0], y: p[1] }], bias: rng.range(-0.25, 0.25) }));
-  const radiusOf = (p: Pt) => Math.hypot(p.x - cx, p.y - cy);
+  const spokes: Spoke[] = ot.square.map((p) => ({ th: M.atan2(p[1] - cy, p[0] - cx), pts: [{ x: p[0], y: p[1] }], bias: rng.range(-0.25, 0.25) }));
+  const radiusOf = (p: Pt) => M.hypot(p.x - cx, p.y - cy);
   /** Grows a spoke outward to radius r (or the walls), wandering, stopping at water. */
   const grow = (s: Spoke, r: number) => {
     let last = s.pts[s.pts.length - 1];
@@ -111,16 +112,16 @@ export function oldTownLanes(ot: OldTown, rng: Rng, add: (a: Pt, b: Pt) => boole
       const wall = wallRadius(ot, s.th);
       // Heading wanders round the spoke's own direction, a little more near the square.
       const dir = s.th + s.bias + rng.range(-0.45, 0.45) * (1 - Math.min(1, radiusOf(last) / wall) * 0.4);
-      let next = { x: last.x + STEP * Math.cos(dir), y: last.y + STEP * Math.sin(dir) };
+      let next = { x: last.x + STEP * M.cos(dir), y: last.y + STEP * M.sin(dir) };
       // Pull back toward the spoke's line so lanes stay distinct.
-      const want = { x: cx + radiusOf(next) * Math.cos(s.th), y: cy + radiusOf(next) * Math.sin(s.th) };
+      const want = { x: cx + radiusOf(next) * M.cos(s.th), y: cy + radiusOf(next) * M.sin(s.th) };
       next = { x: next.x + 0.15 * (want.x - next.x), y: next.y + 0.15 * (want.y - next.y) };
       const rn = radiusOf(next);
       if (rn >= wall) {
         // End at the walls (the ring road): a gate.
-        const th = Math.atan2(next.y - cy, next.x - cx);
+        const th = M.atan2(next.y - cy, next.x - cx);
         const w = wallRadius(ot, th);
-        next = { x: cx + w * Math.cos(th), y: cy + w * Math.sin(th) };
+        next = { x: cx + w * M.cos(th), y: cy + w * M.sin(th) };
         if (add(last, next)) s.pts.push(next);
         s.pts.push({ x: NaN, y: NaN }); // closed
         return;
@@ -151,7 +152,7 @@ export function oldTownLanes(ot: OldTown, rng: Rng, add: (a: Pt, b: Pt) => boole
         return best;
       };
       const pa = at(A, r - rng.range(0, 0.5) * RING), pb = at(B, r - rng.range(0, 0.5) * RING);
-      let tha = Math.atan2(pa.y - cy, pa.x - cx), thb = Math.atan2(pb.y - cy, pb.x - cx);
+      let tha = M.atan2(pa.y - cy, pa.x - cx), thb = M.atan2(pb.y - cy, pb.x - cx);
       if (thb <= tha) thb += 2 * Math.PI;
       if (thb - tha > Math.PI) continue;
       const ra = radiusOf(pa), rb = radiusOf(pb);
@@ -162,8 +163,8 @@ export function oldTownLanes(ot: OldTown, rng: Rng, add: (a: Pt, b: Pt) => boole
       for (let k = 1; k <= n; k++) {
         const u = k / n;
         const th = tha + u * (thb - tha);
-        const rr = ra + u * (rb - ra) + bend * Math.sin(Math.PI * u) + (k < n ? rng.range(-6, 6) : 0);
-        const p = k === n ? pb : { x: cx + rr * Math.cos(th), y: cy + rr * Math.sin(th) };
+        const rr = ra + u * (rb - ra) + bend * M.sin(Math.PI * u) + (k < n ? rng.range(-6, 6) : 0);
+        const p = k === n ? pb : { x: cx + rr * M.cos(th), y: cy + rr * M.sin(th) };
         // Where the walls bend in (along a river bank) the lane would leave the town: stop short.
         if (k < n && rr > wallRadius(ot, th) - 25) break;
         if (!add(prev, p)) break;
@@ -182,7 +183,7 @@ export function oldTownLanes(ot: OldTown, rng: Rng, add: (a: Pt, b: Pt) => boole
       // Starts from a node of the cross lane just laid, so it is joined on.
       const p = mids.get(A);
       if (!p) continue;
-      born.push({ th: Math.atan2(p.y - cy, p.x - cx), pts: [p], bias: rng.range(-0.25, 0.25) });
+      born.push({ th: M.atan2(p.y - cy, p.x - cx), pts: [p], bias: rng.range(-0.25, 0.25) });
     }
     spokes.push(...born);
   }
@@ -234,7 +235,7 @@ export function placeChurch(ot: OldTown, roads: RoadNetwork, buildings: Building
   return buildings;
 }
 
-const dist = (p: P2, q: P2) => Math.hypot(q[0] - p[0], q[1] - p[1]);
+const dist = (p: P2, q: P2) => M.hypot(q[0] - p[0], q[1] - p[1]);
 function segmentsCross(p: P2, q: P2, a: P2, b: P2): boolean {
   const o = (x: P2, y: P2, z: P2) => Math.sign((y[0] - x[0]) * (z[1] - x[1]) - (y[1] - x[1]) * (z[0] - x[0]));
   return o(p, q, a) * o(p, q, b) < 0 && o(a, b, p) * o(a, b, q) < 0;

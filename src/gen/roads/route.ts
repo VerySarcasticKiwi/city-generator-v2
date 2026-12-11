@@ -5,6 +5,7 @@ import type { Terrain } from "../terrain";
 import { MinHeap } from "../heap";
 import { densityAt, heightAt, isWater } from "./field";
 import type { Pt } from "./graph";
+import { M } from "../dmath";
 
 /** 16 move directions: 8 neighbours plus knight moves, so routes are not limited to 45° steps. */
 const MOVES: [number, number][] = [
@@ -56,7 +57,7 @@ export function route(t: Terrain, d: DensityField, from: Pt, to: Pt, W: number, 
       const ni = i + di, nj = j + dj;
       if (ni < 0 || nj < 0 || ni >= cols || nj >= rows) continue;
       const nk = nj * cols + ni;
-      const len = Math.hypot(di, dj) * o.cellM;
+      const len = M.hypot(di, dj) * o.cellM;
       let c = len * 0.5 * (pen[k] + pen[nk]);
       if (wet[k] || wet[nk]) {
         c *= o.waterCost;
@@ -105,7 +106,7 @@ export function resample(path: Pt[], step: number): Pt[] {
   let carry = 0;
   for (let k = 0; k < path.length - 1; k++) {
     const a = path[k], b = path[k + 1];
-    const seg = Math.hypot(b.x - a.x, b.y - a.y);
+    const seg = M.hypot(b.x - a.x, b.y - a.y);
     let d = step - carry;
     while (d <= seg) {
       const u = d / seg;
@@ -115,7 +116,7 @@ export function resample(path: Pt[], step: number): Pt[] {
     carry = seg - (d - step);
   }
   const last = path[path.length - 1], tail = out[out.length - 1];
-  if (Math.hypot(tail.x - last.x, tail.y - last.y) > step * 0.3) out.push(last);
+  if (M.hypot(tail.x - last.x, tail.y - last.y) > step * 0.3) out.push(last);
   else out[out.length - 1] = last;
   return out;
 }

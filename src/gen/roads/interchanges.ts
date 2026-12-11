@@ -20,6 +20,7 @@ import { densityAt, segmentWet } from "./field";
 import { segIntersect, zFor, type Pt, type RoadGraph } from "./graph";
 import { extractFaces } from "./faces";
 import { ROAD_SPECS, type RoadClass } from "./classes";
+import { M } from "../dmath";
 
 export interface Interchange {
   /** A half diamond has the two ramps toward one direction only, where the other two do not fit. */
@@ -55,7 +56,7 @@ const MARGIN_M = 60;
 const RAMP_GRADE_SHARE = 0.85;
 const M_PER_MILE = 1609.34;
 
-const unit = (v: Pt): Pt => { const l = Math.hypot(v.x, v.y) || 1; return { x: v.x / l, y: v.y / l }; };
+const unit = (v: Pt): Pt => { const l = M.hypot(v.x, v.y) || 1; return { x: v.x / l, y: v.y / l }; };
 const add = (a: Pt, b: Pt, k = 1): Pt => ({ x: a.x + b.x * k, y: a.y + b.y * k });
 
 interface Walked { p: Pt; edge: number; dir: Pt }
@@ -67,7 +68,7 @@ function walk(g: RoadGraph, n0: number, e0: number, dist: number): Walked | null
     const ed = g.edges[e];
     const m = ed.a === n ? ed.b : ed.a;
     const A = g.nodes[n], B = g.nodes[m];
-    const L = Math.hypot(B.x - A.x, B.y - A.y);
+    const L = M.hypot(B.x - A.x, B.y - A.y);
     const dir = unit({ x: B.x - A.x, y: B.y - A.y });
     if (L >= left) return { p: add(A, dir, left), edge: e, dir };
     left -= L;
@@ -175,7 +176,7 @@ function planDiamond(g: RoadGraph, t: Terrain, x: number, W: number, H: number, 
     // for the profile to ease in at each end.
     if (r.ok) {
       let len = 0;
-      for (let k = 0; k + 1 < r.path.length; k++) len += Math.hypot(r.path[k + 1].x - r.path[k].x, r.path[k + 1].y - r.path[k].y);
+      for (let k = 0; k + 1 < r.path.length; k++) len += M.hypot(r.path[k + 1].x - r.path[k].x, r.path[k + 1].y - r.path[k].y);
       const rise = Math.abs(zAt(g, gores[r.gore], "highway") - zAt(g, terminals[r.term], "arterial"));
       r.ok = rise <= RAMP_GRADE_SHARE * ROAD_SPECS.ramp.maxGrade * len;
     }
@@ -188,7 +189,7 @@ function planDiamond(g: RoadGraph, t: Terrain, x: number, W: number, H: number, 
         const hit = segIntersect(a, b, g.nodes[ed.a], g.nodes[ed.b]);
         if (!hit) continue;
         const q = { x: a.x + (b.x - a.x) * hit.t, y: a.y + (b.y - a.y) * hit.t };
-        if (Math.hypot(q.x - G.x, q.y - G.y) < 1 || Math.hypot(q.x - T.x, q.y - T.y) < 1) continue;
+        if (M.hypot(q.x - G.x, q.y - G.y) < 1 || M.hypot(q.x - T.x, q.y - T.y) < 1) continue;
         r.ok = false;
         break;
       }
@@ -210,7 +211,7 @@ function clearOf(path: Pt[], keepOut: (p: Pt) => boolean): boolean {
   let run = 0;
   for (let k = 0; k + 1 < path.length; k++) {
     const a = path[k], b = path[k + 1];
-    const L = Math.hypot(b.x - a.x, b.y - a.y), n = Math.max(1, Math.ceil(L / 5));
+    const L = M.hypot(b.x - a.x, b.y - a.y), n = Math.max(1, Math.ceil(L / 5));
     for (let i = 1; i <= n; i++) {
       if (keepOut({ x: a.x + ((b.x - a.x) * i) / n, y: a.y + ((b.y - a.y) * i) / n })) {
         run += L / n;
@@ -253,7 +254,7 @@ function nodeAt(g: RoadGraph, w: Walked): number {
   const ed = g.edges[w.edge];
   for (const n of [ed.a, ed.b]) {
     const P = g.nodes[n];
-    if (Math.hypot(P.x - w.p.x, P.y - w.p.y) < 15) return g.adj[n].length === 2 ? n : -1;
+    if (M.hypot(P.x - w.p.x, P.y - w.p.y) < 15) return g.adj[n].length === 2 ? n : -1;
   }
   return g.splitEdge(w.edge, w.p);
 }
@@ -293,7 +294,7 @@ const OUTER_CLEAR_M = 32;
 
 interface CloverRamp { a: number; da: number; b: number; db: number; path: Pt[]; loop: boolean }
 
-const ang = (v: Pt) => Math.atan2(v.y, v.x);
+const ang = (v: Pt) => M.atan2(v.y, v.x);
 
 /** Lays out a cloverleaf where two highways cross at node x: in each quadrant a 270° loop for the
  * left turn and an outer connector round it for the right turn. Quadrants where a ramp would
@@ -316,11 +317,11 @@ function planCloverleaf(g: RoadGraph, t: Terrain, x: number, W: number, H: numbe
     const half = theta / 2;
     const m = unit({ x: da.x + db.x, y: da.y + db.y });
     const na = { x: -da.y, y: da.x }, nb = { x: db.y, y: -db.x }; // into the quadrant
-    const gl = Math.max(45, LOOP_GORE_CLEAR_M / Math.sin(theta));
+    const gl = Math.max(45, LOOP_GORE_CLEAR_M / M.sin(theta));
     // The circle touches lines LOOP_CLEAR_M off each highway, far enough out that the ramp can
     // leave the highway at no more than about 30°; a wide (obtuse) quadrant needs a bigger loop.
-    const R = Math.max(LOOP_R_MIN_M, (gl + LOOP_CLEAR_M / Math.tan(Math.PI / 6)) * Math.tan(half) - LOOP_CLEAR_M);
-    const D = (R + LOOP_CLEAR_M) / Math.sin(half);
+    const R = Math.max(LOOP_R_MIN_M, (gl + LOOP_CLEAR_M / M.tan(Math.PI / 6)) * M.tan(half) - LOOP_CLEAR_M);
+    const D = (R + LOOP_CLEAR_M) / M.sin(half);
     const C = add(X, m, D);
     const loopFits = R <= LOOP_R_MAX_M;
     // Loop: leaves arm a just past the bridge, swings out round the far side of the circle (about
@@ -333,18 +334,18 @@ function planCloverleaf(g: RoadGraph, t: Terrain, x: number, W: number, H: numbe
     const arc: Pt[] = [];
     for (let k = 0; k <= steps; k++) {
       const phi = pa + (ccw ? 1 : -1) * (sweep * k) / steps;
-      arc.push({ x: C.x + R * Math.cos(phi), y: C.y + R * Math.sin(phi) });
+      arc.push({ x: C.x + R * M.cos(phi), y: C.y + R * M.sin(phi) });
     }
     const ga = at(i, gl), gb = at(j, gl);
     if (ga && gb && loopFits) ramps.push({ a: i, da: gl, b: j, db: gl, path: chaikin([ga.p, ...arc, gb.p], 2), loop: true });
     // Outer connector: leaves arm a well out, sweeps round outside the loop, joins arm b.
-    const foot = D * Math.cos(half);
+    const foot = D * M.cos(half);
     for (const [s1, far] of [[foot + R + 40, 50], [foot + R + 90, 80]]) {
       const so = s1 + 160;
       const oa = at(i, so), ob = at(j, so);
       if (!oa || !ob) break;
       const path = chaikin([oa.p, add(add(X, da, s1), na, 40), add(X, m, D + R + far), add(add(X, db, s1), nb, 40), ob.p], 3);
-      const clear = path.every((q) => Math.hypot(q.x - C.x, q.y - C.y) >= R + OUTER_CLEAR_M);
+      const clear = path.every((q) => M.hypot(q.x - C.x, q.y - C.y) >= R + OUTER_CLEAR_M);
       if (!clear) continue;
       ramps.push({ a: i, da: so, b: j, db: so, path, loop: false });
       break;
@@ -364,7 +365,7 @@ function planCloverleaf(g: RoadGraph, t: Terrain, x: number, W: number, H: numbe
         const hit = segIntersect(a, b, g.nodes[ed.a], g.nodes[ed.b]);
         if (!hit) continue;
         const q = { x: a.x + (b.x - a.x) * hit.t, y: a.y + (b.y - a.y) * hit.t };
-        if (Math.hypot(q.x - G.x, q.y - G.y) < 1 || Math.hypot(q.x - T.x, q.y - T.y) < 1) continue;
+        if (M.hypot(q.x - G.x, q.y - G.y) < 1 || M.hypot(q.x - T.x, q.y - T.y) < 1) continue;
         return false;
       }
     }
@@ -398,7 +399,7 @@ function buildCloverleaf(g: RoadGraph, x: number, plan: { arms: Pt[]; ramps: Clo
     const ed = g.edges[walked.edge];
     for (const c of [ed.a, ed.b]) {
       const P = g.nodes[c];
-      if (Math.hypot(P.x - walked.p.x, P.y - walked.p.y) < 15 && g.adj[c].every((e) => isLimitedAccess(g.edges[e].cls))) n = c;
+      if (M.hypot(P.x - walked.p.x, P.y - walked.p.y) < 15 && g.adj[c].every((e) => isLimitedAccess(g.edges[e].cls))) n = c;
     }
     if (n < 0) n = g.splitEdge(walked.edge, walked.p);
     nodeFor.set(key, n);
@@ -452,7 +453,7 @@ export function addInterchanges(
   // Each interchange is laid before the next is planned, so later ramps see earlier ones.
   for (const c of cand) {
     const P = g.nodes[c.x], r = routeAt.get(c.x)!;
-    if (placed.some((q) => q.r === r && Math.hypot(q.x - P.x, q.y - P.y) < EXIT_SPACING_M)) continue;
+    if (placed.some((q) => q.r === r && M.hypot(q.x - P.x, q.y - P.y) < EXIT_SPACING_M)) continue;
     // Roomiest layout with all four ramps; failing that, the roomiest half diamond.
     const plans = LAYOUTS.map(([gm, tm]) => planDiamond(g, t, c.x, W, H, gm, tm, keepOut));
     const full = plans.find((p) => p && p.ramps.every((r) => r.ok));
@@ -467,8 +468,8 @@ export function addInterchanges(
       if (f.area <= 1 || f.area > 400_000 || !isInfield(g, f.nodes)) continue;
       const ring = f.nodes.map((n): P2 => [g.nodes[n].x, g.nodes[n].y]);
       const cx = ring.reduce((s, p) => s + p[0], 0) / ring.length, cy = ring.reduce((s, p) => s + p[1], 0) / ring.length;
-      const ic = out.reduce((a, b) => (Math.hypot(b.x - cx, b.y - cy) < Math.hypot(a.x - cx, a.y - cy) ? b : a));
-      if (Math.hypot(ic.x - cx, ic.y - cy) < 1000) ic.infields.push(ring);
+      const ic = out.reduce((a, b) => (M.hypot(b.x - cx, b.y - cy) < M.hypot(a.x - cx, a.y - cy) ? b : a));
+      if (M.hypot(ic.x - cx, ic.y - cy) < 1000) ic.infields.push(ring);
     }
   }
   return out;
@@ -508,7 +509,7 @@ function numberExits(g: RoadGraph, ics: Interchange[], rng: Rng): void {
       open.delete(v);
       for (const k of deg.get(v)!) {
         const o = g.edges[k].a === v ? g.edges[k].b : g.edges[k].a;
-        const nd = dist.get(v)! + Math.hypot(g.nodes[o].x - g.nodes[v].x, g.nodes[o].y - g.nodes[v].y);
+        const nd = dist.get(v)! + M.hypot(g.nodes[o].x - g.nodes[v].x, g.nodes[o].y - g.nodes[v].y);
         if (nd < (dist.get(o) ?? Infinity)) { dist.set(o, nd); open.add(o); }
       }
     }
@@ -567,7 +568,7 @@ export function isInfield(g: Pick<RoadGraph, "nodes" | "edges" | "adj">, face: n
   for (let i = 0; i < face.length; i++) {
     const a = face[i], b = face[(i + 1) % face.length];
     const k = g.adj[a].find((e) => (g.edges[e].a === a && g.edges[e].b === b) || (g.edges[e].a === b && g.edges[e].b === a));
-    const L = Math.hypot(g.nodes[b].x - g.nodes[a].x, g.nodes[b].y - g.nodes[a].y);
+    const L = M.hypot(g.nodes[b].x - g.nodes[a].x, g.nodes[b].y - g.nodes[a].y);
     total += L;
     if (k === undefined) continue;
     if (isLimitedAccess(g.edges[k].cls)) limited += L;

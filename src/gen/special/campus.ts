@@ -11,7 +11,8 @@
  * room), 3 to 5 floors of 4.2 m; dorm bars 14 to 15 m deep, 5 to 8 floors of 3.2 m.
  */
 
-import polygonClipping, { type Polygon } from "polygon-clipping";
+import * as clip from "../clip";
+import type { Polygon } from "../clip";
 import type { CityParams } from "../../params";
 import { insideWithMargin, pointInRing, type Building } from "../buildings";
 import type { DensityField } from "../density";
@@ -25,6 +26,7 @@ import { ROAD_SPECS } from "../roads/classes";
 import { cellIndex, heightAt } from "../roads/field";
 import { disc, distToSegment, obb, openRing, ringArea, ringCentroid, strip, type P2, type Ring } from "../geom";
 import type { Tree } from "./parks";
+import { M } from "../dmath";
 
 export const CAMPUS_MIN_POPULATION = 25_000;
 /** Campus land per resident of the town, m² (50,000 people: 40 ha). */
@@ -101,7 +103,7 @@ export function siteCampus(
     f.nodes.forEach((nd, i) => cut.push([closed(disc(P(nd), Math.max(hw(ks[i]!), hw(ks[(i + f.nodes.length - 1) % f.nodes.length]!)), 12))]));
     let land: Ring;
     try {
-      const mp = polygonClipping.difference([closed(f.nodes.map(P))], ...cut);
+      const mp = clip.difference([closed(f.nodes.map(P))], ...cut);
       const biggest = mp.map((poly) => openRing(poly[0] as Ring)).sort((a, b) => Math.abs(ringArea(b)) - Math.abs(ringArea(a)))[0];
       if (!biggest) continue;
       land = simplify(ringArea(biggest) < 0 ? [...biggest].reverse() : biggest);
@@ -115,7 +117,7 @@ export function siteCampus(
       land = trimmed;
     }
     const [cx, cy] = ringCentroid(land);
-    const dist = Math.hypot(cx - centre.x, cy - centre.y);
+    const dist = M.hypot(cx - centre.x, cy - centre.y);
     if (dist < CAMPUS_NEAR_M || dist > CAMPUS_FAR_M) continue;
     const o = obb(land);
     if (o.short < 220) continue;
@@ -154,7 +156,7 @@ function trimTo(r: Ring, area: number, toward: P2): Ring | null {
     const big = 1e5, n: P2 = [-u[1], u[0]];
     const at = (a: number, b: number): P2 => [c[0] + u[0] * a + n[0] * b, c[1] + u[1] * a + n[1] * b];
     const half: Ring = [at(s, -big), at(big, -big), at(big, big), at(s, big)];
-    const mp = polygonClipping.intersection([closed(r)], [closed(half)]);
+    const mp = clip.intersection([closed(r)], [closed(half)]);
     const biggest = mp.map((poly) => openRing(poly[0] as Ring)).sort((a, b) => Math.abs(ringArea(b)) - Math.abs(ringArea(a)))[0];
     if (!biggest) return null;
     return ringArea(biggest) < 0 ? [...biggest].reverse() : biggest;
@@ -255,7 +257,7 @@ export function layOutCampus(site: Ring, toward: P2, population: number, rng: Rn
     const pts: { x: number; y: number }[] = [];
     for (let k = 0; k <= 8; k++) {
       const tt = tMin - 40 + (k / 8) * (tMax - tMin + 80);
-      const s = sd + bend * Math.sin((k / 8) * Math.PI);
+      const s = sd + bend * M.sin((k / 8) * Math.PI);
       const p = at(s, tt);
       pts.push({ x: p[0], y: p[1] });
     }
@@ -312,12 +314,12 @@ export function layOutCampus(site: Ring, toward: P2, population: number, rng: Rn
   // 7. More academic halls round the core where room is left, up to about one per 1,800 people.
   const slots: { s: number; t: number }[] = [];
   for (let s = sMin; s < sMax; s += 18) for (let tt = tMin; tt < tMax; tt += 18) slots.push({ s, t: tt });
-  const byDist = (o: { s: number; t: number }) => [...slots].sort((p, q) => Math.hypot(p.s - o.s, p.t - o.t) - Math.hypot(q.s - o.s, q.t - o.t));
+  const byDist = (o: { s: number; t: number }) => [...slots].sort((p, q) => M.hypot(p.s - o.s, p.t - o.t) - M.hypot(q.s - o.s, q.t - o.t));
   const wantHalls = Math.round(population / 1800);
   let halls = buildings.filter((b) => b.kind === "college").length;
   for (const sl of byDist({ s: sq, t: tq })) {
     if (halls >= wantHalls) break;
-    if (Math.hypot(sl.s - sq, sl.t - tq) > 320) break;
+    if (M.hypot(sl.s - sq, sl.t - tq) > 320) break;
     const L = rng.range(36, 60), D = rng.range(16, 20);
     const b = box(sl.s, sl.t, L, D);
     if (!fits(b, 8, 14)) continue;
@@ -331,7 +333,7 @@ export function layOutCampus(site: Ring, toward: P2, population: number, rng: Rn
   const beds = Math.round(population * 0.25 * 0.25);
   let housed = 0;
   const anchor = drive.length ? { s: (sMin + sd) / 2, t: 0 } : (() => {
-    const far = [...slots].filter((sl) => insideWithMargin([at(sl.s, sl.t)], site, 30)).sort((p, q) => Math.hypot(q.s - sq, q.t - tq) - Math.hypot(p.s - sq, p.t - tq))[0];
+    const far = [...slots].filter((sl) => insideWithMargin([at(sl.s, sl.t)], site, 30)).sort((p, q) => M.hypot(q.s - sq, q.t - tq) - M.hypot(p.s - sq, p.t - tq))[0];
     return far ?? { s: sMin, t: 0 };
   })();
   for (const sl of byDist(anchor)) {
@@ -361,7 +363,7 @@ export function layOutCampus(site: Ring, toward: P2, population: number, rng: Rn
     let best: P2 | null = null, bd = Infinity;
     for (const [a, b] of net()) {
       const q = nearestOn(d, a, b);
-      const dd = Math.hypot(q[0] - d[0], q[1] - d[1]);
+      const dd = M.hypot(q[0] - d[0], q[1] - d[1]);
       if (dd < bd) { bd = dd; best = q; }
     }
     if (best && bd > 1 && bd < 140 && !crossesBuilding(d, best, buildings)) walks.push({ path: [d, best], widthM: 3 });
@@ -396,11 +398,11 @@ function oval(at: (s: number, t: number) => P2, sc: number, tc: number, hs: numb
   const N = 16;
   for (let k = 0; k <= N; k++) {
     const a = -Math.PI / 2 + (k / N) * Math.PI;
-    out.push(at(sc + hs + r * Math.cos(a), tc + r * Math.sin(a)));
+    out.push(at(sc + hs + r * M.cos(a), tc + r * M.sin(a)));
   }
   for (let k = 0; k <= N; k++) {
     const a = Math.PI / 2 + (k / N) * Math.PI;
-    out.push(at(sc - hs + r * Math.cos(a), tc + r * Math.sin(a)));
+    out.push(at(sc - hs + r * M.cos(a), tc + r * M.sin(a)));
   }
   return out;
 }
@@ -447,10 +449,10 @@ function simplify(r: Ring): Ring {
     const next: Ring = [];
     for (let i = 0; i < out.length; i++) {
       const a = next.length ? next[next.length - 1] : out[(i + out.length - 1) % out.length], p = out[i], b = out[(i + 1) % out.length];
-      if (Math.hypot(p[0] - a[0], p[1] - a[1]) < 1) continue;
+      if (M.hypot(p[0] - a[0], p[1] - a[1]) < 1) continue;
       const ux = p[0] - a[0], uy = p[1] - a[1], vx = b[0] - p[0], vy = b[1] - p[1];
       const cross = ux * vy - uy * vx, dot = ux * vx + uy * vy;
-      if (Math.abs(cross) < 1e-6 * Math.hypot(ux, uy) * Math.hypot(vx, vy) + 1e-9 && dot < 0) continue; // spike
+      if (Math.abs(cross) < 1e-6 * M.hypot(ux, uy) * M.hypot(vx, vy) + 1e-9 && dot < 0) continue; // spike
       next.push(p);
     }
     if (next.length === out.length) break;
@@ -519,7 +521,7 @@ export function campusBarriers(campus: Campus | null): [{ x: number; y: number }
 export function grownSite(site: Ring, m: number): Ring {
   const parts: Polygon[] = site.map((p, i) => [closed(strip(p, site[(i + 1) % site.length], m))]);
   for (const p of site) parts.push([closed(disc(p, m, 8))]);
-  const u = polygonClipping.union([closed(site)], ...parts);
+  const u = clip.union([closed(site)], ...parts);
   const outer = u.map((poly) => openRing(poly[0] as Ring)).sort((a, b) => Math.abs(ringArea(b)) - Math.abs(ringArea(a)))[0];
   return outer ?? site;
 }

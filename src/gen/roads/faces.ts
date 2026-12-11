@@ -5,6 +5,7 @@
  * (positive area); the unbounded outside of each connected network comes out clockwise. */
 
 import type { RoadGraph, Pt } from "./graph";
+import { M } from "../dmath";
 
 export interface Face {
   /** Node ids around the face (not repeated at the end). */
@@ -24,7 +25,7 @@ export function extractFaces(g: RoadGraph, include: (edge: number) => boolean = 
   });
   const angle = (h: number) => {
     const A = g.nodes[from(h)], B = g.nodes[to(h)];
-    return Math.atan2(B.y - A.y, B.x - A.x);
+    return M.atan2(B.y - A.y, B.x - A.x);
   };
   const pos = new Map<number, number>();
   out.forEach((list) => {
@@ -98,11 +99,11 @@ export function dominantAngle(rings: Pt[][]): number {
   for (const ring of rings) {
     for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
       const dx = ring[i].x - ring[j].x, dy = ring[i].y - ring[j].y;
-      const len = Math.hypot(dx, dy);
-      const a = Math.atan2(dy, dx) * 4;
-      sx += Math.cos(a) * len;
-      sy += Math.sin(a) * len;
+      const len = M.hypot(dx, dy);
+      const a = M.atan2(dy, dx) * 4;
+      sx += M.cos(a) * len;
+      sy += M.sin(a) * len;
     }
   }
-  return Math.atan2(sy, sx) / 4;
+  return M.atan2(sy, sx) / 4;
 }

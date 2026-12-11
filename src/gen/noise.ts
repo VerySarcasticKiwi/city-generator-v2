@@ -1,6 +1,7 @@
 /** Seeded 2D gradient (Perlin) noise and fractal sums. Output roughly in [-1, 1]. */
 
 import { Rng } from "./rng";
+import { M } from "./dmath";
 
 export class Noise2D {
   private perm = new Uint8Array(512);
@@ -16,8 +17,8 @@ export class Noise2D {
     for (let i = 0; i < 512; i++) this.perm[i] = p[i & 255];
     for (let i = 0; i < 256; i++) {
       const a = rng.next() * Math.PI * 2;
-      this.gx[i] = Math.cos(a);
-      this.gy[i] = Math.sin(a);
+      this.gx[i] = M.cos(a);
+      this.gy[i] = M.sin(a);
     }
   }
 

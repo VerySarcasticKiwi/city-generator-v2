@@ -28,6 +28,7 @@ import { insideOldTown, placeChurch, planOldTown } from "./oldtown";
 import { transportBuildings } from "./special/structures";
 import { campusBarriers, campusTrees, connectDrive, grownSite, layOutCampus, siteCampus } from "./special/campus";
 import { distanceTransform, rasterizeRings } from "./raster";
+import { M } from "./dmath";
 
 interface StageContext {
   params: CityParams;
@@ -193,7 +194,7 @@ export const STAGES: readonly Stage[] = [
         const own = plain(x, y);
         if (own !== ZONE.transport) return own;
         for (const r of [30, 60, 90]) for (let a = 0; a < 8; a++) {
-          const v = plain(x + r * Math.cos((a * Math.PI) / 4), y + r * Math.sin((a * Math.PI) / 4));
+          const v = plain(x + r * M.cos((a * Math.PI) / 4), y + r * M.sin((a * Math.PI) / 4));
           if (v !== ZONE.transport && v !== ZONE.none) return v;
         }
         return ZONE.industrial;
@@ -215,7 +216,7 @@ export const STAGES: readonly Stage[] = [
         const dW = wet[cellIndex(t, p[0], p[1])];
         let dR = Infinity;
         for (let k = 0; k + 1 < rail.length; k++) dR = Math.min(dR, distToSegment(p, [rail[k].x, rail[k].y], [rail[k + 1].x, rail[k + 1].y]));
-        const out = Math.hypot(p[0] - centre.x, p[1] - centre.y);
+        const out = M.hypot(p[0] - centre.x, p[1] - centre.y);
         return { score: Math.min(dW, dR) - 0.15 * out, water: dW < 350, rail: dR < 250 };
       };
       const sites = siteLandmarks(c.blocks, c.parcels, c.interchanges ?? [], ctx.params, [centre.x, centre.y], ctx.rng, plantSite);

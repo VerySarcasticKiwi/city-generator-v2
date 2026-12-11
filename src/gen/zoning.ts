@@ -24,6 +24,7 @@ import { WATER, type Terrain } from "./terrain";
 import type { RoadNetwork } from "./types";
 import { boxBlur, distanceTransform, rasterizeRings, rasterizeSegments } from "./raster";
 import type { Transport } from "./special/transport";
+import { M } from "./dmath";
 
 export const ZONE = {
   none: 0,
@@ -153,10 +154,10 @@ export function buildZoning(
   // Industry never sits within 500 m of downtown (hard rule); the rest is preference.
   const indRaw = boxBlur(sample((k, x, y) =>
     Math.max(0, 1 - slope[k] / 0.05) +
-    1.4 * Math.exp(-dHwy[k] / 800) +
-    (workingWater ? 0.6 * Math.exp(-toWater[k] / 500) : 0) +
+    1.4 * M.exp(-dHwy[k] / 800) +
+    (workingWater ? 0.6 * M.exp(-toWater[k] / 500) : 0) +
     0.8 * (1 - d.landValue[k]) +
-    (transport.barriers.length ? 1.2 * Math.exp(-dRail[k] / 400) : 0) -
+    (transport.barriers.length ? 1.2 * M.exp(-dRail[k] / 400) : 0) -
     (dCbd[k] < 700 ? 2 : 0) +
     0.7 * noise.fbm(x / 1500, y / 1500, 2)), cols, rows, Math.max(1, Math.round(200 / cellM)));
   const indScore = indRaw.map((v, k) => (dCbd[k] < 500 ? -Infinity : v));
@@ -173,7 +174,7 @@ export function buildZoning(
   const parkScore = boxBlur(sample((k, x, y) =>
     2 * Math.min(1, slope[k] / steep) +
     1.0 * Math.max(0, 1 - (t.heights[k] - hLo) / Math.max(1, hHi - hLo)) +
-    1.5 * Math.exp(-toWater[k] / 120) +
+    1.5 * M.exp(-toWater[k] / 120) +
     1.2 * Math.max(0, noise.fbm(x / 500 + 50, y / 500 - 30, 3)) -
     (zone[k] === ZONE.cbd ? 1 : 0)), cols, rows, Math.max(1, Math.round(60 / cellM)));
   claimTop(Math.max(0, Math.round(params.greenShare * urbanCells) - forcedParks), ZONE.park, parkScore);
@@ -183,7 +184,7 @@ export function buildZoning(
   // up into realistic runs instead of lining every block.
   const comScore = sample((k, x, y) =>
     dArt[k] > 90 ? -Infinity :
-    1.2 * Math.exp(-dJunction[k] / 400) + 0.8 * d.landValue[k] + 0.9 * noise.fbm(x / 900 - 20, y / 900 + 40, 2));
+    1.2 * M.exp(-dJunction[k] / 400) + 0.8 * d.landValue[k] + 0.9 * noise.fbm(x / 900 - 20, y / 900 + 40, 2));
   claimTop(Math.round(0.06 * urbanCells), ZONE.commercial, comScore);
 
   // 6. Residential by density.

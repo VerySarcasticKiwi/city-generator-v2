@@ -15,6 +15,7 @@ import type { Terrain } from "./terrain";
 import { ZONE } from "./zoning";
 import { cellIndex } from "./roads/field";
 import { distToSegment, ringArea, ringCentroid, type P2, type Ring } from "./geom";
+import { M } from "./dmath";
 
 export type BuildingKind =
   | "house" | "apartment" | "office" | "mixed" | "retail" | "industrial" | "farm"
@@ -136,7 +137,7 @@ export function buildBuildings(
     } else if (b.kind === "office") {
       // Most downtown blocks are 2 to 6 floors; only the top few percent of land value get towers.
       const r = rank(lvAt(t, d, parcels[b.parcel]));
-      floors = Math.round(2 + 4 * r + (maxF - 6) * Math.pow(r, 12) * rng.range(0.6, 1));
+      floors = Math.round(2 + 4 * r + (maxF - 6) * M.pow(r, 12) * rng.range(0.6, 1));
     } else if (b.kind === "townhouse") {
       // Old houses are as tall as they were built, whatever the density says today.
       floors = rng.int(3, 5);
@@ -231,10 +232,10 @@ function frontStrip(r: Ring, front: [P2, P2], depth: number): Ring | null {
     changed = false;
     for (let i = 0; i < ring.length; i++) {
       const p = ring[(i + ring.length - 1) % ring.length], c = ring[i], q = ring[(i + 1) % ring.length];
-      const a1 = Math.atan2(c[1] - p[1], c[0] - p[0]), a2 = Math.atan2(q[1] - c[1], q[0] - c[0]);
+      const a1 = M.atan2(c[1] - p[1], c[0] - p[0]), a2 = M.atan2(q[1] - c[1], q[0] - c[0]);
       let d = Math.abs(a2 - a1) % (2 * Math.PI);
       if (d > Math.PI) d = 2 * Math.PI - d;
-      if (d < (10 * Math.PI) / 180 || Math.hypot(c[0] - p[0], c[1] - p[1]) < 0.5) {
+      if (d < (10 * Math.PI) / 180 || M.hypot(c[0] - p[0], c[1] - p[1]) < 0.5) {
         ring = ring.filter((_, k) => k !== i);
         changed = true;
         break;
@@ -248,7 +249,7 @@ function frontStrip(r: Ring, front: [P2, P2], depth: number): Ring | null {
 /** The lot's street sides, longest first, as start point and unit direction. */
 function frontEdges(lot: Parcel): [P2, P2][] {
   return lot.street
-    .map(([a, b]) => ({ a, b, len: Math.hypot(b[0] - a[0], b[1] - a[1]) }))
+    .map(([a, b]) => ({ a, b, len: M.hypot(b[0] - a[0], b[1] - a[1]) }))
     .filter((e) => e.len > 1)
     .sort((x, y) => y.len - x.len)
     .map(({ a, b, len }) => [a, [(b[0] - a[0]) / len, (b[1] - a[1]) / len]] as [P2, P2]);

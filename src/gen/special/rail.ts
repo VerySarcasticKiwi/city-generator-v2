@@ -16,6 +16,7 @@ import type { RoadGraph, Pt } from "../roads/graph";
 import { heightAt, isWater, waterSurfaceAt } from "../roads/field";
 import { resample, route, smooth } from "../roads/route";
 import type { P2, Ring } from "../geom";
+import { M } from "../dmath";
 
 /** Steepest step allowed anywhere on the line (rise / run). */
 export const RAIL_MAX_GRADE = 0.02;
@@ -77,7 +78,7 @@ export function buildRail(t: Terrain, d: DensityField, _g: RoadGraph, bounds: Bo
   for (let k = 0; k < (ot ? 60 : 40) && !site; k++) {
     // (Sites keep 20 m off the old town's ring band and 100 m inside the far limit.)
     const a = rng.next() * Math.PI * 2, r = ot ? r0 + 20 + (r1 - r0 - 120) * rng.next() : 300 + 400 * rng.next();
-    const p = { x: centre.x + r * Math.cos(a), y: centre.y + r * Math.sin(a) };
+    const p = { x: centre.x + r * M.cos(a), y: centre.y + r * M.sin(a) };
     if (p.x > 200 && p.y > 200 && p.x < W - 200 && p.y < H - 200 && !isWater(t, p.x, p.y) && !inOld(p.x, p.y)) site = p;
   }
   if (!site) return null;
@@ -119,7 +120,7 @@ export function buildRail(t: Terrain, d: DensityField, _g: RoadGraph, bounds: Bo
 
 /** Where a ray from p at angle phi leaves the map (inset 1 m). */
 function edgePoint(p: Pt, phi: number, W: number, H: number): Pt {
-  const dx = Math.cos(phi), dy = Math.sin(phi);
+  const dx = M.cos(phi), dy = M.sin(phi);
   let s = Infinity;
   if (dx > 1e-9) s = Math.min(s, (W - 1 - p.x) / dx);
   if (dx < -1e-9) s = Math.min(s, (1 - p.x) / dx);
@@ -152,12 +153,12 @@ function simplify(p: Pt[], tol: number): Pt[] {
 function segDist(p: Pt, a: Pt, b: Pt): number {
   const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy;
   const u = L2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L2)) : 0;
-  return Math.hypot(p.x - a.x - u * dx, p.y - a.y - u * dy);
+  return M.hypot(p.x - a.x - u * dx, p.y - a.y - u * dy);
 }
 
 /** Radius of the circle through three points, metres (Infinity when they are in line). */
 export function radius3(a: Pt, b: Pt, c: Pt): number {
-  const ab = Math.hypot(b.x - a.x, b.y - a.y), bc = Math.hypot(c.x - b.x, c.y - b.y), ca = Math.hypot(a.x - c.x, a.y - c.y);
+  const ab = M.hypot(b.x - a.x, b.y - a.y), bc = M.hypot(c.x - b.x, c.y - b.y), ca = M.hypot(a.x - c.x, a.y - c.y);
   const cross = Math.abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
   return cross < 1e-9 ? Infinity : (ab * bc * ca) / (2 * cross);
 }
@@ -177,7 +178,7 @@ function easeCurves(path: Pt[], site: Pt, half: number, pin = 0): Pt[] {
     let tight = 0;
     let k0 = 0, bd = Infinity;
     p.forEach((q, k) => {
-      const dd = Math.hypot(q.x - site.x, q.y - site.y);
+      const dd = M.hypot(q.x - site.x, q.y - site.y);
       if (dd < bd) { bd = dd; k0 = k; }
     });
     const rMin = (k: number) => (half > 0 && Math.abs(k - k0) <= span ? STATION_RADIUS_M : RAIL_MIN_RADIUS_M);
@@ -210,12 +211,12 @@ function straightestNear(path: Pt[], centre: Pt, site: Pt, t: Terrain, r0: numbe
   let best = site, bs = Infinity;
   for (let k = h; k + h < path.length; k++) {
     const p = path[k];
-    const dc = Math.hypot(p.x - centre.x, p.y - centre.y);
+    const dc = M.hypot(p.x - centre.x, p.y - centre.y);
     if (dc < r0 || dc > r1 || isWater(t, p.x, p.y) || inOld(p.x, p.y)) continue;
     const A = path[k - h], B = path[k + h];
     let dev = 0;
     for (let j = k - h + 1; j < k + h; j++) dev = Math.max(dev, segDist(path[j], A, B));
-    const score = dev + Math.hypot(p.x - site.x, p.y - site.y) / 200;
+    const score = dev + M.hypot(p.x - site.x, p.y - site.y) / 200;
     if (score < bs) { bs = score; best = p; }
   }
   return best;
@@ -227,12 +228,12 @@ function straightestNear(path: Pt[], centre: Pt, site: Pt, t: Terrain, r0: numbe
 function straightenAt(path: Pt[], site: Pt, half: number): Pt[] {
   let k0 = 0, bd = Infinity;
   path.forEach((p, k) => {
-    const dd = Math.hypot(p.x - site.x, p.y - site.y);
+    const dd = M.hypot(p.x - site.x, p.y - site.y);
     if (dd < bd) { bd = dd; k0 = k; }
   });
   const t = Math.max(1, Math.round(60 / RAIL_STEP_M));
   const A = path[Math.max(0, k0 - t)], B = path[Math.min(path.length - 1, k0 + t)];
-  const len = Math.hypot(B.x - A.x, B.y - A.y) || 1;
+  const len = M.hypot(B.x - A.x, B.y - A.y) || 1;
   const u = { x: (B.x - A.x) / len, y: (B.y - A.y) / len };
   const o = path[k0];
   return path.map((p, k) => {
@@ -241,7 +242,7 @@ function straightenAt(path: Pt[], site: Pt, half: number): Pt[] {
     if (along > half * 2) return p;
     const onLine = { x: o.x + u.x * s, y: o.y + u.y * s };
     // Fully straight within `half`, easing back to the routed line over the next `half`.
-    const w = along <= half ? 1 : 0.5 + 0.5 * Math.cos((Math.PI * (along - half)) / half);
+    const w = along <= half ? 1 : 0.5 + 0.5 * M.cos((Math.PI * (along - half)) / half);
     return { x: p.x + w * (onLine.x - p.x), y: p.y + w * (onLine.y - p.y) };
   });
 }
@@ -259,7 +260,7 @@ export function profile(t: Terrain, path: Pt[]): RailPoint[] {
     for (let j = Math.max(0, k - win); j <= Math.min(n - 1, k + win); j++) { s += target[j]; c++; }
     return Math.max(s / c, wet[k] ? target[k] : -Infinity);
   });
-  const step = (k: number) => Math.hypot(path[k + 1].x - path[k].x, path[k + 1].y - path[k].y) * RAIL_MAX_GRADE * 0.999;
+  const step = (k: number) => M.hypot(path[k + 1].x - path[k].x, path[k + 1].y - path[k].y) * RAIL_MAX_GRADE * 0.999;
   for (let k = 1; k < n; k++) z[k] = Math.min(z[k - 1] + step(k - 1), Math.max(z[k - 1] - step(k - 1), z[k]));
   for (let k = n - 2; k >= 0; k--) z[k] = Math.min(z[k + 1] + step(k), Math.max(z[k + 1] - step(k), z[k]));
   return path.map((p, k) => ({
@@ -271,7 +272,7 @@ export function profile(t: Terrain, path: Pt[]): RailPoint[] {
 /** Unit normal of the line at point k (left of the direction of travel). */
 function normalAt(m: Pt[], k: number): P2 {
   const a = m[Math.max(0, k - 1)], b = m[Math.min(m.length - 1, k + 1)];
-  const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  const len = M.hypot(b.x - a.x, b.y - a.y) || 1;
   return [-(b.y - a.y) / len, (b.x - a.x) / len];
 }
 
@@ -279,12 +280,12 @@ function normalAt(m: Pt[], k: number): P2 {
 function buildStation(main: RailPoint[], site: Pt, centre: Pt): Rail["station"] {
   let k0 = 0, bd = Infinity;
   main.forEach((p, k) => {
-    const dd = Math.hypot(p.x - site.x, p.y - site.y);
+    const dd = M.hypot(p.x - site.x, p.y - site.y);
     if (dd < bd) { bd = dd; k0 = k; }
   });
   if (main[k0].bridge) return null;
   const a = main[Math.max(0, k0 - 3)], b = main[Math.min(main.length - 1, k0 + 3)];
-  const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  const len = M.hypot(b.x - a.x, b.y - a.y) || 1;
   const u: P2 = [(b.x - a.x) / len, (b.y - a.y) / len];
   let v: P2 = [-u[1], u[0]];
   const o: P2 = [main[k0].x, main[k0].y];
@@ -323,11 +324,11 @@ function buildYard(main: RailPoint[], site: Pt, centre: Pt, W: number, H: number
   for (let k = 0; k + lenPts < main.length; k += 3) {
     const a = main[k], b = main[k + lenPts];
     const mid = main[k + (lenPts >> 1)];
-    const dStation = Math.hypot(mid.x - site.x, mid.y - site.y);
-    const dCentre = Math.hypot(mid.x - centre.x, mid.y - centre.y);
+    const dStation = M.hypot(mid.x - site.x, mid.y - site.y);
+    const dCentre = M.hypot(mid.x - centre.x, mid.y - centre.y);
     if (dStation < 900 || dCentre < 1100) continue;
     if (Math.min(a.x, b.x, a.y, b.y) < 150 || Math.max(a.x, b.x) > W - 150 || Math.max(a.y, b.y) > H - 150) continue;
-    const chord = Math.hypot(b.x - a.x, b.y - a.y);
+    const chord = M.hypot(b.x - a.x, b.y - a.y);
     let ok = chord > lenPts * RAIL_STEP_M * 0.995; // nearly straight (chord / arc)
     let rise = 0;
     for (let j = k; j < k + lenPts && ok; j++) {
@@ -372,8 +373,11 @@ export function railSegments(rail: Rail): [Pt, Pt][] {
 }
 
 /** Right-of-way polygons in chunks of about 200 m (adjacent chunks share their joining edge). */
-export function corridorChunks(line: Pt[], hw: number): Ring[] {
+export function corridorChunks(track: Pt[], hw: number): Ring[] {
   const out: Ring[] = [];
+  // The right-of-way runs on past each end of the track (square caps), so where the line leaves
+  // the map no sliver of lot land is left between the end of the corridor and the edge.
+  const line = track.length < 2 ? track : [extend(track[0], track[1], hw), ...track, extend(track[track.length - 1], track[track.length - 2], hw)];
   const chunk = 10;
   for (let s = 0; s < line.length - 1; s += chunk) {
     const e = Math.min(line.length - 1, s + chunk);
@@ -388,6 +392,12 @@ export function corridorChunks(line: Pt[], hw: number): Ring[] {
     out.push(r);
   }
   return out;
+}
+
+/** The point `by` metres beyond `end`, continuing the direction from `prev` to `end`. */
+function extend(end: Pt, prev: Pt, by: number): Pt {
+  const dx = end.x - prev.x, dy = end.y - prev.y, l = M.hypot(dx, dy) || 1;
+  return { x: end.x + (dx / l) * by, y: end.y + (dy / l) * by };
 }
 
 /** Candidate lines for the streets alongside the tracks, one on each side of the main line. On the

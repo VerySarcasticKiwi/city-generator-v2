@@ -13,11 +13,13 @@
  * houses along its last streets instead of empty cul-de-sacs. */
 
 import { isInfield, isLimitedAccess } from "./roads/interchanges";
-import polygonClipping, { type MultiPolygon, type Polygon } from "polygon-clipping";
+import * as clip from "./clip";
+import type { MultiPolygon, Polygon } from "./clip";
 import { extractFaces } from "./roads/faces";
 import { CUL_DE_SAC_PAVED_RADIUS_M, ROAD_SPECS } from "./roads/classes";
 import type { RoadGraph } from "./roads/graph";
 import { disc, distToSegment, openRing, ringArea, strip, type P2, type Ring } from "./geom";
+import { M } from "./dmath";
 
 export interface Block {
   id: number;
@@ -38,7 +40,7 @@ export const MIN_BLOCK_M2 = 150;
 /** Verge between pavement edge and right-of-way line at a cul-de-sac. */
 const BULB_VERGE_M = 3;
 /** Consecutive sides within 1° of the run's direction are treated as one straight street. */
-const COLLINEAR_COS = Math.cos(Math.PI / 180);
+const COLLINEAR_COS = M.cos(Math.PI / 180);
 
 export function buildBlocks(
   g: RoadGraph, reserved: Ring[] = [], bounds?: { widthM: number; heightM: number },
@@ -98,7 +100,7 @@ export function buildBlocks(
       const st = steps[(s0 + j) % steps.length];
       edges.add(st.k);
       const A = P(st.a), B = P(st.b);
-      const len = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1;
+      const len = M.hypot(B[0] - A[0], B[1] - A[1]) || 1;
       const dir: P2 = [(B[0] - A[0]) / len, (B[1] - A[1]) / len];
       const r: { a: number; b: number; k: number; dir: P2 } | null = run;
       if (r && deg[st.a] === 2 && g.edges[r.k].cls === g.edges[st.k].cls && dir[0] * r.dir[0] + dir[1] * r.dir[1] > COLLINEAR_COS) {
@@ -121,7 +123,7 @@ export function buildBlocks(
 
     let land: MultiPolygon;
     try {
-      land = polygonClipping.difference([closed(dedupe(ring))], ...cut);
+      land = clip.difference([closed(dedupe(ring))], ...cut);
     } catch {
       continue; // degenerate face (numerical trouble in the clipper); leave it unbuilt
     }
@@ -222,8 +224,8 @@ function edgeBlocks(
     for (const d of done) if (d.x1 > x0 && d.x0 < x1 && d.y1 > y0 && d.y0 < y1) cut.push(...d.land);
     let land: MultiPolygon;
     try {
-      const union = polygonClipping.intersection(polygonClipping.union(band[0], ...band.slice(1)), rect);
-      land = polygonClipping.difference(union, ...cut);
+      const union = clip.intersection(clip.union(band[0], ...band.slice(1)), rect);
+      land = clip.difference(union, ...cut);
     } catch {
       continue;
     }
