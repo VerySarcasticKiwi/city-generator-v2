@@ -13,6 +13,7 @@ import { buildZoning } from "./zoning";
 import { buildLocalStreets } from "./roads/local";
 import type { RoadGraph } from "./roads/graph";
 import { EDGE_LOT_DEPTH_M, buildBlocks } from "./blocks";
+import { waterPolygons } from "./waterOutline";
 import { buildParcels, OLD_TOWN_LOT, PARCEL_RULES } from "./parcels";
 import { buildBuildings, pointInRing, type Building } from "./buildings";
 import { addChurches, addFactories, addGarages, plazaTrees, rehouse, siteLandmarks, type SiteApi } from "./special/landmarks";
@@ -212,7 +213,9 @@ export const STAGES: readonly Stage[] = [
       };
       // The market square is paved open space, not lots.
       const held = [...c.transport!.reserved, ...(c.oldTown ? [c.oldTown.square] : []), ...(c.campus ? [grownSite(c.campus.site, 4)] : []), ...(c.golf ? [grownSite(c.golf.site, 4)] : [])];
-      c.blocks = buildBlocks(ctx.scratch.streets!, held, c.bounds!, edgeDepth);
+      // Blocks stop at the water's edge: a street grid bridging a river leaves no lots in it.
+      const water = waterPolygons(t, c.bounds!.widthM, c.bounds!.heightM).map((w) => w.rings);
+      c.blocks = buildBlocks(ctx.scratch.streets!, held, c.bounds!, edgeDepth, water);
       // Lots carved beside the tracks or the airfield take the neighbouring district's zone
       // (industry if there is none): the transport zone itself holds no private lots.
       const zoneAt = (x: number, y: number) => {
@@ -231,7 +234,7 @@ export const STAGES: readonly Stage[] = [
       const ot = c.oldTown;
       const ruleAt = (zone: number, x: number, y: number) =>
         ot && (zone === ZONE.mixed || zone === ZONE.cbd) && insideOldTown(ot, x, y) ? OLD_TOWN_LOT : PARCEL_RULES[zone];
-      c.parcels = buildParcels(c.blocks, zoneAt, ctx.rng("parcels"), ruleAt).filter((p) => !(c.blocks![p.block].edge && outside.has(p.zone)));
+      c.parcels = buildParcels(c.blocks, zoneAt, ctx.rng("parcels"), ruleAt, (x, y) => t.water[cellIndex(t, x, y)] !== WATER.land).filter((p) => !(c.blocks![p.block].edge && outside.has(p.zone)));
       // Landmarks that take a whole block replace its lots before buildings and residents are placed.
       const centre = c.density!.centres[0];
       // Power plants want cooling water (a river, lake or the sea within 350 m) or the railway.

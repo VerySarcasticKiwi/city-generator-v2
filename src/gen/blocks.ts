@@ -46,7 +46,13 @@ export function buildBlocks(
   g: RoadGraph, reserved: Ring[] = [], bounds?: { widthM: number; heightM: number },
   /** Lot depth for a band along a town-edge street at (x, y); EDGE_LOT_DEPTH_M if not given. */
   edgeDepth: (x: number, y: number) => number = () => EDGE_LOT_DEPTH_M,
+  /** Rivers, lakes and sea (outer ring then islands): no block takes land under water. */
+  water: Polygon[] = [],
 ): Block[] {
+  const wet = water.map((rings) => {
+    const xs = rings[0].map((p) => p[0]), ys = rings[0].map((p) => p[1]);
+    return { rings: rings.map(closed), x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+  });
   const held = reserved.map((r) => {
     const xs = r.map((p) => p[0]), ys = r.map((p) => p[1]);
     return { ring: closed(r), x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
@@ -122,11 +128,16 @@ export function buildBlocks(
     for (const k of passing) cut.push([closed(strip(P(g.edges[k].a), P(g.edges[k].b), hw(k)))]);
 
     let land: MultiPolygon;
+    let pools: MultiPolygon;
     try {
       land = clip.difference([closed(dedupe(ring))], ...cut);
+      // A river under the street grid (between two bridges, say) takes its share of the block.
+      pools = waterIn(wet, fx0, fy0, fx1, fy1);
+      if (pools.length && land.length) land = clip.difference(land, pools);
     } catch {
       continue; // degenerate face (numerical trouble in the clipper); leave it unbuilt
     }
+    const shore = pools.flat().map((r) => closed(openRing(r as Ring)));
     const highwayEdges = [...edges, ...passing].filter((k) => isLimitedAccess(g.edges[k].cls));
     for (const poly of land) {
       const outer = openRing(poly[0] as Ring);
@@ -136,6 +147,7 @@ export function buildBlocks(
         const q = outer[(i + 1) % outer.length];
         const mid: P2 = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
         if (heldHere.some((h) => nearRing(mid, h, 0.5))) return false;
+        if (onShore(p, q, shore)) return false; // the riverbank is not a street
         if (!highwayEdges.length) return true;
         // A side faces a highway when its middle lies on the highway's right-of-way line.
         return !highwayEdges.some((k) => distToSegment(mid, P(g.edges[k].a), P(g.edges[k].b)) < hw(k) + 1);
@@ -143,7 +155,7 @@ export function buildBlocks(
       blocks.push({ id: blocks.length, outer, holes: poly.slice(1).map((h) => openRing(h as Ring)), areaM2, frontage });
     }
   }
-  blocks.push(...edgeBlocks(g, hw, nodeR, deg, held, blocks.length, bounds, edgeDepth));
+  blocks.push(...edgeBlocks(g, hw, nodeR, deg, held, blocks.length, bounds, edgeDepth, wet));
   return blocks;
 }
 
@@ -153,6 +165,7 @@ function edgeBlocks(
   held: { ring: Ring; x0: number; y0: number; x1: number; y1: number }[], firstId: number,
   bounds?: { widthM: number; heightM: number },
   edgeDepth: (x: number, y: number) => number = () => EDGE_LOT_DEPTH_M,
+  wet: Wet[] = [],
 ): Block[] {
   const faces = extractFaces(g);
   const P = (n: number): P2 => [g.nodes[n].x, g.nodes[n].y];
@@ -223,12 +236,16 @@ function edgeBlocks(
     // Bands of separate streets can meet; land already given to one is not given again.
     for (const d of done) if (d.x1 > x0 && d.x0 < x1 && d.y1 > y0 && d.y0 < y1) cut.push(...d.land);
     let land: MultiPolygon;
+    let pools: MultiPolygon;
     try {
       const union = clip.intersection(clip.union(band[0], ...band.slice(1)), rect);
       land = clip.difference(union, ...cut);
+      pools = waterIn(wet, x0, y0, x1, y1);
+      if (pools.length && land.length) land = clip.difference(land, pools);
     } catch {
       continue;
     }
+    const shore = pools.flat().map((r) => closed(openRing(r as Ring)));
     if (land.length) done.push({ land: land as Polygon[], x0, y0, x1, y1 });
     const roads = near.filter((k) => !isLimitedAccess(g.edges[k].cls));
     for (const poly of land) {
@@ -240,6 +257,7 @@ function edgeBlocks(
         const q = outer[(i + 1) % outer.length];
         const mid: P2 = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
         if (heldHere.some((h) => nearRing(mid, h, 0.5))) return false;
+        if (onShore(p, q, shore)) return false;
         return roads.some((k) => distToSegment(mid, P(g.edges[k].a), P(g.edges[k].b)) < hw(k) + 1.5);
       });
       if (!frontage.some(Boolean)) continue;
@@ -247,6 +265,22 @@ function edgeBlocks(
     }
   }
   return out;
+}
+
+interface Wet { rings: Ring[]; x0: number; y0: number; x1: number; y1: number }
+
+/** The water inside a box (1 m larger all round), cut out of the big outlines so later
+ * clipping and shore tests stay local. */
+function waterIn(wet: Wet[], x0: number, y0: number, x1: number, y1: number): MultiPolygon {
+  const near = wet.filter((w) => w.x1 > x0 && w.x0 < x1 && w.y1 > y0 && w.y0 < y1);
+  if (!near.length) return [];
+  const box: Polygon = [[[x0 - 1, y0 - 1], [x1 + 1, y0 - 1], [x1 + 1, y1 + 1], [x0 - 1, y1 + 1], [x0 - 1, y0 - 1]]];
+  return near.flatMap((w) => clip.intersection(w.rings, box));
+}
+
+function onShore(p: P2, q: P2, shore: Ring[]): boolean {
+  const mid: P2 = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+  return shore.some((h) => nearRing(mid, h, 0.5));
 }
 
 function nearRing(p: P2, r: Ring, eps: number): boolean {
