@@ -15,8 +15,9 @@ import type { RoadGraph } from "./roads/graph";
 import { EDGE_LOT_DEPTH_M, buildBlocks } from "./blocks";
 import { buildParcels, OLD_TOWN_LOT, PARCEL_RULES } from "./parcels";
 import { buildBuildings, pointInRing, type Building } from "./buildings";
-import { addChurches, addFactories, addGarages, plazaTrees, rehouse, siteLandmarks } from "./special/landmarks";
-import { distToSegment, type Ring } from "./geom";
+import { addChurches, addFactories, addGarages, plazaTrees, rehouse, siteLandmarks, type SiteApi } from "./special/landmarks";
+import { siteSchools } from "./special/schools";
+import { distToSegment, type P2, type Ring } from "./geom";
 import { buildCityTrees, buildParks } from "./special/parks";
 import { WATER } from "./terrain";
 import { ZONE } from "./zoning";
@@ -219,7 +220,11 @@ export const STAGES: readonly Stage[] = [
         const out = M.hypot(p[0] - centre.x, p[1] - centre.y);
         return { score: Math.min(dW, dR) - 0.15 * out, water: dW < 350, rail: dR < 250 };
       };
-      const sites = siteLandmarks(c.blocks, c.parcels, c.interchanges ?? [], ctx.params, [centre.x, centre.y], ctx.rng, plantSite);
+      // Schools by catchment, on blocks the big landmarks left free.
+      const cellM2 = t.cellM * t.cellM;
+      const peopleAt = (p: P2) => c.density!.people[cellIndex(t, p[0], p[1])] / cellM2;
+      const schools = (api: SiteApi) => siteSchools(api, c.parcels!, ctx.params, peopleAt, ctx.rng("schools"));
+      const sites = siteLandmarks(c.blocks, c.parcels, c.interchanges ?? [], ctx.params, [centre.x, centre.y], ctx.rng, plantSite, schools);
       c.parcels = sites.parcels;
       c.landmarks = sites.landmarks;
       ctx.scratch.landmarkBuildings = sites.buildings;

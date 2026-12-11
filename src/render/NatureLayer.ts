@@ -8,6 +8,7 @@ import { PATH_WIDTH_M } from "../gen/special/parks";
 import type { P2 } from "../gen/geom";
 import type { Landmark } from "../gen/special/landmarks";
 import type { Campus } from "../gen/special/campus";
+import { TRACK_R_M, TRACK_STRAIGHT_M, oval } from "../gen/special/campus";
 
 const PATH = 0xd9ccb0, POND = 0x7fb2d9, SHORE = 0x5f8fb5;
 const CANOPY = [0x4f7a3a, 0x5d8a44, 0x46703a, 0x6a9450];
@@ -195,36 +196,140 @@ const FIELD_GRASS = 0x5f9e4b, FIELD_LINE = 0xf4f4ef, PLAZA = 0xd8d2c6;
 /** US football field with end zones, metres, and its yard lines every 10 yards. */
 const FIELD_L = 109.73, FIELD_W = 48.77, YARD10 = 9.144;
 
-/** Landmark ground: paved plazas, and playing fields with their markings. */
+const SCHOOL_LAWN = 0x9cc283, BLACKTOP = 0x5e6266, COURT = 0x4a7f6c, DIRT = 0xc49a6c, OUTFIELD = 0x6aa84f, ASPHALT = 0x8f9296;
+/** Landmark ground layer heights, m. Lots are drawn at 0.05 with property lines at 0.06 and parking
+ * stripes at 0.07; school layers that overlap stay 2.5 cm apart (1 cm still flickers in 2.5D on
+ * large fields with the 40 km deep depth buffer). */
+const LZ = { plaza: 0.062, grass: 0.063, lines: 0.066 };
+const SZ = { lawn: 0.055, surface: 0.08, grass: 0.105, lines: 0.13, dirt: 0.13, infield: 0.155, chalk: 0.18 };
+const SCHOOLS = new Set(["elementary", "middle", "high"]);
+
+/** Extent of a ring along `u` and across it, about its centroid. */
+function extents(ring: P2[], u: P2): { c: P2; hl: number; hw: number } {
+  let cx = 0, cy = 0;
+  for (const p of ring) { cx += p[0]; cy += p[1]; }
+  cx /= ring.length; cy /= ring.length;
+  let hl = 0, hw = 0;
+  for (const p of ring) {
+    hl = Math.max(hl, Math.abs((p[0] - cx) * u[0] + (p[1] - cy) * u[1]));
+    hw = Math.max(hw, Math.abs(-(p[0] - cx) * u[1] + (p[1] - cy) * u[0]));
+  }
+  return { c: [cx, cy], hl, hw };
+}
+
+/** Landmark ground: paved plazas, playing fields with their markings, and school grounds (lawn,
+ * blacktop, the running track, soccer pitches, ball diamonds, tennis courts, car parks). */
 export function buildLandmarkGround(landmarks: Landmark[]): THREE.Group {
   const plaza: number[] = [], grass: number[] = [], lines: number[] = [], yard: number[] = [], coal: number[] = [];
+  const lawn: number[] = [], top: number[] = [], court: number[] = [], track: number[] = [], dirt: number[] = [], outfield: number[] = [], infield: number[] = [], chalk: number[] = [], lot: number[] = [];
   const fillRing = (ring: P2[], z: number, out: number[]) => {
     const contour = ring.map(([x, y]) => new THREE.Vector2(x, y));
     for (const t of THREE.ShapeUtils.triangulateShape(contour, [])) for (const k of t) out.push(ring[k][0], ring[k][1], z);
   };
   for (const l of landmarks) {
+    const school = SCHOOLS.has(l.kind);
+    const Zg = school ? SZ.grass : LZ.grass, Zl = school ? SZ.lines : LZ.lines;
+    // School car parks are asphalt at lawn level, cut out of the lawn.
+    if (school) for (const r of l.parking) fillRing(r, SZ.lawn, lot);
     for (const g of l.ground) {
-      if (g.kind === "plaza") { fillRing(g.ring, 0.062, plaza); continue; }
-      if (g.kind === "yard") { fillRing(g.ring, 0.062, yard); continue; }
-      if (g.kind === "coal") { fillRing(g.ring, 0.062, coal); continue; }
-      fillRing(g.ring, 0.063, grass);
+      if (g.kind === "plaza") { fillRing(g.ring, LZ.plaza, plaza); continue; }
+      if (g.kind === "yard") { fillRing(g.ring, LZ.plaza, yard); continue; }
+      if (g.kind === "coal") { fillRing(g.ring, LZ.plaza, coal); continue; }
+      if (g.kind === "lawn") {
+        const contour = g.ring.map(([x, y]) => new THREE.Vector2(x, y));
+        const holes = l.parking.map((r) => r.map(([x, y]) => new THREE.Vector2(x, y)));
+        const all = [...g.ring, ...l.parking.flat()];
+        for (const t of THREE.ShapeUtils.triangulateShape(contour, holes)) for (const k of t) lawn.push(all[k][0], all[k][1], SZ.lawn);
+        continue;
+      }
+      if (g.kind === "blacktop") { fillRing(g.ring, SZ.surface, top); continue; }
       const u = g.dir ?? [1, 0], n: P2 = [-u[1], u[0]];
-      let cx = 0, cy = 0;
-      for (const p of g.ring) { cx += p[0]; cy += p[1]; }
-      cx /= g.ring.length; cy /= g.ring.length;
-      const at = (su: number, sn: number): P2 => [cx + u[0] * su + n[0] * sn, cy + u[1] * su + n[1] * sn];
-      const seg = (a: P2, b: P2) => ribbon([a, b], 0.25, 0.066, lines);
+      const { c, hl: el, hw: ew } = extents(g.ring, u);
+      const at = (su: number, sn: number): P2 => [c[0] + u[0] * su + n[0] * sn, c[1] + u[1] * su + n[1] * sn];
+      const seg = (a: P2, b: P2, w = 0.12, z = Zl, out = lines) => ribbon([a, b], w / 2, z, out);
+      const box = (hl: number, hw: number, s0 = 0, w = 0.12, z = Zl, out = lines) => {
+        const k: P2[] = [at(s0 - hl, -hw), at(s0 + hl, -hw), at(s0 + hl, hw), at(s0 - hl, hw)];
+        for (let i = 0; i < 4; i++) seg(k[i], k[(i + 1) % 4], w, z, out);
+      };
+      if (g.kind === "track") {
+        fillRing(g.ring, SZ.surface, track);
+        // Lane lines: ovals 1.22 m apart between the infield and the outside edge.
+        const hs = TRACK_STRAIGHT_M / 2;
+        for (let k = 1; k < 8; k++) {
+          const ring = oval(at, 0, 0, hs, TRACK_R_M + k * 1.22);
+          ribbon([...ring, ring[0]], 0.05, SZ.lines, lines);
+        }
+        continue;
+      }
+      if (g.kind === "courts") {
+        fillRing(g.ring, SZ.surface, court);
+        // Courts side by side across the bank, each 23.77 × 10.97 m (doubles) with a net.
+        const cells = Math.max(1, Math.round((2 * ew) / 18.3));
+        for (let i = 0; i < cells; i++) {
+          const sn = -ew + (i + 0.5) * ((2 * ew) / cells);
+          const k: P2[] = [at(-11.885, sn - 5.485), at(11.885, sn - 5.485), at(11.885, sn + 5.485), at(-11.885, sn + 5.485)];
+          for (let j = 0; j < 4; j++) seg(k[j], k[(j + 1) % 4], 0.08);
+          seg(at(-11.885, sn - 4.115), at(11.885, sn - 4.115), 0.08);
+          seg(at(-11.885, sn + 4.115), at(11.885, sn + 4.115), 0.08);
+          seg(at(-6.4, sn), at(6.4, sn), 0.08);
+          seg(at(-6.4, sn - 4.115), at(-6.4, sn + 4.115), 0.08);
+          seg(at(6.4, sn - 4.115), at(6.4, sn + 4.115), 0.08);
+          seg(at(0, sn - 6), at(0, sn + 6), 0.1);
+        }
+        continue;
+      }
+      if (g.kind === "diamond") {
+        fillRing(g.ring, SZ.grass, outfield);
+        const home = g.ring[0];
+        let R = 0;
+        for (const p of g.ring) R = Math.max(R, Math.hypot(p[0] - home[0], p[1] - home[1]));
+        const base = R > 85 ? 27.43 : 18.29;
+        const rot = (a: number): P2 => [u[0] * Math.cos(a) - u[1] * Math.sin(a), u[0] * Math.sin(a) + u[1] * Math.cos(a)];
+        const from = (a: number, d: number): P2 => { const v = rot(a); return [home[0] + v[0] * d, home[1] + v[1] * d]; };
+        // The skinned infield: a fan of dirt out past the bases, with grass inside the base paths.
+        const fan: P2[] = [home];
+        for (let k = 0; k <= 12; k++) fan.push(from(-Math.PI / 4 + (k / 12) * (Math.PI / 2), base * 1.55));
+        fillRing(fan, SZ.dirt, dirt);
+        const inset = base * 0.14;
+        const sq: P2[] = [from(0, inset * 1.6), from(-Math.PI / 4, base - inset), from(0, base * Math.SQRT2 - inset * 1.6), from(Math.PI / 4, base - inset)];
+        fillRing(sq, SZ.infield, infield);
+        // Foul lines out to the fence, and the bases.
+        seg(home, from(-Math.PI / 4, R), 0.1, SZ.chalk, chalk);
+        seg(home, from(Math.PI / 4, R), 0.1, SZ.chalk, chalk);
+        for (const p of [from(-Math.PI / 4, base), from(0, base * Math.SQRT2), from(Math.PI / 4, base), home]) {
+          ribbon([[p[0] - 0.2, p[1]], [p[0] + 0.2, p[1]]], 0.2, SZ.chalk, chalk);
+        }
+        continue;
+      }
+      fillRing(g.ring, Zg, grass);
+      if (g.kind === "pitch") {
+        // Soccer: touchlines, halfway line, centre circle and penalty areas, scaled to the pitch.
+        const hl = el, hw = ew;
+        box(hl, hw);
+        seg(at(0, -hw), at(0, hw));
+        const r = Math.min(9.15, hw * 0.28);
+        const circle: P2[] = Array.from({ length: 25 }, (_, k) => at(r * Math.cos((k / 24) * Math.PI * 2), r * Math.sin((k / 24) * Math.PI * 2)));
+        ribbon(circle, 0.06, Zl, lines);
+        const pd = Math.min(16.5, hl * 0.32), pw = Math.min(20.16, hw * 0.6);
+        box(pd / 2, pw, -hl + pd / 2);
+        box(pd / 2, pw, hl - pd / 2);
+        continue;
+      }
+      // Football: sidelines, end lines, goal lines and yard lines every 10 yards.
       const hl = FIELD_L / 2, hw = FIELD_W / 2;
-      for (const [a, b] of [[at(-hl, -hw), at(hl, -hw)], [at(hl, -hw), at(hl, hw)], [at(hl, hw), at(-hl, hw)], [at(-hl, hw), at(-hl, -hw)]] as [P2, P2][]) seg(a, b);
-      // Goal lines and yard lines between them.
+      box(hl, hw, 0, 0.25);
       for (let k = 0; k <= 10; k++) {
-        const s = -hl + YARD10 + k * YARD10;
-        seg(at(s, -hw), at(s, hw));
+        const s0 = -hl + YARD10 + k * YARD10;
+        seg(at(s0, -hw), at(s0, hw), 0.25);
       }
     }
   }
   const group = new THREE.Group();
-  group.add(mesh(plaza, PLAZA), mesh(grass, FIELD_GRASS), mesh(lines, FIELD_LINE), mesh(yard, 0xb9b6ad), mesh(coal, 0x3a3835));
+  group.add(
+    mesh(lawn, SCHOOL_LAWN), mesh(top, BLACKTOP), mesh(lot, ASPHALT), mesh(court, COURT), mesh(track, TRACK),
+    mesh(plaza, PLAZA), mesh(grass, FIELD_GRASS), mesh(outfield, OUTFIELD), mesh(lines, FIELD_LINE),
+    mesh(dirt, DIRT), mesh(infield, OUTFIELD), mesh(chalk, FIELD_LINE), mesh(yard, 0xb9b6ad), mesh(coal, 0x3a3835),
+  );
   return group;
 }
 

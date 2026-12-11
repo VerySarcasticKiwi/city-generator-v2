@@ -152,7 +152,8 @@ export class MapView {
     this.cityGroup.add(outline);
     const ot = city.oldTown;
     const old = ot ? (p: { outer: P2[] }) => insideOldTown(ot, ...ringCentroid(p.outer)) : undefined;
-    const lots = buildParcelLayer(city.parcels, this.tex("ground"), TILE.ground[0], new Set(city.buildings.map((b) => b.parcel)), old);
+    const grounds = new Set((city.landmarks ?? []).filter((l) => l.ground.some((g) => g.kind === "lawn")).map((l) => l.parcel));
+    const lots = buildParcelLayer(city.parcels, this.tex("ground"), TILE.ground[0], new Set(city.buildings.map((b) => b.parcel)), old, grounds);
     this.lotLines = lots.lines;
     this.cityGroup.add(lots.group);
     this.cityGroup.add(buildInfieldLayer((city.interchanges ?? []).flatMap((ic) => ic.infields)));

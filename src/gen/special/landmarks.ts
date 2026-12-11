@@ -27,13 +27,17 @@ import type { Tree } from "./parks";
 import { ZONE } from "../zoning";
 import { M } from "../dmath";
 
-export type LandmarkKind = "mall" | "stadium" | "arena" | "theatre" | "plant";
+export type LandmarkKind = "mall" | "stadium" | "arena" | "theatre" | "plant" | SchoolLevel;
+/** Schools (special/schools.ts). */
+export type SchoolLevel = "elementary" | "middle" | "high";
 
-/** Open ground drawn on a landmark's lot: a playing field, or a paved plaza. */
+/** Open ground drawn on a landmark's lot: a playing field, or a paved plaza. School grounds add
+ * lawn, blacktop, a running track, soccer pitches, ball diamonds and tennis courts. */
 export interface LandmarkGround {
   ring: Ring;
-  kind: "field" | "plaza" | "yard" | "coal";
-  /** For a field, the direction of its long axis (unit). */
+  kind: "field" | "plaza" | "yard" | "coal" | "lawn" | "blacktop" | "track" | "pitch" | "diamond" | "courts";
+  /** For a field, pitch or courts, the direction of the long axis; for a diamond, from home plate
+   * towards centre field (whose ring starts at home plate) (unit). */
   dir?: P2;
 }
 
@@ -75,7 +79,7 @@ export interface LandmarkSites {
 }
 
 /** A landmark laid out on a block, before its lot index is known. */
-interface Plan {
+export interface Plan {
   kind: LandmarkKind;
   parts: { ring: Ring; heightM: number; floors: number; kind: Building["kind"]; roof?: Building["roof"]; extra?: Partial<Building> }[];
   parking: Ring[];
@@ -87,6 +91,16 @@ interface Plan {
 
 interface Candidate { b: Block; score: number }
 
+/** What siteLandmarks offers a later siting pass (see `more`). */
+export interface SiteApi {
+  /** Free blocks of the size given whose lots are at least `share` of the zones given. */
+  blocksFor: (minM2: number, maxM2: number, zones: Set<number>, share?: number) => Block[];
+  /** The zone holding most of a block's lot area. */
+  zoneOf: (b: Block) => number;
+  /** Takes a block for a landmark laid out on it. */
+  claim: (b: Block, plan: Plan) => void;
+}
+
 /** Sites the town's block landmarks (a mall by a freeway exit; a stadium or an arena; a
  * performing arts centre downtown), each on a block of its own, and replaces those blocks' lots. */
 export function siteLandmarks(
@@ -94,6 +108,8 @@ export function siteLandmarks(
   /** For a power plant: how a spot suits one (lower is better: near water or the railway), and
    * what it is near. */
   plantSite: (p: P2) => { score: number; water: boolean; rail: boolean } = () => ({ score: 0, water: false, rail: false }),
+  /** More block landmarks sited after these (schools), given the free blocks. */
+  more?: (site: SiteApi) => void,
 ): LandmarkSites {
   const byBlock = new Map<number, number[]>();
   parcels.forEach((p, i) => {
@@ -176,6 +192,15 @@ export function siteLandmarks(
     }
   }
 
+  if (more) {
+    const zoneOf = (b: Block) => {
+      const area = new Map<number, number>();
+      for (const i of byBlock.get(b.id) ?? []) area.set(parcels[i].zone, (area.get(parcels[i].zone) ?? 0) + parcels[i].areaM2);
+      return [...area].sort((p, q) => q[1] - p[1] || p[0] - q[0])[0]?.[0] ?? ZONE.resLow;
+    };
+    more({ blocksFor, zoneOf, claim: (b, plan) => { used.add(b.id); plans.push({ b, plan }); } });
+  }
+
   if (!plans.length) return { landmarks: [], parcels, buildings: [] };
   const kept = parcels.filter((p) => !used.has(p.block));
   const landmarks: Landmark[] = [];
@@ -205,7 +230,7 @@ const VENUE_ZONES = new Set<number>([ZONE.commercial, ZONE.mixed, ZONE.industria
 const DOWNTOWN_ZONES = new Set<number>([ZONE.cbd, ZONE.mixed]);
 
 /** A frame on a block: u along its longest street side, n inward, with the block's extent. */
-function frame(b: Block, which = 0): { at: (su: number, sn: number) => P2; rect: (u0: number, u1: number, n0: number, n1: number) => Ring; u: P2; s0: number; s1: number; depth: number } | null {
+export function frame(b: Block, which = 0): { at: (su: number, sn: number) => P2; rect: (u0: number, u1: number, n0: number, n1: number) => Ring; u: P2; s0: number; s1: number; depth: number } | null {
   const sides = b.outer.map((p, i) => ({ a: p, b: b.outer[(i + 1) % b.outer.length], i }))
     .filter((s) => b.frontage[s.i])
     .map((s) => ({ ...s, len: M.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]) }))
@@ -226,7 +251,7 @@ function frame(b: Block, which = 0): { at: (su: number, sn: number) => P2; rect:
   return { at, rect, u, s0, s1, depth };
 }
 
-const fits = (b: Block, r: Ring, margin: number) => insideWithMargin(r, b.outer, margin) && b.holes.every((h) => r.every((q) => !pointInRing(q, h)));
+export const fits = (b: Block, r: Ring, margin: number) => insideWithMargin(r, b.outer, margin) && b.holes.every((h) => r.every((q) => !pointInRing(q, h)));
 
 interface Part { ring: Ring; heightM: number; floors: number; role: "anchor" | "concourse" | "court" }
 

@@ -38,7 +38,7 @@ const CAMPUS_NEAR_M = 700, CAMPUS_FAR_M = 2800, CAMPUS_TARGET_M = 1500;
 const DORM_M2_PER_BED = 30;
 const HALL_FLOOR_M = 4.2, DORM_FLOOR_M = 3.2;
 /** 400 m track: 84.39 m straights, 36.5 m inner radius, 8 lanes of 1.22 m. */
-const TRACK_STRAIGHT_M = 84.39, TRACK_R_M = 36.5, TRACK_LANES_M = 8 * 1.22;
+export const TRACK_STRAIGHT_M = 84.39, TRACK_R_M = 36.5, TRACK_LANES_M = 8 * 1.22;
 
 export type CampusGroundKind = "lawn" | "quad" | "walk" | "track" | "field" | "pitch" | "parking";
 
@@ -393,7 +393,7 @@ export function layOutCampus(site: Ring, toward: P2, population: number, rng: Rn
 }
 
 /** Running-track oval: straights of half-length `hs` along u, semicircles of radius `r`. */
-function oval(at: (s: number, t: number) => P2, sc: number, tc: number, hs: number, r: number): Ring {
+export function oval(at: (s: number, t: number) => P2, sc: number, tc: number, hs: number, r: number): Ring {
   const out: Ring = [];
   const N = 16;
   for (let k = 0; k <= N; k++) {
