@@ -67,8 +67,9 @@ describe("2.5D extrusion", () => {
     // Lot building types each have their own facade; transport structures reuse them.
     // Landmark venues (stadium, arena, theatre) borrow the garage, mall and stone facades,
     // residence halls the apartment one and chimneys the power plant's; fire stations are in the
-    // town-house brick and water towers in the plant's painted metal.
-    const lotKinds = Object.keys(FACADE_OF).filter((k) => !["station", "terminal", "hangar", "stadium", "arena", "theatre", "dorm", "chimney", "fire", "watertower"].includes(k)) as (keyof typeof FACADE_OF)[];
+    // town-house brick, water towers in the plant's painted metal, the cemetery chapel in the
+    // church's stone and the golf clubhouse in town-house brick.
+    const lotKinds = Object.keys(FACADE_OF).filter((k) => !["station", "terminal", "hangar", "stadium", "arena", "theatre", "dorm", "chimney", "fire", "watertower", "chapel", "clubhouse"].includes(k)) as (keyof typeof FACADE_OF)[];
     expect(new Set(lotKinds.map((k) => FACADE_OF[k])).size).toBe(lotKinds.length);
     const { geometry } = buildExtrusionGeometry(city.buildings);
     const used = geometry.groups.filter((g) => g.count > 0).map((g) => EXTRUSION_MATERIALS[g.materialIndex!]);

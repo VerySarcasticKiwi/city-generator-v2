@@ -27,7 +27,7 @@ import type { Tree } from "./parks";
 import { ZONE } from "../zoning";
 import { M } from "../dmath";
 
-export type LandmarkKind = "mall" | "stadium" | "arena" | "theatre" | "plant" | SchoolLevel | "hospital" | "fire" | "watertower";
+export type LandmarkKind = "mall" | "stadium" | "arena" | "theatre" | "plant" | SchoolLevel | "hospital" | "fire" | "watertower" | "cemetery";
 /** Schools (special/schools.ts). */
 export type SchoolLevel = "elementary" | "middle" | "high";
 
@@ -35,7 +35,7 @@ export type SchoolLevel = "elementary" | "middle" | "high";
  * lawn, blacktop, a running track, soccer pitches, ball diamonds and tennis courts. */
 export interface LandmarkGround {
   ring: Ring;
-  kind: "field" | "plaza" | "yard" | "coal" | "lawn" | "blacktop" | "track" | "pitch" | "diamond" | "courts" | "apron" | "helipad";
+  kind: "field" | "plaza" | "yard" | "coal" | "lawn" | "blacktop" | "track" | "pitch" | "diamond" | "courts" | "apron" | "helipad" | "graves";
   /** For a field, pitch or courts, the direction of the long axis; for a diamond, from home plate
    * towards centre field (whose ring starts at home plate) (unit). */
   dir?: P2;
@@ -56,6 +56,8 @@ export interface Landmark {
   /** Where its label goes. */
   x: number;
   y: number;
+  /** Drives within the site (a cemetery's), as centrelines. */
+  paths?: { path: P2[]; widthM: number }[];
 }
 
 /** Smallest town with a mall, people. */
@@ -87,6 +89,7 @@ export interface Plan {
   dir: P2;
   label: P2;
   zone: number;
+  paths?: { path: P2[]; widthM: number }[];
 }
 
 interface Candidate { b: Block; score: number }
@@ -232,7 +235,7 @@ export function siteLandmarks(
         residents: 0, parcel, zone: plan.zone, footprintM2: Math.abs(ringArea(part.ring)), ...part.extra,
       });
     }
-    landmarks.push({ kind: plan.kind, site: b.outer, parking: plan.parking, ground: plan.ground, dir: plan.dir, parcel, x: plan.label[0], y: plan.label[1] });
+    landmarks.push({ kind: plan.kind, site: b.outer, parking: plan.parking, ground: plan.ground, dir: plan.dir, parcel, x: plan.label[0], y: plan.label[1], ...(plan.paths ? { paths: plan.paths } : {}) });
   }
   for (const { lot, plan } of lotPlans) {
     const parcel = newIndex.get(lot)!;
@@ -242,7 +245,7 @@ export function siteLandmarks(
         residents: 0, parcel, zone: kept[parcel].zone, footprintM2: Math.abs(ringArea(part.ring)), ...part.extra,
       });
     }
-    landmarks.push({ kind: plan.kind, site: kept[parcel].outer, parking: plan.parking, ground: plan.ground, dir: plan.dir, parcel, x: plan.label[0], y: plan.label[1] });
+    landmarks.push({ kind: plan.kind, site: kept[parcel].outer, parking: plan.parking, ground: plan.ground, dir: plan.dir, parcel, x: plan.label[0], y: plan.label[1], ...(plan.paths ? { paths: plan.paths } : {}) });
   }
   return { landmarks, parcels: kept, buildings };
 }

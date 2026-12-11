@@ -73,7 +73,7 @@ export function campusAreaM2(population: number): number {
   return Math.min(CAMPUS_MAX_M2, population * CAMPUS_M2_PER_PERSON);
 }
 
-const HOME_ZONES = new Set<number>([ZONE.resHigh, ZONE.resLow, ZONE.suburban, ZONE.mixed, ZONE.commercial]);
+export const HOME_ZONES = new Set<number>([ZONE.resHigh, ZONE.resLow, ZONE.suburban, ZONE.mixed, ZONE.commercial]);
 
 /** Picks the campus site: a face of the arterial network of about the right size and distance
  * from downtown, on dry, fairly level land that zoning gave to homes and shops. A face much
@@ -85,31 +85,12 @@ export function siteCampus(
   if (params.population < CAMPUS_MIN_POPULATION) return null;
   const target = campusAreaM2(params.population);
   const centre = d.centres[0];
-  const P = (n: number): P2 => [primary.nodes[n].x, primary.nodes[n].y];
-  const edgeOf = new Map<string, number>();
-  primary.edges.forEach((e, k) => edgeOf.set(e.a < e.b ? `${e.a},${e.b}` : `${e.b},${e.a}`, k));
+  const edgeOf = primaryEdgeIndex(primary);
   let best: { ring: Ring; score: number } | null = null;
   for (const f of extractFaces(primary)) {
     if (f.area < target * 0.8 || f.area > target * 8) continue;
-    const ks = f.nodes.map((a, i) => edgeOf.get(a < f.nodes[(i + 1) % f.nodes.length] ? `${a},${f.nodes[(i + 1) % f.nodes.length]}` : `${f.nodes[(i + 1) % f.nodes.length]},${a}`));
-    if (ks.some((k) => k === undefined || primary.edges[k].cls === "ramp")) continue;
-    // Land inside the rights-of-way.
-    const hw = (k: number) => ROAD_SPECS[primary.edges[k].cls].rightOfWayM / 2 + 2;
-    const cut: Polygon[] = ks.map((k) => {
-      const e = primary.edges[k!];
-      return [closed(strip(P(e.a), P(e.b), hw(k!)))];
-    });
-    // Round each corner too, or slivers of land reach between the strips into the junction.
-    f.nodes.forEach((nd, i) => cut.push([closed(disc(P(nd), Math.max(hw(ks[i]!), hw(ks[(i + f.nodes.length - 1) % f.nodes.length]!)), 12))]));
-    let land: Ring;
-    try {
-      const mp = clip.difference([closed(f.nodes.map(P))], ...cut);
-      const biggest = mp.map((poly) => openRing(poly[0] as Ring)).sort((a, b) => Math.abs(ringArea(b)) - Math.abs(ringArea(a)))[0];
-      if (!biggest) continue;
-      land = simplify(ringArea(biggest) < 0 ? [...biggest].reverse() : biggest);
-    } catch {
-      continue;
-    }
+    let land = faceLand(primary, f.nodes, edgeOf);
+    if (!land) continue;
     if (ringArea(land) < target * 0.75) continue;
     if (ringArea(land) > target * 1.5) {
       const trimmed = trimTo(land, target, [centre.x, centre.y]);
@@ -145,8 +126,39 @@ export function siteCampus(
   return best?.ring ?? null;
 }
 
+/** Index of the primary network's edges by their end nodes. */
+export function primaryEdgeIndex(primary: RoadGraph): Map<string, number> {
+  const edgeOf = new Map<string, number>();
+  primary.edges.forEach((e, k) => edgeOf.set(e.a < e.b ? `${e.a},${e.b}` : `${e.b},${e.a}`, k));
+  return edgeOf;
+}
+
+/** The land of a face of the arterial network inside the roads' rights-of-way (its biggest
+ * piece, counter-clockwise), or null where a ramp bounds it or nothing is left. */
+export function faceLand(primary: RoadGraph, nodes: number[], edgeOf: Map<string, number>): Ring | null {
+  const P = (n: number): P2 => [primary.nodes[n].x, primary.nodes[n].y];
+  const ks = nodes.map((a, i) => edgeOf.get(a < nodes[(i + 1) % nodes.length] ? `${a},${nodes[(i + 1) % nodes.length]}` : `${nodes[(i + 1) % nodes.length]},${a}`));
+  if (ks.some((k) => k === undefined || primary.edges[k].cls === "ramp")) return null;
+  // Land inside the rights-of-way.
+  const hw = (k: number) => ROAD_SPECS[primary.edges[k].cls].rightOfWayM / 2 + 2;
+  const cut: Polygon[] = ks.map((k) => {
+    const e = primary.edges[k!];
+    return [closed(strip(P(e.a), P(e.b), hw(k!)))];
+  });
+  // Round each corner too, or slivers of land reach between the strips into the junction.
+  nodes.forEach((nd, i) => cut.push([closed(disc(P(nd), Math.max(hw(ks[i]!), hw(ks[(i + nodes.length - 1) % nodes.length]!)), 12))]));
+  try {
+    const mp = clip.difference([closed(nodes.map(P))], ...cut);
+    const biggest = mp.map((poly) => openRing(poly[0] as Ring)).sort((a, b) => Math.abs(ringArea(b)) - Math.abs(ringArea(a)))[0];
+    if (!biggest) return null;
+    return simplify(ringArea(biggest) < 0 ? [...biggest].reverse() : biggest);
+  } catch {
+    return null;
+  }
+}
+
 /** Cuts a ring across its long axis to about `area`, keeping the end nearer `toward`. */
-function trimTo(r: Ring, area: number, toward: P2): Ring | null {
+export function trimTo(r: Ring, area: number, toward: P2): Ring | null {
   const o = obb(r);
   let u = o.u;
   const c = o.centre;
@@ -443,7 +455,7 @@ function crossesBuilding(a: P2, b: P2, buildings: Building[]): boolean {
 
 /** Drops points closer than 1 m to the previous one and points where the ring doubles back
  * (spikes of no width), so the site is a clean outline. */
-function simplify(r: Ring): Ring {
+export function simplify(r: Ring): Ring {
   let out = r;
   for (let pass = 0; pass < 4; pass++) {
     const next: Ring = [];
@@ -461,7 +473,7 @@ function simplify(r: Ring): Ring {
   return out;
 }
 
-function closed(r: Ring): Ring {
+export function closed(r: Ring): Ring {
   return [...r, r[0]];
 }
 
@@ -529,8 +541,12 @@ export function grownSite(site: Ring, m: number): Ring {
 /** The campus trees that stand clear of every street's pavement (the drive as built, and any
  * street running close outside the campus edge). */
 export function campusTrees(campus: Campus | null, g: RoadGraph): Tree[] {
-  if (!campus) return [];
-  return campus.trees.filter((tr) => g.edgesNear(tr.x - 30, tr.y - 30, tr.x + 30, tr.y + 30).every((e) => {
+  return campus ? treesClearOfStreets(campus.trees, g) : [];
+}
+
+/** The trees whose crowns stand clear of every street's pavement. */
+export function treesClearOfStreets(trees: Tree[], g: RoadGraph): Tree[] {
+  return trees.filter((tr) => g.edgesNear(tr.x - 30, tr.y - 30, tr.x + 30, tr.y + 30).every((e) => {
     const ed = g.edges[e], A = g.nodes[ed.a], B = g.nodes[ed.b];
     return distToSegment([tr.x, tr.y], [A.x, A.y], [B.x, B.y]) > ROAD_SPECS[ed.cls].pavementM / 2 + tr.r + 1;
   }));

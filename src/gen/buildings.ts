@@ -29,6 +29,8 @@ export type BuildingKind =
   | "school"
   // Public services (special/services.ts): hospital, fire station, water tower.
   | "hospital" | "fire" | "watertower"
+  // Cemetery chapel (special/cemetery.ts); golf clubhouse and cart barn (special/golf.ts).
+  | "chapel" | "clubhouse"
   // Power plant halls, boilers, tanks and cooling towers; chimneys (plants and factories).
   | "plant" | "chimney"
   // Transport structures (special/structures.ts), not on private lots.

@@ -46,6 +46,9 @@ const WALL: Record<BuildingKind, number[]> = {
   hospital: [0xeef0ee, 0xe6e4dc, 0xdfe5e8],
   fire: [0xa8473a, 0x9c4034, 0xb35a44],
   watertower: [0xdfe8ee, 0xe9eef0, 0xcfdde6],
+  // Cemetery chapel: grey and buff stone; golf clubhouse: white and cream siding.
+  chapel: [0xb9b3a6, 0xc8bfae, 0xa9a59c],
+  clubhouse: [0xf0ece2, 0xe8e0cc, 0xdcd6c8],
 };
 const PITCHED_ROOF = [0x6b4a3a, 0x5a5f66, 0x7a3b2e, 0x3f4a56, 0x7c6a5a];
 /** Clay tile in old towns; slate on the church. */

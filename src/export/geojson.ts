@@ -67,6 +67,10 @@ export function cityGeoJSON(city: City): string {
   }
   if (city.transport.port) add("transport", polygon(city.transport.port.site), { kind: "port" });
   for (const l of city.landmarks ?? []) add("landmark", polygon(l.site), { kind: l.kind });
+  if (city.golf) {
+    add("landmark", polygon(city.golf.site), { kind: "golf", holes: city.golf.holes.length });
+    for (const h of city.golf.holes) add("golf hole", { type: "LineString", coordinates: h.line.map(ll) }, { hole: h.n, par: h.par, length_m: h.lengthM });
+  }
   for (const b of city.buildings) {
     add("building", polygon(b.outer), {
       kind: b.kind, floors: b.floors, height_m: round(b.heightM, 1), roof: b.roof,

@@ -534,6 +534,7 @@ export function nameCity(city: City, rng: Rng): CityNames {
   }
   nameSchools(city, nm, cityName, places);
   nameServices(city, nm, cityName, places);
+  nameGreenSpaces(city, nm, cityName, places);
   const exits = (city.interchanges ?? []).flatMap((ic) => ic.gores.map(([x, y]) => ({ exit: ic.exit, x, y })));
   return { city: cityName, streets, places, waterLines, exits };
 }
@@ -593,6 +594,29 @@ function nameServices(city: City, nm: Namer, cityName: string, places: PlaceLabe
     towerNames.add(name);
     places.push({ name, kind: "landmark", x: l.x, y: l.y, sizeM: 20 });
   });
+}
+
+/** Cemeteries (the old ones after evergreens, hills and hope; a newer one a memorial park) and
+ * the golf course (a country club, or the town's municipal course when it has nine holes). */
+function nameGreenSpaces(city: City, nm: Namer, cityName: string, places: PlaceLabel[]): void {
+  const used = new Set<string>();
+  (city.landmarks ?? []).filter((l) => l.kind === "cemetery").forEach((l, k) => {
+    let name = "";
+    for (let tries = 0; tries < 6 && (!name || used.has(name)); tries++) {
+      name = k === 0
+        ? nm.pick([`${cityName} Cemetery`, "Evergreen Cemetery", "Oak Hill Cemetery", "Mount Hope Cemetery", "Greenwood Cemetery", "Fairview Cemetery", "Riverside Cemetery", "Pioneer Cemetery", "Calvary Cemetery"])
+        : nm.pick([`${nm.pick(NATURE)} Memorial Park`, `${cityName} Memorial Gardens`, "Sunset Memorial Park", "Resthaven Memorial Gardens", "Lakeview Cemetery", `${nm.pick(TREES)} Lawn Cemetery`]);
+    }
+    used.add(name);
+    places.push({ name, kind: "landmark", x: l.x, y: l.y, sizeM: 250 });
+  });
+  const g = city.golf;
+  if (g) {
+    const name = g.holes.length >= 18
+      ? nm.pick([`${cityName} Country Club`, `${nm.pick(NATURE)} Golf Club`, `${nm.pick(TREES)} Hills Country Club`, `${nm.pick(SURNAMES)} Park Golf Course`, `${nm.pick(TREES)} Creek Golf Club`])
+      : nm.pick([`${cityName} Municipal Golf Course`, `${nm.pick(SURNAMES)} Park Golf Course`, `${nm.pick(TREES)} Golf Course`]);
+    places.push({ name, kind: "landmark", x: g.x, y: g.y, sizeM: 600 });
+  }
 }
 
 /** Rivers along their course; lakes and the sea at their widest point. */
