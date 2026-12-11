@@ -13,6 +13,7 @@ import type { OldTown } from "./oldtown";
 import type { Interchange } from "./roads/interchanges";
 import type { Landmark } from "./special/landmarks";
 import type { Campus } from "./special/campus";
+import type { GolfCourse } from "./special/golf";
 
 /** World coordinates are metres. x grows east, y grows north, origin at the south-west corner. */
 export interface Bounds {
@@ -38,6 +39,8 @@ export interface City {
   landmarks: Landmark[];
   /** The university campus (null in small towns or where no site fits). */
   campus: Campus | null;
+  /** The golf course (null in small towns or where no site fits). */
+  golf: GolfCourse | null;
   buildings: Building[];
   parks: ParkFeatures;
   trees: Tree[];

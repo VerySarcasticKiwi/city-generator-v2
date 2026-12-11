@@ -29,7 +29,9 @@ import { frontageLines } from "./special/rail";
 import { nameCity } from "./names";
 import { insideOldTown, placeChurch, planOldTown } from "./oldtown";
 import { transportBuildings } from "./special/structures";
-import { campusBarriers, campusTrees, connectDrive, grownSite, layOutCampus, siteCampus } from "./special/campus";
+import { campusBarriers, campusTrees, connectDrive, grownSite, layOutCampus, siteCampus, treesClearOfStreets } from "./special/campus";
+import { golfBarriers, layOutGolf, siteGolf } from "./special/golf";
+import { cemeteryTrees, siteCemeteries } from "./special/cemetery";
 import { distanceTransform, rasterizeRings } from "./raster";
 import { M } from "./dmath";
 
@@ -150,6 +152,26 @@ export const STAGES: readonly Stage[] = [
         const t = c.terrain!, held = rasterizeRings([site], t.cols, t.rows, t.cellM);
         for (let k = 0; k < held.length; k++) if (held[k] && t.water[k] === WATER.land) c.zoning.zone[k] = ZONE.campus;
       }
+      // Then a golf course takes a superblock towards the edge of town (zoned as open space).
+      const primary = ctx.scratch.primary!;
+      const onArterial = (p: P2) => primary.edgesNear(p[0] - 40, p[1] - 40, p[0] + 40, p[1] + 40).some((k) => {
+        const e = primary.edges[k];
+        if (e.cls !== "arterial") return false;
+        const a = primary.nodes[e.a], b = primary.nodes[e.b];
+        return distToSegment(p, [a.x, a.y], [b.x, b.y]) < ROAD_SPECS.arterial.rightOfWayM / 2 + 6;
+      });
+      const golfSite = siteGolf(primary, c.terrain!, c.zoning, c.density!, ctx.params, ctx.rng("golf"), ot ? (x, y) => insideOldTown(ot, x, y) : undefined);
+      // The first site that takes the whole course, else the one that took the most holes.
+      c.golf = null;
+      for (const ring of golfSite?.rings ?? []) {
+        const course = layOutGolf(ring, golfSite!.holes, [centre.x, centre.y], onArterial, ctx.rng("golf-layout"));
+        if (course && course.holes.length > (c.golf?.holes.length ?? 0)) c.golf = course;
+        if (c.golf?.holes.length === golfSite!.holes) break;
+      }
+      if (c.golf) {
+        const t = c.terrain!, held = rasterizeRings([c.golf.site], t.cols, t.rows, t.cellM);
+        for (let k = 0; k < held.length; k++) if (held[k] && t.water[k] === WATER.land) c.zoning.zone[k] = ZONE.park;
+      }
     },
   },
   {
@@ -161,7 +183,7 @@ export const STAGES: readonly Stage[] = [
       const g = buildLocalStreets(
         ctx.scratch.primary!, c.terrain!, c.density!, c.zoning!, c.bounds!, ctx.params, ctx.rng("local-streets"),
         {
-          blocked: barrierTest([...c.transport!.barriers, ...campusBarriers(c.campus ?? null)]),
+          blocked: barrierTest([...c.transport!.barriers, ...campusBarriers(c.campus ?? null), ...golfBarriers(c.golf ?? null)]),
           near: nearLinesTest(clearanceLines(c.transport!)),
           frontage: c.transport!.rail ? frontageLines(c.transport!.rail) : [],
           oldTown: c.oldTown,
@@ -189,7 +211,7 @@ export const STAGES: readonly Stage[] = [
         return zz === ZONE.industrial ? 150 : zz === ZONE.commercial ? 90 : EDGE_LOT_DEPTH_M;
       };
       // The market square is paved open space, not lots.
-      const held = [...c.transport!.reserved, ...(c.oldTown ? [c.oldTown.square] : []), ...(c.campus ? [grownSite(c.campus.site, 4)] : [])];
+      const held = [...c.transport!.reserved, ...(c.oldTown ? [c.oldTown.square] : []), ...(c.campus ? [grownSite(c.campus.site, 4)] : []), ...(c.golf ? [grownSite(c.golf.site, 4)] : [])];
       c.blocks = buildBlocks(ctx.scratch.streets!, held, c.bounds!, edgeDepth);
       // Lots carved beside the tracks or the airfield take the neighbouring district's zone
       // (industry if there is none): the transport zone itself holds no private lots.
@@ -236,6 +258,7 @@ export const STAGES: readonly Stage[] = [
       const more = (api: SiteApi) => {
         siteSchools(api, c.parcels!, ctx.params, peopleAt, ctx.rng("schools"));
         siteServices(api, c.parcels!, ctx.params, { onArterial, heightAt: (p) => heightAt(t, p[0], p[1]), centre: [centre.x, centre.y], bounds: c.bounds! }, ctx.rng("services"));
+        siteCemeteries(api, c.parcels!, ctx.params, [centre.x, centre.y], ctx.rng("cemeteries"));
       };
       const sites = siteLandmarks(c.blocks, c.parcels, c.interchanges ?? [], ctx.params, [centre.x, centre.y], ctx.rng, plantSite, more);
       c.parcels = sites.parcels;
@@ -266,7 +289,7 @@ export const STAGES: readonly Stage[] = [
         const k = (ctx.params.population - beds) / ctx.params.population;
         for (const h of houses) h.residents *= k;
       }
-      c.buildings = [...houses, ...(ctx.scratch.landmarkBuildings ?? []), ...(c.campus?.buildings ?? []), ...transportBuildings(c.transport!)];
+      c.buildings = [...houses, ...(ctx.scratch.landmarkBuildings ?? []), ...(c.campus?.buildings ?? []), ...(c.golf?.buildings ?? []), ...transportBuildings(c.transport!)];
     },
   },
   {
@@ -275,11 +298,12 @@ export const STAGES: readonly Stage[] = [
     weight: 2,
     run: (ctx) => {
       const c = ctx.city;
-      const { paths, ponds, trees } = buildParks(c.parcels!, ctx.rng("parks"));
+      const { paths, ponds, trees } = buildParks(c.parcels!, ctx.rng("parks"), new Set((c.landmarks ?? []).map((l) => l.parcel)));
       c.parks = { paths, ponds };
       const t = c.terrain!, z = c.zoning!;
       const zoneAt = (x: number, y: number) => z.zone[cellIndex(t, x, y)];
-      const all = [...trees, ...buildCityTrees(c.roads!, c.parcels!, c.buildings!, zoneAt, ctx.rng("trees")), ...plazaTrees(c.landmarks ?? [], c.buildings!, ctx.rng("plaza-trees")), ...campusTrees(c.campus ?? null, ctx.scratch.streets!)];
+      const all = [...trees, ...buildCityTrees(c.roads!, c.parcels!, c.buildings!, zoneAt, ctx.rng("trees")), ...plazaTrees(c.landmarks ?? [], c.buildings!, ctx.rng("plaza-trees")), ...campusTrees(c.campus ?? null, ctx.scratch.streets!),
+        ...cemeteryTrees(c.landmarks ?? [], c.buildings!, ctx.rng("cemetery-trees")), ...treesClearOfStreets(c.golf?.trees ?? [], ctx.scratch.streets!)];
       const held = heldTest(c.transport!.reserved);
       c.trees = all.filter((tr) => !held(tr.x, tr.y));
     },

@@ -9,6 +9,7 @@ import type { P2 } from "../gen/geom";
 import type { Landmark } from "../gen/special/landmarks";
 import type { Campus } from "../gen/special/campus";
 import { TRACK_R_M, TRACK_STRAIGHT_M, oval } from "../gen/special/campus";
+import type { GolfCourse } from "../gen/special/golf";
 
 const PATH = 0xd9ccb0, POND = 0x7fb2d9, SHORE = 0x5f8fb5;
 const CANOPY = [0x4f7a3a, 0x5d8a44, 0x46703a, 0x6a9450];
@@ -220,6 +221,7 @@ function extents(ring: P2[], u: P2): { c: P2; hl: number; hw: number } {
  * blacktop, the running track, soccer pitches, ball diamonds, tennis courts, car parks). */
 export function buildLandmarkGround(landmarks: Landmark[]): THREE.Group {
   const plaza: number[] = [], grass: number[] = [], lines: number[] = [], yard: number[] = [], coal: number[] = [];
+  const drive: number[] = [];
   const lawn: number[] = [], top: number[] = [], court: number[] = [], track: number[] = [], dirt: number[] = [], outfield: number[] = [], infield: number[] = [], chalk: number[] = [], lot: number[] = [];
   const fillRing = (ring: P2[], z: number, out: number[]) => {
     const contour = ring.map(([x, y]) => new THREE.Vector2(x, y));
@@ -231,6 +233,8 @@ export function buildLandmarkGround(landmarks: Landmark[]): THREE.Group {
     const Zg = school ? SZ.grass : LZ.grass, Zl = school ? SZ.lines : LZ.lines;
     // Their car parks are asphalt at lawn level, cut out of the lawn.
     if (school) for (const r of l.parking) fillRing(r, SZ.lawn, lot);
+    // Drives (a cemetery's).
+    for (const p of l.paths ?? []) ribbon(p.path, p.widthM / 2, SZ.surface, drive);
     for (const g of l.ground) {
       if (g.kind === "plaza") { fillRing(g.ring, LZ.plaza, plaza); continue; }
       if (g.kind === "yard") { fillRing(g.ring, LZ.plaza, yard); continue; }
@@ -243,6 +247,7 @@ export function buildLandmarkGround(landmarks: Landmark[]): THREE.Group {
         continue;
       }
       if (g.kind === "blacktop") { fillRing(g.ring, SZ.surface, top); continue; }
+      if (g.kind === "graves") continue; // headstones: see buildGraveStones
       if (g.kind === "apron") { fillRing(g.ring, school ? SZ.surface : LZ.plaza, plaza); continue; }
       const u = g.dir ?? [1, 0], n: P2 = [-u[1], u[0]];
       const { c, hl: el, hw: ew } = extents(g.ring, u);
@@ -340,7 +345,7 @@ export function buildLandmarkGround(landmarks: Landmark[]): THREE.Group {
   group.add(
     mesh(lawn, SCHOOL_LAWN), mesh(top, BLACKTOP), mesh(lot, ASPHALT), mesh(court, COURT), mesh(track, TRACK),
     mesh(plaza, PLAZA), mesh(grass, FIELD_GRASS), mesh(outfield, OUTFIELD), mesh(lines, FIELD_LINE),
-    mesh(dirt, DIRT), mesh(infield, OUTFIELD), mesh(chalk, FIELD_LINE), mesh(yard, 0xb9b6ad), mesh(coal, 0x3a3835),
+    mesh(dirt, DIRT), mesh(infield, OUTFIELD), mesh(chalk, FIELD_LINE), mesh(yard, 0xb9b6ad), mesh(coal, 0x3a3835), mesh(drive, ASPHALT),
   );
   return group;
 }
@@ -405,5 +410,110 @@ export function buildCampusGround(campus: Campus | null): THREE.Group {
     }
   }
   group.add(mesh(lawn, CAMPUS_LAWN), mesh(quad, CAMPUS_QUAD), mesh(lot, LOT), mesh(track, TRACK), mesh(grass, FIELD_GRASS), mesh(walk, CAMPUS_WALK), mesh(lines, FIELD_LINE));
+  return group;
+}
+
+/** Headstones of a cemetery's burial sections: rows 3.3 m apart across the section's direction,
+ * stones 1.5 m apart along each row (one per plot). Some sections are nearly full and some
+ * half empty, with gaps where plots are still unsold; a few stones are taller monuments. */
+const ROW_M = 3.3, PLOT_M = 1.5;
+const STONE = [0xb8b6b0, 0xa9a7a2, 0xc9c6bf, 0x8f8c88, 0xd6d2ca, 0xa39189];
+export function buildGraveStones(landmarks: Landmark[]): THREE.Group {
+  const group = new THREE.Group();
+  const geo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0, 0.5);
+  const mat = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), z = new THREE.Vector3(0, 0, 1), c = new THREE.Color();
+  const hash = (a: number, b: number, k: number) => {
+    let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(k | 0, 2246822519);
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  };
+  landmarks.forEach((l, li) => {
+    const sections = l.ground.filter((g) => g.kind === "graves");
+    if (!sections.length) return;
+    const stones: { x: number; y: number; w: number; d: number; h: number; a: number; col: number }[] = [];
+    sections.forEach((g, si) => {
+      const u = g.dir ?? [1, 0], n: P2 = [-u[1], u[0]];
+      const { c: o, hl, hw } = extents(g.ring, u);
+      const fill = 0.45 + 0.5 * hash(li, si, 7);
+      const angle = Math.atan2(u[1], u[0]);
+      for (let j = Math.ceil(-hw / ROW_M); j * ROW_M <= hw; j++) {
+        for (let i = Math.ceil(-hl / PLOT_M); i * PLOT_M <= hl; i++) {
+          // Unsold stretches come in runs along the rows.
+          if (hash(Math.floor(i / 6), j, si * 31 + li) > fill || hash(i, j, si * 17 + li) < 0.08) continue;
+          const x = o[0] + u[0] * i * PLOT_M + n[0] * j * ROW_M, y = o[1] + u[1] * i * PLOT_M + n[1] * j * ROW_M;
+          if (!inside([x, y], g.ring) || !inside([x + n[0] * 1.6, y + n[1] * 1.6], g.ring) || !inside([x - n[0] * 1.6, y - n[1] * 1.6], g.ring)) continue;
+          const r = hash(i, j, si + li * 101);
+          const tall = r < 0.06;
+          stones.push({
+            x, y, w: tall ? 0.6 : 0.75 + 0.2 * r, d: tall ? 0.6 : 0.2, h: tall ? 1.6 + r * 4 : 0.6 + 0.4 * hash(j, i, 3),
+            a: angle + (hash(i, j, 99) - 0.5) * 0.08, col: STONE[Math.floor(hash(j, i, si) * STONE.length)],
+          });
+        }
+      }
+    });
+    if (!stones.length) return;
+    const m = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial(), stones.length);
+    stones.forEach((st, k) => {
+      q.setFromAxisAngle(z, st.a);
+      mat.compose(p.set(st.x, st.y, 0.05), q, s.set(st.w, st.d, st.h));
+      m.setMatrixAt(k, mat);
+      m.setColorAt(k, c.setHex(st.col, THREE.SRGBColorSpace));
+    });
+    m.castShadow = true;
+    m.computeBoundingSphere();
+    group.add(m);
+  });
+  return group;
+}
+
+function inside(p: P2, ring: P2[]): boolean {
+  let inn = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[i], b = ring[j];
+    if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0]) inn = !inn;
+  }
+  return inn;
+}
+
+/** Golf course ground, layered from the rough up (2.5 cm apart, as school grounds): driving
+ * range, fairways, the car park, tees, collars and greens, then bunkers and ponds, cart paths on
+ * top; and the flagsticks. */
+const GZ = { rough: 0.03, range: 0.055, fairway: 0.08, parking: 0.08, tee: 0.105, fringe: 0.105, green: 0.13, bunker: 0.155, water: 0.155, path: 0.18 };
+const GOLF: Record<string, number> = {
+  rough: 0x86ad66, range: 0xa3cf7a, fairway: 0x9dcf6f, parking: 0x8f9296, tee: 0x93cc6a, fringe: 0x8ac463, green: 0x6cbd55,
+  bunker: 0xe9ddb3, water: POND, path: 0xe4dfd4,
+};
+export function buildGolfGround(golf: GolfCourse | null): THREE.Group {
+  const group = new THREE.Group();
+  if (!golf) return group;
+  const layers: Record<string, number[]> = {};
+  const out = (k: string) => (layers[k] ??= []);
+  for (const g of golf.ground) {
+    const contour = g.ring.map(([x, y]) => new THREE.Vector2(x, y));
+    const z = GZ[g.kind];
+    for (const t of THREE.ShapeUtils.triangulateShape(contour, [])) for (const k of t) out(g.kind).push(g.ring[k][0], g.ring[k][1], z);
+    if (g.kind === "water") ribbon([...g.ring, g.ring[0]], 0.6, z + 0.004, out("shore"));
+    if (g.kind === "bunker") ribbon([...g.ring, g.ring[0]], 0.35, z + 0.004, out("lip"));
+  }
+  for (const p of golf.paths) ribbon(p.path, p.widthM / 2, GZ.path, out(p.widthM > 4 ? "drive" : "path"));
+  const colour: Record<string, number> = { ...GOLF, shore: SHORE, lip: 0xd2c391, drive: 0x8f9296 };
+  for (const [k, pos] of Object.entries(layers)) group.add(mesh(pos, colour[k]));
+  // Flagsticks: a 2.2 m white pole with a small red flag.
+  const pole: number[] = [], flag: number[] = [];
+  for (const [x, y] of golf.pins) {
+    const r = 0.06;
+    for (let k = 0; k < 4; k++) {
+      const a0 = (k / 4) * Math.PI * 2, a1 = ((k + 1) / 4) * Math.PI * 2;
+      const p0 = [x + Math.cos(a0) * r, y + Math.sin(a0) * r], p1 = [x + Math.cos(a1) * r, y + Math.sin(a1) * r];
+      pole.push(p0[0], p0[1], 0.13, p1[0], p1[1], 0.13, p1[0], p1[1], 2.2, p0[0], p0[1], 0.13, p1[0], p1[1], 2.2, p0[0], p0[1], 2.2);
+    }
+    flag.push(x, y, 2.2, x + 0.9, y, 1.95, x, y, 1.7, x, y, 2.2, x, y, 1.7, x + 0.9, y, 1.95);
+  }
+  const mk = (pos: number[], color: number) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: new THREE.Color().setHex(color, THREE.SRGBColorSpace), side: THREE.DoubleSide }));
+  };
+  if (pole.length) group.add(mk(pole, 0xf4f4f0), mk(flag, 0xd8322a));
   return group;
 }

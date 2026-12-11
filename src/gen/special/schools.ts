@@ -258,6 +258,9 @@ export function catchments(pts: P2[], w: number[], k: number, iterations = 15): 
 }
 
 /** Sites the town's schools on free blocks (see the header). `peopleAt` gives residents per m². */
+/** Least distance between two schools of the same level, m. */
+const MIN_APART_M = 500;
+
 export function siteSchools(api: SiteApi, parcels: Parcel[], params: CityParams, peopleAt: (p: P2) => number, rng: Rng): void {
   const homes = parcels.filter((p) => HOME_ZONES.has(p.zone));
   const pts = homes.map((p) => ringCentroid(p.outer));
@@ -267,6 +270,8 @@ export function siteSchools(api: SiteApi, parcels: Parcel[], params: CityParams,
   for (const level of ["high", "middle", "elementary"] as SchoolLevel[]) {
     const [minM2, maxM2] = BLOCK_M2[level];
     const centres = catchments(pts, w, counts[level]);
+    // Schools of a level keep at least 500 m apart, however the catchments fall.
+    const placed: P2[] = [];
     for (const c of centres) {
       const cands = api.blocksFor(minM2, maxM2, SCHOOL_ZONES, 0.7)
         .map((b) => { const q = ringCentroid(b.outer); return { b, d: M.hypot(q[0] - c[0], q[1] - c[1]) }; })
@@ -277,8 +282,9 @@ export function siteSchools(api: SiteApi, parcels: Parcel[], params: CityParams,
         for (const { b } of cands) {
           const zone = api.zoneOf(b);
           const plan = layOutSchool(b, level, zone === ZONE.rural ? ZONE.suburban : zone, rng, strict);
-          if (!plan) continue;
+          if (!plan || placed.some((q) => M.hypot(q[0] - plan.label[0], q[1] - plan.label[1]) < MIN_APART_M)) continue;
           api.claim(b, plan);
+          placed.push(plan.label);
           break search;
         }
       }

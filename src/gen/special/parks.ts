@@ -40,11 +40,12 @@ export const STREET_TREE_SPACING_M = 11;
 const POND_MIN_PARK_M2 = 20_000;
 const GROVE_SPACING_M = 9;
 
-export function buildParks(parcels: Parcel[], rng: Rng): ParkFeatures & { trees: Tree[] } {
+/** `skip`: lots a landmark took (a cemetery on parkland lays out its own ground). */
+export function buildParks(parcels: Parcel[], rng: Rng, skip: Set<number> = new Set()): ParkFeatures & { trees: Tree[] } {
   const paths: P2[][] = [], ponds: Ring[] = [], trees: Tree[] = [];
   const noise = new Noise2D(rng);
-  for (const lot of parcels) {
-    if (lot.zone !== ZONE.park || lot.areaM2 < 3000) continue;
+  for (const [i, lot] of parcels.entries()) {
+    if (lot.zone !== ZONE.park || lot.areaM2 < 3000 || skip.has(i)) continue;
     const ring = lot.outer;
     const inside = (p: P2, margin: number) => pointInRing(p, ring) && edgeDistance(p, ring) >= margin;
     const pole = interiorPoint(ring);
