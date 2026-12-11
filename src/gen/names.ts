@@ -533,6 +533,7 @@ export function nameCity(city: City, rng: Rng): CityNames {
     places.push({ name, kind: "landmark", x: c[0], y: c[1], sizeM: 60 });
   }
   nameSchools(city, nm, cityName, places);
+  nameServices(city, nm, cityName, places);
   const exits = (city.interchanges ?? []).flatMap((ic) => ic.gores.map(([x, y]) => ({ exit: ic.exit, x, y })));
   return { city: cityName, streets, places, waterLines, exits };
 }
@@ -569,6 +570,29 @@ function nameSchools(city: City, nm: Namer, cityName: string, places: PlaceLabel
     } else continue;
     places.push({ name, kind: "landmark", x: l.x, y: l.y, sizeM: l.kind === "elementary" ? 90 : l.kind === "middle" ? 120 : 160 });
   }
+}
+
+/** The hospital (a medical center, a saint's or a family's memorial hospital), fire stations
+ * numbered outward from downtown (Station 1 is the central station) and water towers. */
+function nameServices(city: City, nm: Namer, cityName: string, places: PlaceLabel[]): void {
+  const centre = city.density.centres[0];
+  const ls = city.landmarks ?? [];
+  for (const l of ls.filter((q) => q.kind === "hospital")) {
+    const name = nm.pick([`${cityName} Regional Medical Center`, `St. ${nm.pick(["Mary's", "Joseph's", "Luke's", "Francis", "Vincent's", "Anthony's"])} Hospital`, `${nm.pick(SURNAMES)} Memorial Hospital`, `${cityName} General Hospital`]);
+    places.push({ name, kind: "landmark", x: l.x, y: l.y, sizeM: 200 });
+  }
+  const fire = ls.filter((q) => q.kind === "fire").sort((a, b) => M.hypot(a.x - centre.x, a.y - centre.y) - M.hypot(b.x - centre.x, b.y - centre.y));
+  fire.forEach((l, k) => places.push({ name: `Fire Station ${k + 1}`, kind: "landmark", x: l.x, y: l.y, sizeM: 40 }));
+  // The first water tower carries the town's name; others are told apart by their side of town.
+  const towerNames = new Set<string>();
+  ls.filter((q) => q.kind === "watertower").forEach((l, k) => {
+    const dx = l.x - centre.x, dy = l.y - centre.y;
+    const side = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "East" : "West") : dy > 0 ? "North" : "South";
+    let name = k === 0 ? `${cityName} Water Tower` : `${side} Side Water Tower`;
+    if (towerNames.has(name)) name = `${name} ${k + 1}`;
+    towerNames.add(name);
+    places.push({ name, kind: "landmark", x: l.x, y: l.y, sizeM: 20 });
+  });
 }
 
 /** Rivers along their course; lakes and the sea at their widest point. */

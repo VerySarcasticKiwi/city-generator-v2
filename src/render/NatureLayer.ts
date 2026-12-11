@@ -202,7 +202,6 @@ const SCHOOL_LAWN = 0x9cc283, BLACKTOP = 0x5e6266, COURT = 0x4a7f6c, DIRT = 0xc4
  * large fields with the 40 km deep depth buffer). */
 const LZ = { plaza: 0.062, grass: 0.063, lines: 0.066 };
 const SZ = { lawn: 0.055, surface: 0.08, grass: 0.105, lines: 0.13, dirt: 0.13, infield: 0.155, chalk: 0.18 };
-const SCHOOLS = new Set(["elementary", "middle", "high"]);
 
 /** Extent of a ring along `u` and across it, about its centroid. */
 function extents(ring: P2[], u: P2): { c: P2; hl: number; hw: number } {
@@ -227,9 +226,10 @@ export function buildLandmarkGround(landmarks: Landmark[]): THREE.Group {
     for (const t of THREE.ShapeUtils.triangulateShape(contour, [])) for (const k of t) out.push(ring[k][0], ring[k][1], z);
   };
   for (const l of landmarks) {
-    const school = SCHOOLS.has(l.kind);
+    // Sites laid out under a lawn (schools, the hospital) draw their own ground, layered higher.
+    const school = l.ground.some((g) => g.kind === "lawn");
     const Zg = school ? SZ.grass : LZ.grass, Zl = school ? SZ.lines : LZ.lines;
-    // School car parks are asphalt at lawn level, cut out of the lawn.
+    // Their car parks are asphalt at lawn level, cut out of the lawn.
     if (school) for (const r of l.parking) fillRing(r, SZ.lawn, lot);
     for (const g of l.ground) {
       if (g.kind === "plaza") { fillRing(g.ring, LZ.plaza, plaza); continue; }
@@ -243,6 +243,7 @@ export function buildLandmarkGround(landmarks: Landmark[]): THREE.Group {
         continue;
       }
       if (g.kind === "blacktop") { fillRing(g.ring, SZ.surface, top); continue; }
+      if (g.kind === "apron") { fillRing(g.ring, school ? SZ.surface : LZ.plaza, plaza); continue; }
       const u = g.dir ?? [1, 0], n: P2 = [-u[1], u[0]];
       const { c, hl: el, hw: ew } = extents(g.ring, u);
       const at = (su: number, sn: number): P2 => [c[0] + u[0] * su + n[0] * sn, c[1] + u[1] * su + n[1] * sn];
@@ -251,6 +252,17 @@ export function buildLandmarkGround(landmarks: Landmark[]): THREE.Group {
         const k: P2[] = [at(s0 - hl, -hw), at(s0 + hl, -hw), at(s0 + hl, hw), at(s0 - hl, hw)];
         for (let i = 0; i < 4; i++) seg(k[i], k[(i + 1) % 4], w, z, out);
       };
+      if (g.kind === "helipad") {
+        // Concrete pad with a white touchdown circle and the H.
+        fillRing(g.ring, SZ.surface, plaza);
+        const r = ew * 0.8;
+        const ring: P2[] = Array.from({ length: 33 }, (_, k) => at(r * Math.cos((k / 32) * Math.PI * 2), r * Math.sin((k / 32) * Math.PI * 2)));
+        ribbon(ring, 0.25, SZ.lines, lines);
+        seg(at(-3, -4), at(-3, 4), 0.9);
+        seg(at(3, -4), at(3, 4), 0.9);
+        seg(at(-3, 0), at(3, 0), 0.9);
+        continue;
+      }
       if (g.kind === "track") {
         fillRing(g.ring, SZ.surface, track);
         // Lane lines: ovals 1.22 m apart between the infield and the outside edge.

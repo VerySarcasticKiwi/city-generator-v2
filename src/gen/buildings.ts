@@ -27,6 +27,8 @@ export type BuildingKind =
   | "college" | "dorm"
   // Schools (special/schools.ts).
   | "school"
+  // Public services (special/services.ts): hospital, fire station, water tower.
+  | "hospital" | "fire" | "watertower"
   // Power plant halls, boilers, tanks and cooling towers; chimneys (plants and factories).
   | "plant" | "chimney"
   // Transport structures (special/structures.ts), not on private lots.

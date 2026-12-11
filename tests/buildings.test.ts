@@ -77,8 +77,8 @@ describe("buildings", () => {
 
   it("builds to scale", () => {
     for (const { p, c } of cities) {
-      // Chimneys, stacks and cooling towers have no storeys.
-      for (const b of c.buildings.filter((q) => q.kind !== "chimney" && q.kind !== "plant")) {
+      // Chimneys, stacks, cooling towers and water towers have no storeys.
+      for (const b of c.buildings.filter((q) => q.kind !== "chimney" && q.kind !== "plant" && q.kind !== "watertower")) {
         const per = b.heightM / b.floors;
         expect(per, tag(p)).toBeGreaterThanOrEqual(3);
         expect(per, tag(p)).toBeLessThanOrEqual(9);

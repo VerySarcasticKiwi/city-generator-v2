@@ -17,11 +17,13 @@ import { buildParcels, OLD_TOWN_LOT, PARCEL_RULES } from "./parcels";
 import { buildBuildings, pointInRing, type Building } from "./buildings";
 import { addChurches, addFactories, addGarages, plazaTrees, rehouse, siteLandmarks, type SiteApi } from "./special/landmarks";
 import { siteSchools } from "./special/schools";
+import { siteServices } from "./special/services";
 import { distToSegment, type P2, type Ring } from "./geom";
 import { buildCityTrees, buildParks } from "./special/parks";
 import { WATER } from "./terrain";
 import { ZONE } from "./zoning";
-import { cellIndex } from "./roads/field";
+import { cellIndex, heightAt } from "./roads/field";
+import { ROAD_SPECS } from "./roads/classes";
 import { barrierTest, buildTransport, clearanceLines, nearLinesTest } from "./special/transport";
 import { frontageLines } from "./special/rail";
 import { nameCity } from "./names";
@@ -223,8 +225,19 @@ export const STAGES: readonly Stage[] = [
       // Schools by catchment, on blocks the big landmarks left free.
       const cellM2 = t.cellM * t.cellM;
       const peopleAt = (p: P2) => c.density!.people[cellIndex(t, p[0], p[1])] / cellM2;
-      const schools = (api: SiteApi) => siteSchools(api, c.parcels!, ctx.params, peopleAt, ctx.rng("schools"));
-      const sites = siteLandmarks(c.blocks, c.parcels, c.interchanges ?? [], ctx.params, [centre.x, centre.y], ctx.rng, plantSite, schools);
+      // Then the hospital (on an arterial), fire stations (coverage) and water towers (high ground).
+      const streets = ctx.scratch.streets!;
+      const onArterial = (p: P2) => streets.edgesNear(p[0] - 30, p[1] - 30, p[0] + 30, p[1] + 30).some((k) => {
+        const e = streets.edges[k];
+        if (e.cls !== "arterial") return false;
+        const a = streets.nodes[e.a], b = streets.nodes[e.b];
+        return distToSegment(p, [a.x, a.y], [b.x, b.y]) < ROAD_SPECS.arterial.rightOfWayM / 2 + 3;
+      });
+      const more = (api: SiteApi) => {
+        siteSchools(api, c.parcels!, ctx.params, peopleAt, ctx.rng("schools"));
+        siteServices(api, c.parcels!, ctx.params, { onArterial, heightAt: (p) => heightAt(t, p[0], p[1]), centre: [centre.x, centre.y], bounds: c.bounds! }, ctx.rng("services"));
+      };
+      const sites = siteLandmarks(c.blocks, c.parcels, c.interchanges ?? [], ctx.params, [centre.x, centre.y], ctx.rng, plantSite, more);
       c.parcels = sites.parcels;
       c.landmarks = sites.landmarks;
       ctx.scratch.landmarkBuildings = sites.buildings;

@@ -27,7 +27,7 @@ import type { Tree } from "./parks";
 import { ZONE } from "../zoning";
 import { M } from "../dmath";
 
-export type LandmarkKind = "mall" | "stadium" | "arena" | "theatre" | "plant" | SchoolLevel;
+export type LandmarkKind = "mall" | "stadium" | "arena" | "theatre" | "plant" | SchoolLevel | "hospital" | "fire" | "watertower";
 /** Schools (special/schools.ts). */
 export type SchoolLevel = "elementary" | "middle" | "high";
 
@@ -35,7 +35,7 @@ export type SchoolLevel = "elementary" | "middle" | "high";
  * lawn, blacktop, a running track, soccer pitches, ball diamonds and tennis courts. */
 export interface LandmarkGround {
   ring: Ring;
-  kind: "field" | "plaza" | "yard" | "coal" | "lawn" | "blacktop" | "track" | "pitch" | "diamond" | "courts";
+  kind: "field" | "plaza" | "yard" | "coal" | "lawn" | "blacktop" | "track" | "pitch" | "diamond" | "courts" | "apron" | "helipad";
   /** For a field, pitch or courts, the direction of the long axis; for a diamond, from home plate
    * towards centre field (whose ring starts at home plate) (unit). */
   dir?: P2;
@@ -99,6 +99,10 @@ export interface SiteApi {
   zoneOf: (b: Block) => number;
   /** Takes a block for a landmark laid out on it. */
   claim: (b: Block, plan: Plan) => void;
+  /** Whether lot i is still free for a single-lot landmark. */
+  lotFree: (i: number) => boolean;
+  /** Takes lot i for a landmark laid out on it (its zone is kept). */
+  claimLot: (i: number, plan: Plan) => void;
 }
 
 /** Sites the town's block landmarks (a mall by a freeway exit; a stadium or an arena; a
@@ -119,7 +123,7 @@ export function siteLandmarks(
   const used = new Set<number>();
   /** Blocks of the right size whose lots are mostly in the given zones. */
   const blocksFor = (minM2: number, maxM2: number, zones: Set<number>, share = 0.8) => blocks.filter((b) => {
-    if (b.edge || used.has(b.id) || b.areaM2 < minM2 || b.areaM2 > maxM2) return false;
+    if (b.edge || used.has(b.id) || lotBlocks.has(b.id) || b.areaM2 < minM2 || b.areaM2 > maxM2) return false;
     const lots = byBlock.get(b.id) ?? [];
     if (!lots.length) return false;
     const area = lots.reduce((s, i) => s + parcels[i].areaM2, 0);
@@ -128,6 +132,9 @@ export function siteLandmarks(
   });
   const fromCentre = (b: Block) => { const c = ringCentroid(b.outer); return M.hypot(c[0] - centre[0], c[1] - centre[1]); };
   const plans: { b: Block; plan: Plan }[] = [];
+  /** Landmarks on a single existing lot (a fire station), by lot index, and the blocks they are in. */
+  const lotPlans: { lot: number; plan: Plan }[] = [];
+  const lotBlocks = new Set<number>();
   const place = (cands: Candidate[], lay: (b: Block) => Plan | null) => {
     cands.sort((p, q) => p.score - q.score || p.b.id - q.b.id);
     for (const { b } of cands) {
@@ -198,11 +205,18 @@ export function siteLandmarks(
       for (const i of byBlock.get(b.id) ?? []) area.set(parcels[i].zone, (area.get(parcels[i].zone) ?? 0) + parcels[i].areaM2);
       return [...area].sort((p, q) => q[1] - p[1] || p[0] - q[0])[0]?.[0] ?? ZONE.resLow;
     };
-    more({ blocksFor, zoneOf, claim: (b, plan) => { used.add(b.id); plans.push({ b, plan }); } });
+    const taken = new Set<number>();
+    more({
+      blocksFor, zoneOf, claim: (b, plan) => { used.add(b.id); plans.push({ b, plan }); },
+      lotFree: (i) => !used.has(parcels[i].block) && !taken.has(i),
+      claimLot: (i, plan) => { taken.add(i); lotBlocks.add(parcels[i].block); lotPlans.push({ lot: i, plan }); },
+    });
   }
 
-  if (!plans.length) return { landmarks: [], parcels, buildings: [] };
-  const kept = parcels.filter((p) => !used.has(p.block));
+  if (!plans.length && !lotPlans.length) return { landmarks: [], parcels, buildings: [] };
+  const newIndex = new Map<number, number>();
+  const kept: Parcel[] = [];
+  parcels.forEach((p, i) => { if (!used.has(p.block)) { newIndex.set(i, kept.length); kept.push(p); } });
   const landmarks: Landmark[] = [];
   const buildings: Building[] = [];
   for (const { b, plan } of plans) {
@@ -219,6 +233,16 @@ export function siteLandmarks(
       });
     }
     landmarks.push({ kind: plan.kind, site: b.outer, parking: plan.parking, ground: plan.ground, dir: plan.dir, parcel, x: plan.label[0], y: plan.label[1] });
+  }
+  for (const { lot, plan } of lotPlans) {
+    const parcel = newIndex.get(lot)!;
+    for (const part of plan.parts) {
+      buildings.push({
+        outer: part.ring, kind: part.kind, roof: part.roof ?? "flat", floors: part.floors, heightM: part.heightM,
+        residents: 0, parcel, zone: kept[parcel].zone, footprintM2: Math.abs(ringArea(part.ring)), ...part.extra,
+      });
+    }
+    landmarks.push({ kind: plan.kind, site: kept[parcel].outer, parking: plan.parking, ground: plan.ground, dir: plan.dir, parcel, x: plan.label[0], y: plan.label[1] });
   }
   return { landmarks, parcels: kept, buildings };
 }

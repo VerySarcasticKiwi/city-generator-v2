@@ -112,7 +112,9 @@ describe("churches", () => {
 describe("parking garages", () => {
   it("stand downtown in towns of 25,000 or more, 4 to 7 decks, and everyone is still housed", () => {
     for (const { p, c } of cities) {
-      const g = c.buildings.filter((b) => b.kind === "garage");
+      // Downtown garages (the hospital's own parking structure is on its campus).
+      const sites = new Set(c.landmarks.map((l) => l.parcel));
+      const g = c.buildings.filter((b) => b.kind === "garage" && !sites.has(b.parcel));
       if (c.params.population < 25_000) { expect(g, tag(p)).toHaveLength(0); continue; }
       expect(g.length, tag(p)).toBeGreaterThanOrEqual(1);
       expect(g.length, tag(p)).toBeLessThanOrEqual(Math.round(c.params.population / 25_000));
