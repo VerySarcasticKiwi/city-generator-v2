@@ -7,7 +7,7 @@ import { heightAt, isWater } from "../src/gen/roads/field";
 import { ZONE } from "../src/gen/zoning";
 import { FRONTAGE_OFFSET_M, RAIL_MAX_GRADE, RAIL_MIN_RADIUS_M, STATION_PLAZA_DEPTH_M, radius3 } from "../src/gen/special/rail";
 import { CLEARANCE_M } from "../src/gen/roads/local";
-import { RUNWAY_MAX_GRADE, airportLayout } from "../src/gen/special/airport";
+import { AIRPORT_MIN_POPULATION, RUNWAY_MAX_GRADE, airportLayout } from "../src/gen/special/airport";
 import { WATER } from "../src/gen/terrain";
 
 const CASES: Partial<CityParams>[] = [
@@ -154,6 +154,11 @@ describe("airport", () => {
 
   it("is placed in at least one test city", () => {
     expect(withAirport.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("is only built for towns of 35,000 or more", () => {
+    for (const { p, c } of cities) if (c.params.population < AIRPORT_MIN_POPULATION) expect(c.transport.airport, tag(p)).toBeNull();
+    expect(AIRPORT_MIN_POPULATION).toBe(35_000);
   });
 
   it("has a runway to scale for the population", () => {

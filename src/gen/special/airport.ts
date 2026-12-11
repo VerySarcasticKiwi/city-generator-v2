@@ -1,5 +1,6 @@
 /** Municipal airport: a single runway with a parallel taxiway, apron, terminal and hangars.
  *
+ * Only towns of 35,000 or more get one; smaller towns use a neighbouring city's.
  * Sizes follow FAA Advisory Circular 150/5300-13B: a 2,000 m × 45 m runway (aircraft design group
  * III, regional jets) for towns of 30,000 or more, otherwise a 1,200 m × 30 m general-aviation strip.
  * Runway-to-taxiway separation 120 m (group II) or 180 m (group III, rounded up), taxiways 23 m
@@ -20,6 +21,8 @@ import type { RailPoint } from "./rail";
 import { M } from "../dmath";
 
 export const RUNWAY_MAX_GRADE = 0.015;
+/** Smaller towns use a neighbouring city's airport. */
+export const AIRPORT_MIN_POPULATION = 35_000;
 
 export interface Airport {
   /** Runway centreline, threshold to threshold. */
@@ -124,6 +127,7 @@ export interface AirportResult {
 export function buildAirport(
   t: Terrain, d: DensityField, g: RoadGraph, bounds: Bounds, population: number, rail: RailPoint[], rng: Rng,
 ): AirportResult | null {
+  if (population < AIRPORT_MIN_POPULATION) return null;
   const lay = airportLayout(population);
   const W = bounds.widthM, H = bounds.heightM;
   const centre = d.centres[0];
