@@ -14,6 +14,7 @@ import { buildLocalStreets } from "./roads/local";
 import type { RoadGraph } from "./roads/graph";
 import { EDGE_LOT_DEPTH_M, buildBlocks } from "./blocks";
 import { waterPolygons, type WaterPolygon } from "./waterOutline";
+import { planBuses } from "./special/buses";
 import { MARINA_MIN_POPULATION, promenadeTrees, siteBeaches, siteMarina, sitePromenades } from "./special/waterfront";
 import { buildParcels, OLD_TOWN_LOT, PARCEL_RULES } from "./parcels";
 import { buildBuildings, pointInRing, type Building } from "./buildings";
@@ -374,6 +375,15 @@ export const STAGES: readonly Stage[] = [
     weight: 1,
     run: (ctx) => {
       ctx.city.names = nameCity(ctx.city as City, ctx.rng("names"));
+    },
+  },
+  {
+    id: "buses",
+    label: "Planning bus routes",
+    weight: 1,
+    run: (ctx) => {
+      const c = ctx.city;
+      c.buses = allows(ctx.params, "buses") ? planBuses(c as City, ctx.rng("buses")) : { routes: [], stops: [] };
     },
   },
   {

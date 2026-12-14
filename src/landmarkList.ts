@@ -9,6 +9,7 @@ import { GOLF_9_MIN_POPULATION } from "./gen/special/golf";
 import { ARENA_MIN_POPULATION, GARAGE_MIN_POPULATION, MALL_MIN_POPULATION, PLANT_MIN_POPULATION, THEATRE_MIN_POPULATION } from "./gen/special/landmarks";
 import { HOSPITAL_MIN_POPULATION, WATER_TOWER_MIN_POPULATION } from "./gen/special/services";
 import { MARINA_MIN_POPULATION } from "./gen/special/waterfront";
+import { BUS_MIN_POPULATION } from "./gen/special/buses";
 
 export interface LandmarkEntry {
   id: LandmarkId;
@@ -24,6 +25,7 @@ export interface LandmarkEntry {
 
 export const LANDMARKS: readonly LandmarkEntry[] = [
   { id: "airport", label: "Airport", group: "Transport", minPopulation: AIRPORT_MIN_POPULATION, note: "Needs about 2.5 km of flat, dry land 2 to 6 km from downtown." },
+  { id: "buses", label: "Bus routes and stops", group: "Transport", minPopulation: BUS_MIN_POPULATION },
   { id: "port", label: "Port", group: "Transport", water: ["coast", "lake"], note: "Needs a coast or a lake with flat shore land." },
   { id: "schools", label: "Schools", group: "Public services", note: "Elementary schools in every town; a high school from 4,000 people, middle schools from 12,000." },
   { id: "hospital", label: "Hospital", group: "Public services", minPopulation: HOSPITAL_MIN_POPULATION },

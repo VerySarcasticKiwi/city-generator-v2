@@ -24,6 +24,8 @@ import { texture, TILE, windowMask } from "./textures";
 import { buildLightLayer, litWindows, nightLights, type WindowUniforms } from "./night";
 import { overlayImage, type OverlayImage, type OverlayKind } from "./overlays";
 import { buildRoadOverlay, overlayClassesIn, type RoadOverlay } from "./roadOverlay";
+import { buildBusOverlay, routeColor, type BusOverlay } from "./busOverlay";
+import { buildBusLayer, BUS_STOPS_MAX_MPP } from "./BusLayer";
 import { canvasMeasure, drawLabels, layoutLabels } from "./labels";
 import { ringCentroid, type P2 } from "../gen/geom";
 import { insideOldTown } from "../gen/oldtown";
@@ -63,6 +65,10 @@ export class MapView {
   private cityGroup = new THREE.Group();
   private overlayMesh: THREE.Mesh | null = null;
   private roadOverlay: RoadOverlay | null = null;
+  private busOverlay: BusOverlay | null = null;
+  private busStops2d: THREE.Group | null = null;
+  private busStops3d: THREE.Group | null = null;
+  private busStops: THREE.Group | null = null;
   private lotLines: THREE.LineSegments | null = null;
   private buildingLines: THREE.LineSegments | null = null;
   private buildings2d: THREE.Group | null = null;
@@ -230,6 +236,11 @@ export class MapView {
       this.port2d = port.flat2d;
       this.cityGroup.add(port.group);
     }
+    const bus = buildBusLayer(city.buses?.stops ?? []);
+    this.busStops = bus.group;
+    this.busStops2d = bus.flat2d;
+    this.busStops3d = bus.solid3d;
+    this.cityGroup.add(bus.group);
     const bl = buildBuildingLayer(city.buildings);
     this.buildingLines = bl.outlines;
     this.buildings2d = bl.group;
@@ -250,6 +261,8 @@ export class MapView {
     this.overlayMesh = null; // disposed with the group; the caller re-applies the overlay
     this.roadOverlay?.dispose();
     this.roadOverlay = null;
+    this.busOverlay?.dispose();
+    this.busOverlay = null;
     this.buildMarkers();
     this.applyMode();
     this.fit();
@@ -304,6 +317,8 @@ export class MapView {
       this.cityGroup.add(this.port3d);
     }
     if (this.port3d) this.port3d.visible = is3d;
+    if (this.busStops2d) this.busStops2d.visible = !is3d;
+    if (this.busStops3d) this.busStops3d.visible = is3d;
     if (this.port2d) this.port2d.visible = !is3d;
     if (this.trees2d) this.trees2d.visible = !is3d;
     if (this.buildings3d) this.buildings3d.visible = is3d;
@@ -413,6 +428,23 @@ export class MapView {
       this.roadOverlay.dispose();
       this.roadOverlay = null;
     }
+    if (this.busOverlay) {
+      this.cityGroup.remove(this.busOverlay.group);
+      this.busOverlay.dispose();
+      this.busOverlay = null;
+    }
+    if (this.city && kind === "buses") {
+      const t = this.city.terrain;
+      const buses = this.city.buses ?? { routes: [], stops: [] };
+      this.busOverlay = buildBusOverlay(buses, t.cols * t.cellM, t.rows * t.cellM);
+      this.busOverlay.setMpp(this.state.mpp);
+      this.cityGroup.add(this.busOverlay.group);
+      this.requestRender();
+      return {
+        pixels: new Uint8ClampedArray(0), max: 0, unit: "", title: buses.routes.length ? `Bus routes (${buses.stops.length} stops)` : "Bus routes (none in towns under 5,000)",
+        categories: buses.routes.map((r) => ({ label: `${r.number}  ${r.name}`, color: routeColor(r.number), note: `${(r.lengthM / 1000).toFixed(1)} km, ${r.stops.length} stops`, linePx: 4 })),
+      };
+    }
     if (this.city && kind === "roads") {
       const t = this.city.terrain;
       this.roadOverlay = buildRoadOverlay(this.city.roads, t.cols * t.cellM, t.rows * t.cellM);
@@ -429,7 +461,7 @@ export class MapView {
       return null;
     }
     const t = this.city.terrain;
-    const img = overlayImage(this.city, kind as Exclude<OverlayKind, "none" | "roads">);
+    const img = overlayImage(this.city, kind as Exclude<OverlayKind, "none" | "roads" | "buses">);
     const tex = new THREE.DataTexture(img.pixels, t.cols, t.rows, THREE.RGBAFormat);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.magFilter = THREE.LinearFilter;
@@ -597,6 +629,8 @@ export class MapView {
   private applyDetail(mpp: number): void {
     // Line widths follow the screen, so an export at 2× or 4× keeps the on-screen look.
     this.roadOverlay?.setMpp(this.state.mpp);
+    this.busOverlay?.setMpp(this.state.mpp);
+    if (this.busStops) this.busStops.visible = mpp <= BUS_STOPS_MAX_MPP;
     if (this.lotLines) this.lotLines.visible = mpp <= LOT_LINES_MAX_MPP;
     if (this.buildingLines) this.buildingLines.visible = mpp <= LOT_LINES_MAX_MPP;
     if (this.roadMarkings) this.roadMarkings.visible = mpp <= MARKINGS_MAX_MPP;

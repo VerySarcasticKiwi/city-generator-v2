@@ -15,6 +15,7 @@ import type { Landmark } from "./special/landmarks";
 import type { Campus } from "./special/campus";
 import type { GolfCourse } from "./special/golf";
 import type { Waterfront } from "./special/waterfront";
+import type { Buses } from "./special/buses";
 
 /** World coordinates are metres. x grows east, y grows north, origin at the south-west corner. */
 export interface Bounds {
@@ -49,6 +50,8 @@ export interface City {
   oldTown: OldTown | null;
   /** Promenades, beaches and the marina. */
   waterfront: Waterfront;
+  /** Bus routes and stops (none in small towns). */
+  buses: Buses;
   /** Names of the city, its streets, neighbourhoods, parks, water and landmarks. */
   names: CityNames;
 }

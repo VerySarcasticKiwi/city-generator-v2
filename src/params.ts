@@ -7,7 +7,7 @@ export type CityStyle = "north-american" | "european";
 
 /** Landmarks and park features the user can leave out (the landmark checklist). */
 export const LANDMARK_IDS = [
-  "airport", "port",
+  "airport", "buses", "port",
   "schools", "hospital", "fireStations", "waterTowers", "cemeteries", "churches",
   "campus", "stadium", "theatre", "golf",
   "mall", "garages", "powerPlant", "factories",

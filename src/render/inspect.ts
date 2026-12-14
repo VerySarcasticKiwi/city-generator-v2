@@ -132,6 +132,19 @@ export class Inspector {
       const d = distToSegment(p, [A.x, A.y], [B.x, B.y]);
       if (d <= ROAD_SPECS[e.cls].pavementM / 2 + 1 && d < bestD) { bestD = d; bestE = k; }
     }
+    // Bus stops: the pair of kerbside stops either side of the street.
+    for (const st of c.buses?.stops ?? []) {
+      if (Math.abs(st.x - p[0]) > 30 || Math.abs(st.y - p[1]) > 30) continue;
+      const ux = Math.cos(st.angle), uy = Math.sin(st.angle);
+      const along = (p[0] - st.x) * ux + (p[1] - st.y) * uy, across = Math.abs((p[0] - st.x) * -uy + (p[1] - st.y) * ux);
+      if (Math.abs(along) > 4.5 || across < st.offsetM - 1 || across > st.offsetM + 4.5) continue;
+      const routes = st.routes.map((n) => { const r = c.buses.routes.find((q) => q.number === n); return r ? `${n} (${r.name})` : String(n); });
+      const ring: Ring = [[-4.5, st.offsetM - 1], [4.5, st.offsetM - 1], [4.5, st.offsetM + 4.5], [-4.5, st.offsetM + 4.5]].map(([a, b]) => {
+        const side = (p[0] - st.x) * -uy + (p[1] - st.y) * ux > 0 ? 1 : -1;
+        return [st.x + ux * a - uy * b * side, st.y + uy * a + ux * b * side] as P2;
+      });
+      return { kind: "landmark", title: st.name, subtitle: "Bus stop", rows: [[st.routes.length > 1 ? "Routes" : "Route", routes.join(", ")], ["Shelter", st.shelter ? "Yes" : "No, sign only"]], outline: { ring, z: 0.9 } };
+    }
     if (bestE >= 0) return this.street(bestE);
     for (const l of c.landmarks ?? []) if (pointInRing(p, l.site)) return this.landmark(l.parcel);
     const g = c.golf;
@@ -248,6 +261,9 @@ export class Inspector {
     if (named) rows.push(["Length", length(named.lengthM)]);
     if (named?.shield) rows.push(["Route", `${named.shield.kind === "interstate" ? "Interstate" : "US"} ${named.shield.ref}`]);
     if (e.bridge) rows.push(["Bridge", "Yes"]);
+    const on = (q: P2, n: { x: number; y: number }) => q[0] === n.x && q[1] === n.y;
+    const buses = (c.buses?.routes ?? []).filter((r) => r.path.some((q, i) => i > 0 && ((on(r.path[i - 1], A) && on(q, B)) || (on(r.path[i - 1], B) && on(q, A)))));
+    if (buses.length) rows.push(["Bus routes", buses.map((r) => r.number).join(", ")]);
     if (e.cls === "ramp") {
       let best: number | null = null, bd = 600;
       for (const x of c.names?.exits ?? []) {
