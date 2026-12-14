@@ -213,7 +213,8 @@ function placeFacing(r: Ring, front: [P2, P2], rule: Rule, rng: Rng): Ring | nul
   if (availW < rule.width[0] * 0.45 || availD < rule.depth[0] * 0.6) return null;
   // House sizes are right-skewed, as in real towns: most are near the typical size, a few are
   // large homes or duplexes (up to twice as wide and deep, as far as the lot allows).
-  const big = rule.kind === "house" ? 1 + rng.next() ** 3 : 1;
+  const k = rule.kind === "house" ? rng.next() : 0;
+  const big = 1 + k * k * k; // not k ** 3: pow differs between JS engines
   const w = Math.min(availW, Number.isFinite(rule.width[1]) ? rng.range(rule.width[0], rule.width[1]) * big : availW);
   const dd = Math.min(availD, rng.range(rule.depth[0], rule.depth[1]) * big);
   const sc = (s0 + s1) / 2 + (availW - w) * rng.range(-0.2, 0.2) * 0.5;

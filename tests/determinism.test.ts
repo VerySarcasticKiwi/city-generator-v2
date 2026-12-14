@@ -62,6 +62,8 @@ describe("deterministic maths", () => {
   it("the generator uses no engine-dependent Math functions", () => {
     // Only + − × ÷ and sqrt (and the integer helpers) give the same bits in every engine.
     const banned = /\bMath\.(sin|cos|tan|asin|acos|atan|atan2|sinh|cosh|tanh|asinh|acosh|atanh|exp|expm1|log|log1p|log2|log10|pow|cbrt|hypot|random)\s*\(/;
+    // `x ** n` is pow too; only squaring (one correctly rounded multiply) is the same everywhere.
+    const power = /[\w)\]]\s*\*\*\s*(?!\s|2\b)/;
     const offenders: string[] = [];
     const walk = (dir: string) => {
       for (const f of readdirSync(dir)) {
@@ -69,7 +71,7 @@ describe("deterministic maths", () => {
         if (statSync(p).isDirectory()) walk(p);
         else if (p.endsWith(".ts") && !p.endsWith("dmath.ts")) {
           readFileSync(p, "utf8").split("\n").forEach((line, i) => {
-            if (banned.test(line)) offenders.push(`${p}:${i + 1}: ${line.trim()}`);
+            if (banned.test(line) || power.test(line.replace(/\/\/.*$/, ""))) offenders.push(`${p}:${i + 1}: ${line.trim()}`);
           });
         }
       }
