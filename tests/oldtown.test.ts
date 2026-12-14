@@ -4,9 +4,9 @@ import { generateCity } from "../src/gen/pipeline";
 import { insideOldTown } from "../src/gen/oldtown";
 import { pointInRing } from "../src/gen/buildings";
 import { decodeShare, encodeShare } from "../src/share";
-import { PRESETS } from "../src/ui/Presets";
 
-const params = PRESETS.find((p) => p.id === "old-town")!.params;
+// An old town on a river: 40,000 people on 20 km².
+const params = normalizeParams({ ...DEFAULT_PARAMS, seed: 3, population: 40_000, areaKm2: 20, style: "european", water: "river", terrainRoughness: 0.4, gridRegularity: 0.3, maxFloors: 10 });
 const c = generateCity(params);
 const ot = c.oldTown!;
 const node = (n: number) => c.roads.nodes[n];

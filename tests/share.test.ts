@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PARAMS, NUMERIC_PARAMS, normalizeParams, type CityParams } from "../src/params";
 import { decodeShare, encodeShare } from "../src/share";
-import { PRESETS } from "../src/ui/Presets";
 import { generateCity } from "../src/gen/pipeline";
 import { Rng } from "../src/gen/rng";
 
@@ -48,13 +47,5 @@ describe("share links", () => {
     expect(b.roads.edges.length).toBe(a.roads.edges.length);
     expect(b.roads.nodes).toEqual(a.roads.nodes);
     expect(Array.from(b.zoning.zone)).toEqual(Array.from(a.zoning.zone));
-  });
-});
-
-describe("presets", () => {
-  it("are complete, valid parameter sets with unique ids", () => {
-    expect(new Set(PRESETS.map((x) => x.id)).size).toBe(PRESETS.length);
-    for (const pr of PRESETS) expect(normalizeParams(pr.params)).toEqual(pr.params);
-    expect(PRESETS.some((x) => x.params.population === 100_000 && x.params.areaKm2 === 70)).toBe(true);
   });
 });

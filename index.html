@@ -8,49 +8,75 @@
   </head>
   <body>
     <aside id="panel" aria-label="City parameters">
-      <h1>City Generator</h1>
-      <div class="field">
-        <label for="preset">Preset</label>
-        <select id="preset"></select>
+      <header class="brand">
+        <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="8" fill="#1d2430" />
+          <rect x="6" y="14" width="6" height="12" rx="1" fill="#8fb3d9" />
+          <rect x="13" y="7" width="6" height="19" rx="1" fill="#fff" />
+          <rect x="20" y="17" width="6" height="9" rx="1" fill="#8fb3d9" />
+        </svg>
+        <div>
+          <h1>City Generator</h1>
+          <p class="tagline">Realistic towns, to scale</p>
+        </div>
+      </header>
+
+      <div class="scroll">
+        <form id="params"></form>
+
+        <details class="section" id="sec-map" open>
+          <summary>Map</summary>
+          <div class="body">
+            <div class="field">
+              <label for="overlay">Overlay</label>
+              <select id="overlay">
+                <option value="none">None</option>
+                <option value="density">Population density</option>
+                <option value="landValue">Land value</option>
+                <option value="zoning">Zoning</option>
+                <option value="roads">Road hierarchy</option>
+                <option value="buses">Bus routes</option>
+              </select>
+            </div>
+            <label class="switch"><input type="checkbox" id="labels" checked /><span class="track" aria-hidden="true"></span> Street and place names</label>
+          </div>
+        </details>
+
+        <details class="section" id="sec-share" open>
+          <summary>Share and export</summary>
+          <div class="body">
+            <button id="copy-link" type="button" class="btn wide">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8.5 11.5a3 3 0 0 0 4.2 0l2.8-2.8a3 3 0 0 0-4.2-4.2l-.9.9M11.5 8.5a3 3 0 0 0-4.2 0l-2.8 2.8a3 3 0 0 0 4.2 4.2l.9-.9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+              Copy link
+            </button>
+            <div class="actions">
+              <select id="png-scale" aria-label="PNG size">
+                <option value="1">1×</option>
+                <option value="2" selected>2×</option>
+                <option value="4">4×</option>
+              </select>
+              <button id="export-png" type="button" class="btn">Save PNG</button>
+            </div>
+            <div class="actions">
+              <button id="export-svg" type="button" class="btn" title="Whole city as a vector map, 1 unit = 1 m">Save SVG</button>
+              <button id="export-geojson" type="button" class="btn" title="Roads, lots, buildings, water and places for GIS tools">Save GeoJSON</button>
+            </div>
+            <p id="share-status" role="status" aria-live="polite"></p>
+          </div>
+        </details>
       </div>
-      <form id="params"></form>
-      <div class="field">
-        <label for="overlay">Map overlay</label>
-        <select id="overlay">
-          <option value="none">None</option>
-          <option value="density">Population density</option>
-          <option value="landValue">Land value</option>
-          <option value="zoning">Zoning</option>
-          <option value="roads">Road hierarchy</option>
-          <option value="buses">Bus routes</option>
-        </select>
-      </div>
-      <div class="field check">
-        <label><input type="checkbox" id="labels" checked /> Street and place names</label>
-      </div>
-      <p id="derived" aria-live="polite"></p>
-      <div class="actions">
-        <button id="generate" type="button">Generate</button>
-        <button id="cancel" type="button" disabled>Cancel</button>
-      </div>
-      <div id="progress" role="status" aria-live="polite" hidden>
-        <progress id="progress-bar" max="1" value="0"></progress>
-        <span id="progress-label"></span>
-      </div>
-      <div class="actions share">
-        <button id="copy-link" type="button">Copy link</button>
-        <select id="png-scale" aria-label="PNG size">
-          <option value="1">1×</option>
-          <option value="2" selected>2×</option>
-          <option value="4">4×</option>
-        </select>
-        <button id="export-png" type="button">Save PNG</button>
-      </div>
-      <div class="actions share">
-        <button id="export-svg" type="button" title="Whole city as a vector map, 1 unit = 1 m">Save SVG</button>
-        <button id="export-geojson" type="button" title="Roads, lots, buildings, water and places for GIS tools">Save GeoJSON</button>
-      </div>
-      <p id="share-status" role="status" aria-live="polite"></p>
+
+      <footer class="run">
+        <p id="derived" aria-live="polite"></p>
+        <div class="actions">
+          <button id="generate" type="button" class="btn primary">Generate city</button>
+          <button id="cancel" type="button" class="btn" disabled>Cancel</button>
+        </div>
+        <div id="progress" role="status" aria-live="polite" hidden>
+          <progress id="progress-bar" max="1" value="0"></progress>
+          <span id="progress-label"></span>
+        </div>
+      </footer>
     </aside>
     <main id="map" aria-label="City map">
       <div id="view-controls" role="toolbar" aria-label="View">
@@ -59,7 +85,10 @@
           <button id="view-3d" type="button" aria-pressed="false">2.5D</button>
         </div>
         <div class="seg">
-          <button id="night" type="button" aria-pressed="false" title="Street lights and lit windows">Night</button>
+          <button id="night" type="button" aria-pressed="false" title="Street lights and lit windows">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15.5 12.5A6.5 6.5 0 0 1 7.5 4.5a6.5 6.5 0 1 0 8 8z" fill="currentColor"/></svg>
+            Night
+          </button>
         </div>
         <div class="orbit" hidden>
           <button id="rot-left" type="button" aria-label="Turn left" title="Turn left">⟲</button>

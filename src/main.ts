@@ -8,7 +8,6 @@ import { pickScaleBar } from "./ui/scaleBar";
 import { bindViewControls } from "./ui/ViewToggle";
 import { RAMP_CSS, type OverlayImage, type OverlayKind } from "./render/overlays";
 import { decodeShare, encodeShare, type SharedView } from "./share";
-import { bindPresets } from "./ui/Presets";
 import { bindInfoPanel } from "./ui/InfoPanel";
 import { annotate, download, drawLegend, fileName, saveBlob } from "./export/png";
 import { citySVG } from "./export/svg";
@@ -41,7 +40,7 @@ const form = buildParamForm($("params"), shared?.params ?? DEFAULT_PARAMS, (p) =
   const info = deriveInfo(p);
   const mem = memoryWarning(p, (navigator as Navigator & { deviceMemory?: number }).deviceMemory);
   const warning = [info.warning, mem].filter(Boolean).join(" ");
-  derived.textContent = `Density: ${Math.round(info.densityPerKm2).toLocaleString("en-US")} people/km².` + (warning ? ` ${warning}` : "");
+  derived.textContent = `${p.population.toLocaleString("en-US")} people on ${p.areaKm2} km², ${Math.round(info.densityPerKm2).toLocaleString("en-US")} per km².` + (warning ? ` ${warning}` : "");
   derived.classList.toggle("warn", !!warning);
 });
 
@@ -106,6 +105,7 @@ function setBusy(busy: boolean) {
   generateBtn.disabled = busy;
   cancelBtn.disabled = !busy;
   progress.hidden = !busy && progressLabel.textContent === "";
+  progressBar.hidden = !busy; // only the status line stays once the city is done
 }
 
 /** The link for the city on screen and the current view. */
@@ -154,11 +154,6 @@ async function generate() {
 }
 
 generateBtn.addEventListener("click", generate);
-
-bindPresets($<HTMLSelectElement>("preset"), (p) => {
-  form.set(p);
-  generate();
-});
 
 const shareStatus = $<HTMLParagraphElement>("share-status");
 $("copy-link").addEventListener("click", async () => {
