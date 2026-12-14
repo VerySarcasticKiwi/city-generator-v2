@@ -6,6 +6,8 @@
 import * as THREE from "three";
 import type { City } from "../gen/types";
 import { shadeTerrain } from "./terrainShading";
+import { buildWaterLayer } from "./WaterLayer";
+import { waterPolygons } from "../gen/waterOutline";
 import { buildRoadMesh, MARKINGS_MAX_MPP } from "./roads/RoadMesh";
 import { buildParkingMarks, parkingAreas } from "./parking";
 
@@ -186,6 +188,7 @@ export class MapView {
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(gw, gh), new THREE.MeshBasicMaterial({ map: tex }));
     ground.position.set(gw / 2, gh / 2, 0);
     this.cityGroup.add(ground);
+    this.cityGroup.add(buildWaterLayer(t, waterPolygons(t, w, h), w, h));
 
     this.cityGroup.add(gridLines(w, h, 1000, 0x8a8f86, 0.2, 0.35));
 

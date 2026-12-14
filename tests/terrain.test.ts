@@ -3,7 +3,7 @@ import { DEFAULT_PARAMS, type CityParams, type WaterMode } from "../src/params";
 import { generateCity } from "../src/gen/pipeline";
 import { WATER, gridFor, reliefFor, MAX_CELLS_PER_SIDE, MIN_CELL_M, type Terrain } from "../src/gen/terrain";
 import { MinHeap } from "../src/gen/heap";
-import { shadeTerrain } from "../src/render/terrainShading";
+import { shadeTerrain, shadeWater } from "../src/render/terrainShading";
 
 const SEEDS = [1, 2, 3, 4, 5];
 const sameBytes = (a: ArrayBufferView, b: ArrayBufferView) => {
@@ -155,12 +155,16 @@ describe("MinHeap", () => {
 });
 
 describe("shadeTerrain", () => {
-  it("produces one opaque RGBA pixel per cell, blue for water", () => {
+  it("produces one opaque RGBA pixel per cell, with water colours in a texture of their own", () => {
     const t = city("lake", 2).terrain;
-    const px = shadeTerrain(t);
+    const px = shadeTerrain(t), wx = shadeWater(t);
     expect(px.length).toBe(t.cols * t.rows * 4);
+    expect(wx.length).toBe(t.cols * t.rows * 4);
     const k = t.water.indexOf(WATER.lake);
-    expect(px[k * 4 + 2]).toBeGreaterThan(px[k * 4]); // blue > red
+    expect(wx[k * 4 + 2]).toBeGreaterThan(wx[k * 4]); // water is blue: blue > red
+    // The ground under the water's edge is land-coloured, so the smooth shoreline drawn on top
+    // never shows the cell staircase.
+    expect(px[k * 4 + 2]).toBeLessThan(px[k * 4 + 1]); // green > blue
     for (let o = 3; o < px.length; o += 4) if (px[o] !== 255) throw new Error("transparent pixel");
   });
 });

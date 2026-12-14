@@ -27,7 +27,7 @@ describe("water polygons", () => {
         for (let k = 0; k < t.water.length; k++) if (t.water[k] === code) cells++;
         const area = polys.filter((w) => w.kind === kind).reduce((s, w) => s + signed(w.rings[0]) + w.rings.slice(1).reduce((h, r) => h + signed(r), 0), 0);
         const cellArea = cells * t.cellM * t.cellM;
-        // Simplification to half a cell and clipping to the bounds move the area a little.
+        // Smoothing and clipping to the bounds move the area a little.
         if (cells > 50) expect(Math.abs(area - cellArea) / cellArea, `${JSON.stringify(p)} ${kind}`).toBeLessThan(0.08);
         else expect(area).toBeGreaterThanOrEqual(0);
       }
@@ -41,6 +41,20 @@ describe("water polygons", () => {
           expect(y).toBeLessThanOrEqual(c.bounds.heightM + 0.01);
         }
       }
+    }
+    // Shorelines are smooth curves, not the 10 m cell staircase: almost no sharp turns.
+    for (const { p, c } of cities) {
+      let turns = 0, sharp = 0;
+      for (const w of waterPolygons(c.terrain, c.bounds.widthM, c.bounds.heightM)) for (const r of w.rings) {
+        for (let k = 0; k < r.length; k++) {
+          const a = r[(k + r.length - 1) % r.length], b = r[k], d = r[(k + 1) % r.length];
+          const u = [b[0] - a[0], b[1] - a[1]], v = [d[0] - b[0], d[1] - b[1]];
+          const cos = (u[0] * v[0] + u[1] * v[1]) / (Math.hypot(u[0], u[1]) * Math.hypot(v[0], v[1]) || 1);
+          turns++;
+          if (cos < Math.cos(Math.PI / 4)) sharp++;
+        }
+      }
+      if (turns) expect(sharp / turns, JSON.stringify(p)).toBeLessThan(0.02);
     }
     // The coast and lake cases do have water.
     expect(waterPolygons(cities[1].c.terrain).some((w) => w.kind === "sea")).toBe(true);
