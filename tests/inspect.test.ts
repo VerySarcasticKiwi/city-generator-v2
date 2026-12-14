@@ -26,14 +26,19 @@ describe("click to inspect", () => {
   it("in 2.5D picks the building the ray passes through, not the ground behind it", () => {
     const tall = [...city.buildings].sort((a, b) => b.heightM - a.heightM)[0];
     const c = ringCentroid(tall.outer);
-    const d: [number, number, number] = [0.5, 0, -Math.sqrt(0.75)];
-    // Aim at the middle of the building's height; the ray meets the ground well beyond it.
-    const P = [c[0], c[1], tall.heightM / 2];
-    const info = inspector.at([P[0] - d[0] * 2000, P[1] - d[1] * 2000, P[2] - d[2] * 2000], d);
-    expect(info?.kind).toBe("building");
-    expect(info?.outline.ring).toBe(tall.outer);
-    const ground: P2 = [P[0] + d[0] * (P[2] / -d[2]), P[1]];
-    expect(pointInRing(ground, tall.outer)).toBe(false);
+    // Look at it from each side in turn: a neighbouring tower can stand in front of it on one
+    // side, and then that tower is the right answer, so at least one side must show the tallest.
+    const views = [[0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]].map(([dx, dy]) => {
+      const d: [number, number, number] = [dx, dy, -Math.sqrt(0.75)];
+      // Aim at the middle of the building's height; the ray meets the ground well beyond it.
+      const P = [c[0], c[1], tall.heightM / 2];
+      const info = inspector.at([P[0] - d[0] * 2000, P[1] - d[1] * 2000, P[2] - d[2] * 2000], d);
+      expect(info?.kind).toBe("building");
+      const ground: P2 = [P[0] + d[0] * (P[2] / -d[2]), P[1] + d[1] * (P[2] / -d[2])];
+      expect(pointInRing(ground, tall.outer)).toBe(false);
+      return info?.outline.ring;
+    });
+    expect(views).toContain(tall.outer);
   });
 
   it("names a landmark's building after the landmark", () => {

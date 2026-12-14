@@ -1,5 +1,5 @@
 /** Water as polygons, traced from the terrain's water cells: the outline of every lake, river
- * and sea area along cell edges, simplified, with islands as holes. Used to keep lots off the
+ * and sea area along cell edges, smoothed into natural curves, with islands as holes. Used to keep lots off the
  * water and by the vector exports. */
 
 import type { Terrain } from "./terrain";
@@ -16,11 +16,20 @@ export interface WaterPolygon {
 
 const KIND: Record<number, WaterPolygon["kind"]> = { [WATER.sea]: "sea", [WATER.lake]: "lake", [WATER.river]: "river" };
 
-/** Traces the boundary of each water kind. Rings follow cell edges, then are simplified to
- * within half a cell. */
+/** Traces the boundary of each water kind. Rings follow cell edges, then are smoothed (see
+ * `smooth`), keeping corners on the map edge and where two kinds of water meet. */
 export function waterPolygons(t: Terrain, maxW = t.cols * t.cellM, maxH = t.rows * t.cellM): WaterPolygon[] {
   const { cols, rows, cellM } = t;
   const out: WaterPolygon[] = [];
+  /** True if a cell touching grid corner (i, j) is water of a different kind. */
+  const other = (i: number, j: number, kind: number) => {
+    for (const [a, b] of [[i - 1, j - 1], [i, j - 1], [i - 1, j], [i, j]]) {
+      if (a < 0 || b < 0 || a >= cols || b >= rows) continue;
+      const w = t.water[b * cols + a];
+      if (w !== WATER.land && w !== kind) return true;
+    }
+    return false;
+  };
   for (const kind of [WATER.sea, WATER.lake, WATER.river]) {
     const is = (i: number, j: number) => i >= 0 && j >= 0 && i < cols && j < rows && t.water[j * cols + i] === kind;
     // Directed boundary edges with water on the left, keyed by start corner.
@@ -41,6 +50,7 @@ export function waterPolygons(t: Terrain, maxW = t.cols * t.cellM, maxH = t.rows
     for (const [start] of next) {
       while ((next.get(start)?.length ?? 0) > 0) {
         const ring: P2[] = [];
+        const fixed: boolean[] = [];
         let cur = start, guard = 0;
         do {
           const list = next.get(cur)!;
@@ -48,9 +58,12 @@ export function waterPolygons(t: Terrain, maxW = t.cols * t.cellM, maxH = t.rows
           if (!list.length) next.delete(cur);
           const i = cur % (cols + 1), j = Math.floor(cur / (cols + 1));
           ring.push([Math.min(maxW, i * cellM), Math.min(maxH, j * cellM)]);
+          // Corners on the map edge, or where this water meets another kind (a river entering a
+          // lake or the sea), stay put so neighbouring outlines still meet without a gap.
+          fixed.push(i === 0 || j === 0 || i >= cols || j >= rows || other(i, j, kind));
           cur = nx;
         } while (cur !== start && next.has(cur) && ++guard < 4_000_000);
-        if (ring.length >= 4) loops.push(simplify(ring, cellM * 0.5));
+        if (ring.length >= 4) loops.push(smooth(ring, fixed, cellM));
       }
     }
     // Counter-clockwise loops are water outlines; clockwise ones are islands inside them.
@@ -71,10 +84,45 @@ function area(r: Ring): number {
   return a / 2;
 }
 
-/** Douglas–Peucker on a closed ring. */
-function simplify(r: Ring, tol: number): Ring {
-  if (r.length < 8) return r;
+/** Rounds the cell staircase into a natural shoreline: Taubin smoothing (alternate shrink and
+ * inflate steps, so the water keeps its size) over the staircase corners, Douglas–Peucker to
+ * drop the points it no longer needs, then a round of Chaikin corner cutting. Fixed corners
+ * are kept exactly. */
+function smooth(r: Ring, fixed: boolean[], cellM: number): Ring {
+  const n = r.length;
+  let xs = r.map((p) => p[0]), ys = r.map((p) => p[1]);
+  for (let it = 0; it < 20; it++) {
+    for (const f of [0.5, -0.53]) {
+      const nx = xs.slice(), ny = ys.slice();
+      for (let k = 0; k < n; k++) {
+        if (fixed[k]) continue;
+        const a = (k + n - 1) % n, b = (k + 1) % n;
+        nx[k] = xs[k] + f * ((xs[a] + xs[b]) / 2 - xs[k]);
+        ny[k] = ys[k] + f * ((ys[a] + ys[b]) / 2 - ys[k]);
+      }
+      xs = nx;
+      ys = ny;
+    }
+  }
+  const soft: Ring = xs.map((x, k) => [x, ys[k]]);
+  const keep = simplify(soft, fixed, cellM * 0.1);
+  const pts = soft.filter((_, k) => keep[k]);
+  const fix = fixed.filter((_, k) => keep[k]);
+  if (pts.length < 3) return pts;
+  const out: P2[] = [];
+  for (let k = 0; k < pts.length; k++) {
+    const a = pts[k], b = pts[(k + 1) % pts.length];
+    if (fix[k]) out.push(a);
+    out.push([0.75 * a[0] + 0.25 * b[0], 0.75 * a[1] + 0.25 * b[1]], [0.25 * a[0] + 0.75 * b[0], 0.25 * a[1] + 0.75 * b[1]]);
+  }
+  return out;
+}
+
+/** Douglas–Peucker on a closed ring; returns which points to keep. Fixed points are always kept. */
+function simplify(r: Ring, fixed: boolean[], tol: number): Uint8Array {
   const keep = new Uint8Array(r.length);
+  for (let k = 0; k < r.length; k++) if (fixed[k]) keep[k] = 1;
+  if (r.length < 8) return keep.fill(1);
   // Split at the two farthest-apart points so the closed ring becomes two open chains.
   let far = 0, fd = -1;
   for (let k = 1; k < r.length; k++) { const d = M.hypot(r[k][0] - r[0][0], r[k][1] - r[0][1]); if (d > fd) { fd = d; far = k; } }
@@ -93,5 +141,5 @@ function simplify(r: Ring, tol: number): Ring {
     }
     if (best >= 0) { keep[best] = 1; stack.push([a, best], [best, b]); }
   }
-  return r.filter((_, k) => keep[k]);
+  return keep;
 }

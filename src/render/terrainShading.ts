@@ -16,6 +16,8 @@ const SEA_DEEP: RGB = [70, 118, 172];
 const LAKE: RGB = [112, 166, 208];
 const RIVER: RGB = [104, 158, 204];
 
+const BANK: RGB = [160, 178, 128];
+
 /** Hillshade exaggeration: real city-scale slopes are gentle, so they are drawn 2x steeper. */
 const Z_FACTOR = 2;
 
@@ -41,12 +43,10 @@ export function shadeTerrain(t: Terrain): Uint8ClampedArray {
       const k = j * cols + i;
       let c: RGB;
       const w = water[k];
-      if (w === WATER.sea) {
-        c = mix(SEA_SHALLOW, SEA_DEEP, Math.min(1, heights[k] / (deep || -1)));
-      } else if (w === WATER.lake) {
-        c = LAKE;
-      } else if (w === WATER.river) {
-        c = RIVER;
+      if (w !== WATER.land) {
+        // Water itself is drawn as smooth shapes on top (WaterLayer). Under its edge, which cuts
+        // across cells, the ground carries on in the colour of the land beside it (filled below).
+        c = BANK;
       } else {
         c = ramp((heights[k] - lo) / span);
         // Hillshade from central differences (x east, y north).
@@ -64,6 +64,49 @@ export function shadeTerrain(t: Terrain): Uint8ClampedArray {
       out[o + 3] = 255;
     }
   }
+  const dry = new Uint8Array(cols * rows);
+  for (let k = 0; k < water.length; k++) dry[k] = water[k] === WATER.land ? 1 : 0;
+  spread(out, dry, cols, rows, 2);
+  return out;
+}
+
+/** Copies the colour of each marked cell into unmarked neighbours, `passes` cells deep. */
+function spread(px: Uint8ClampedArray, mark: Uint8Array, cols: number, rows: number, passes: number): void {
+  for (let pass = 0; pass < passes; pass++) {
+    const was = mark.slice();
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+      const k = j * cols + i;
+      if (was[k]) continue;
+      for (const [di, dj] of NEIGHBOURS) {
+        const a = i + di, b = j + dj;
+        if (a < 0 || b < 0 || a >= cols || b >= rows || !was[b * cols + a]) continue;
+        px.copyWithin(k * 4, (b * cols + a) * 4, (b * cols + a) * 4 + 4);
+        mark[k] = 1;
+        break;
+      }
+    }
+  }
+}
+
+const NEIGHBOURS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]];
+
+/** Water colours per cell (shallow to deep sea, lake, river), for the smooth water shapes to
+ * sample. Land within two cells of water takes its neighbour's colour, so the shapes' edges,
+ * which cut across cells, never pick up a land colour. */
+export function shadeWater(t: Terrain): Uint8ClampedArray {
+  const { cols, rows, heights, water } = t;
+  let deep = 0;
+  for (let k = 0; k < heights.length; k++) if (water[k] === WATER.sea) deep = Math.min(deep, heights[k]);
+  const out = new Uint8ClampedArray(cols * rows * 4);
+  const set = new Uint8Array(cols * rows);
+  for (let k = 0; k < water.length; k++) {
+    const w = water[k];
+    if (w === WATER.land) continue;
+    const c = w === WATER.sea ? mix(SEA_SHALLOW, SEA_DEEP, Math.min(1, heights[k] / (deep || -1))) : w === WATER.lake ? LAKE : RIVER;
+    out.set([c[0], c[1], c[2], 255], k * 4);
+    set[k] = 1;
+  }
+  spread(out, set, cols, rows, 2);
   return out;
 }
 
