@@ -41,13 +41,13 @@ export interface ParcelRule {
  * (e.g. Boulder RL-1 7,000 ft², Bend RS 4,000 ft²), CBD lots of 25 to 50 ft frontage, and
  * strip-mall and industrial park lot sizes. Parks are not subdivided; unzoned land is dropped. */
 export const PARCEL_RULES: Partial<Record<number, ParcelRule>> = {
-  [ZONE.cbd]: { frontageM: 25, maxDepthM: 60, minAreaM2: 250, maxAreaM2: 2_000 },
-  [ZONE.mixed]: { frontageM: 20, maxDepthM: 50, minAreaM2: 200, maxAreaM2: 1_500 },
-  [ZONE.resHigh]: { frontageM: 30, maxDepthM: 60, minAreaM2: 400, maxAreaM2: 3_000 },
-  [ZONE.resLow]: { frontageM: 14, maxDepthM: 45, minAreaM2: 250, maxAreaM2: 650 },
+  [ZONE.cbd]: { frontageM: 30, maxDepthM: 60, minAreaM2: 250, maxAreaM2: 2_000 },
+  [ZONE.mixed]: { frontageM: 24, maxDepthM: 50, minAreaM2: 200, maxAreaM2: 2_500 },
+  [ZONE.resHigh]: { frontageM: 40, maxDepthM: 60, minAreaM2: 500, maxAreaM2: 4_000 },
+  [ZONE.resLow]: { frontageM: 16, maxDepthM: 45, minAreaM2: 300, maxAreaM2: 800 },
   [ZONE.suburban]: { frontageM: 22, maxDepthM: 55, minAreaM2: 450, maxAreaM2: 1_200 },
-  [ZONE.commercial]: { frontageM: 45, maxDepthM: 90, minAreaM2: 600, maxAreaM2: 6_000 },
-  [ZONE.industrial]: { frontageM: 70, maxDepthM: 200, minAreaM2: 2_500, maxAreaM2: 25_000 },
+  [ZONE.commercial]: { frontageM: 40, maxDepthM: 90, minAreaM2: 600, maxAreaM2: 5_000 },
+  [ZONE.industrial]: { frontageM: 50, maxDepthM: 150, minAreaM2: 2_500, maxAreaM2: 12_000 },
   [ZONE.rural]: { frontageM: 120, maxDepthM: 400, minAreaM2: 4_000, maxAreaM2: 40_000 },
 };
 /** Pieces on a street shorter than this do not count as frontage. */

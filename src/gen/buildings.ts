@@ -76,17 +76,20 @@ interface Rule {
  * 10-floor building stands 30 to 40 m. */
 export const BUILDING_RULES: Partial<Record<number, Rule>> = {
   [ZONE.cbd]: { kind: "office", front: [0.3, 0.6], side: 0.3, rear: 3, width: [8, Infinity], depth: [30, 60], floors: [2, 60], floorM: 3.8 },
-  [ZONE.mixed]: { kind: "mixed", front: [0.3, 1], side: 0.3, rear: 6, width: [8, Infinity], depth: [12, 25], floors: [2, 6], floorM: 3.5 },
-  [ZONE.resHigh]: { kind: "apartment", front: [5, 8], side: 3, rear: 6, width: [15, 45], depth: [12, 18], floors: [2, 12], floorM: 3 },
-  [ZONE.resLow]: { kind: "house", front: [4, 7], side: 1, rear: 6, width: [6, 11], depth: [9, 14], floors: [1, 3], floorM: 3 },
-  [ZONE.suburban]: { kind: "house", front: [7, 10], side: 2.5, rear: 8, width: [10, 16], depth: [9, 14], floors: [1, 2], floorM: 3 },
-  [ZONE.commercial]: { kind: "retail", front: [15, 30], side: 3, rear: 5, width: [20, 70], depth: [18, 45], floors: [1, 2], floorM: 4.5 },
+  [ZONE.mixed]: { kind: "mixed", front: [0.3, 1], side: 0.3, rear: 6, width: [8, Infinity], depth: [16, 40], floors: [2, 6], floorM: 3.5 },
+  [ZONE.resHigh]: { kind: "apartment", front: [5, 8], side: 3, rear: 6, width: [25, 70], depth: [16, 28], floors: [2, 12], floorM: 3 },
+  [ZONE.resLow]: { kind: "house", front: [4, 7], side: 1.2, rear: 6, width: [9, 14], depth: [11, 17], floors: [1, 3], floorM: 3 },
+  [ZONE.suburban]: { kind: "house", front: [7, 10], side: 2.5, rear: 8, width: [12, 19], depth: [11, 16], floors: [1, 2], floorM: 3 },
+  [ZONE.commercial]: { kind: "retail", front: [15, 30], side: 3, rear: 5, width: [25, 90], depth: [20, 50], floors: [1, 2], floorM: 4.5 },
   [ZONE.industrial]: { kind: "industrial", front: [10, 15], side: 5, rear: 8, width: [30, 120], depth: [25, 90], floors: [1, 1], floorM: 8 },
   [ZONE.rural]: { kind: "farm", front: [20, 40], side: 10, rear: 10, width: [10, 14], depth: [9, 12], floors: [1, 2], floorM: 3 },
 };
 /** Old-town houses: built to the street and to both side lot lines (party walls), so the
  * houses join into continuous terraces, 3 to 5 storeys of 3.2 m, with a yard behind. */
 export const TOWNHOUSE_RULE: Rule = { kind: "townhouse", front: [0, 0.3], side: 0, rear: 3, width: [4, Infinity], depth: [9, 15], floors: [3, 5], floorM: 3.2 };
+
+/** Houses with a larger footprint than this are built as single-storey ranch houses, m². */
+export const TWO_STOREY_MAX_M2 = 170;
 
 /** Gross floor area per resident in apartments and mixed-use buildings, m² (US apartments
  * average about 90 m² for two people). */
@@ -136,7 +139,9 @@ export function buildBuildings(
     const maxF = Math.min(rule.floors[1], params.maxFloors);
     let floors = rule.floors[0];
     if (b.kind === "house" || b.kind === "farm") {
-      floors = rng.next() < (b.zone === ZONE.resLow ? 0.55 : 0.4) ? 2 : 1;
+      // Big footprints are single-storey ranch houses; two storeys go on the smaller ones.
+      const two = rng.next() < (b.zone === ZONE.resLow ? 0.55 : 0.4);
+      floors = two && (b.kind === "farm" || b.footprintM2 < TWO_STOREY_MAX_M2) ? 2 : 1;
     } else if (b.kind === "apartment" || b.kind === "mixed") {
       const homeFloors = (b.residents * APARTMENT_M2_PER_PERSON) / b.footprintM2;
       floors = Math.round(homeFloors / (RESIDENTIAL_SHARE[b.zone] ?? 1) + rng.range(-0.4, 0.4));
@@ -204,11 +209,15 @@ function placeFacing(r: Ring, front: [P2, P2], rule: Rule, rng: Rng): Ring | nul
   const frontSetback = rng.range(rule.front[0], rule.front[1]);
   const availW = s1 - s0 - 2 * rule.side;
   const availD = depth - frontSetback - rule.rear;
-  if (availW < rule.width[0] * 0.6 || availD < rule.depth[0] * 0.6) return null;
-  const w = Math.min(availW, Number.isFinite(rule.width[1]) ? rng.range(rule.width[0], rule.width[1]) : availW);
-  const dd = Math.min(availD, rng.range(rule.depth[0], rule.depth[1]));
+  // Narrow lots still get a (narrower) building: 45% of the typical minimum width.
+  if (availW < rule.width[0] * 0.45 || availD < rule.depth[0] * 0.6) return null;
+  // House sizes are right-skewed, as in real towns: most are near the typical size, a few are
+  // large homes or duplexes (up to twice as wide and deep, as far as the lot allows).
+  const big = rule.kind === "house" ? 1 + rng.next() ** 3 : 1;
+  const w = Math.min(availW, Number.isFinite(rule.width[1]) ? rng.range(rule.width[0], rule.width[1]) * big : availW);
+  const dd = Math.min(availD, rng.range(rule.depth[0], rule.depth[1]) * big);
   const sc = (s0 + s1) / 2 + (availW - w) * rng.range(-0.2, 0.2) * 0.5;
-  for (let k = 0, f = 1; k < 7; k++, f *= 0.85) {
+  for (let k = 0, f = 1; k < 12; k++, f *= 0.85) {
     const hw = (w * f) / 2, d0 = frontSetback, d1 = frontSetback + dd * f;
     const corner = (s: number, tt: number): P2 => [a[0] + u[0] * s + n[0] * tt, a[1] + u[1] * s + n[1] * tt];
     const rect: Ring = [corner(sc - hw, d0), corner(sc + hw, d0), corner(sc + hw, d1), corner(sc - hw, d1)];
