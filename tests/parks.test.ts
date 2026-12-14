@@ -5,6 +5,7 @@ import { pointInRing } from "../src/gen/buildings";
 import { distToSegment, type P2 } from "../src/gen/geom";
 import { ROAD_SPECS } from "../src/gen/roads/classes";
 import { ZONE } from "../src/gen/zoning";
+import { POND_SPACING_M } from "../src/gen/special/parks";
 
 const CASES: Partial<CityParams>[] = [
   { seed: 5000, water: "lake", greenShare: 0.2 },
@@ -62,6 +63,21 @@ describe("parks and trees", () => {
       expect(c.parks.paths.length, tag(p)).toBeGreaterThan(0);
       for (const path of c.parks.paths) for (const v of path.slice(1)) expect(inPark(v), tag(p)).toBe(true);
       for (const pond of c.parks.ponds) for (const v of pond) expect(inPark(v), tag(p)).toBe(true);
+    }
+  });
+
+  it("keeps park ponds few, small and far apart", () => {
+    for (const { p, c } of cities) {
+      const km2 = (c.bounds.widthM * c.bounds.heightM) / 1e6;
+      // At most one pond per 2 km circle: a 25 km² town gets a handful at most, not one per park.
+      expect(c.parks.ponds.length, tag(p)).toBeLessThanOrEqual(Math.ceil(km2 / 4));
+      const centre = (r: P2[]) => [r.reduce((s, v) => s + v[0], 0) / r.length, r.reduce((s, v) => s + v[1], 0) / r.length];
+      const cs = c.parks.ponds.map(centre);
+      for (let i = 0; i < cs.length; i++) {
+        for (let j = 0; j < i; j++) expect(Math.hypot(cs[i][0] - cs[j][0], cs[i][1] - cs[j][1]), tag(p)).toBeGreaterThan(POND_SPACING_M * 0.9);
+        const xs = c.parks.ponds[i].map((v) => v[0]), ys = c.parks.ponds[i].map((v) => v[1]);
+        expect(Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)), tag(p)).toBeLessThan(150);
+      }
     }
   });
 

@@ -66,7 +66,13 @@ export interface ParkFeatures {
 
 export const PATH_WIDTH_M = 3;
 export const STREET_TREE_SPACING_M = 11;
-const POND_MIN_PARK_M2 = 20_000;
+/** Ponds: only parks of 4 ha or more, at most one in 2 km, and about half of those that qualify
+ * (biggest parks first), so a town has a few ponds, not one in every park. */
+export const POND_MIN_PARK_M2 = 40_000;
+export const POND_SPACING_M = 2_000;
+const POND_CHANCE = 0.5;
+/** Longest pond, m (semi-axis 60 m). */
+const POND_MAX_SEMI_AXIS_M = 60;
 const MEADOW_MIN_PARK_M2 = 20_000;
 const GROVE_SPACING_M = 9;
 const ENTRANCE_APART_M = 70;
@@ -142,11 +148,31 @@ const ALL_FEATURES: ParkOptions = { playgrounds: true, ponds: true, beds: true }
 export function buildParks(parcels: Parcel[], rng: Rng, skip: Set<number> = new Set(), opts: ParkOptions = ALL_FEATURES): Required<ParkFeatures> & { trees: Tree[] } {
   const out: Required<ParkFeatures> & { trees: Tree[] } = { paths: [], ponds: [], plazas: [], beds: [], playgrounds: [], meadows: [], trees: [] };
   const noise = new Noise2D(rng);
+  const pondParks = opts.ponds ? choosePondParks(parcels, skip, rng) : new Set<number>();
   for (const [i, lot] of parcels.entries()) {
     if (lot.zone !== ZONE.park || lot.areaM2 < 3000 || skip.has(i)) continue;
-    layOutPark(lot, i, rng, noise, out, opts);
+    layOutPark(lot, i, rng, noise, out, { ...opts, ponds: pondParks.has(i) });
   }
   return out;
+}
+
+/** The parks that get a pond: biggest first, each at least POND_SPACING_M from the last ones,
+ * and only about half of those (a coin toss per park), so ponds stay a rare feature. */
+function choosePondParks(parcels: Parcel[], skip: Set<number>, rng: Rng): Set<number> {
+  const pick = new Set<number>();
+  const at: P2[] = [];
+  const cands = parcels
+    .map((lot, i) => ({ lot, i }))
+    .filter(({ lot, i }) => lot.zone === ZONE.park && lot.areaM2 >= POND_MIN_PARK_M2 && !skip.has(i))
+    .sort((a, b) => b.lot.areaM2 - a.lot.areaM2 || a.i - b.i);
+  for (const { lot, i } of cands) {
+    if (rng.next() >= POND_CHANCE) continue;
+    const c = interiorPoint(lot.outer).p;
+    if (at.some((q) => M.hypot(q[0] - c[0], q[1] - c[1]) < POND_SPACING_M)) continue;
+    pick.add(i);
+    at.push(c);
+  }
+  return pick;
 }
 
 function layOutPark(lot: Parcel, salt: number, rng: Rng, noise: Noise2D, out: Required<ParkFeatures> & { trees: Tree[] }, opts: ParkOptions): void {
@@ -160,7 +186,7 @@ function layOutPark(lot: Parcel, salt: number, rng: Rng, noise: Noise2D, out: Re
   let plaza: Ring | null = null;
   let hubR = 0;
   if (opts.ponds && lot.areaM2 >= POND_MIN_PARK_M2 && pole.d > 25) {
-    const a = Math.min(0.22 * Math.sqrt(lot.areaM2), pole.d - 15), b = a * rng.range(0.5, 0.8), rot = rng.range(0, Math.PI);
+    const a = Math.min(0.12 * Math.sqrt(lot.areaM2), POND_MAX_SEMI_AXIS_M, pole.d - 15), b = a * rng.range(0.5, 0.8), rot = rng.range(0, Math.PI);
     const p = blob(pole.p, a, b, rot, 28, 0.15, noise);
     if (p.every((q) => inside(q, 6))) {
       pond = p;
