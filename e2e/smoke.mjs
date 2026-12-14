@@ -1,7 +1,7 @@
 // End-to-end smoke test: builds nothing itself (run `npm run e2e`, which builds first), serves
 // dist/ with Vite's preview server, and drives the app in headless Chromium:
 // generate a city, switch to 2.5D and back, turn and tilt, and check nothing regenerates and no
-// errors are logged; then pick a preset, open its share link in a fresh page and check the city
+// errors are logged; then set up a small town, open its share link in a fresh page and check the city
 // and view match, and export PNGs at 1x and 4x. Screenshots and PNGs go to e2e/out/.
 import { preview } from "vite";
 import { createRequire } from "node:module";
@@ -102,10 +102,13 @@ try {
   if (v.tilt !== 0 || v.bearing !== 0) fail(`2D view not reset (tilt ${v.tilt}, bearing ${v.bearing})`); else ok("2D view looks straight down, north up");
   if ((await label()) !== before) fail("switching back regenerated the city"); else ok("switching back did not regenerate");
 
-  // Share link round trip: a preset, in 2.5D, opened in a fresh page.
+  // Share link round trip: a small prairie grid town, in 2.5D, opened in a fresh page.
   const generated = () => page.waitForFunction(() => /Generated/.test(document.querySelector("#progress-label")?.textContent ?? "") && !document.querySelector("#generate").disabled, null, { timeout: 120_000 });
   const fingerprint = (pg) => pg.evaluate(() => ({ buildings: window.__map["city"].buildings.length, hash: window.__fingerprint().all }));
-  await page.selectOption("#preset", "prairie-town");
+  const setParam = (id, v) => page.locator(id).evaluate((el, v) => { el.value = v; el.dispatchEvent(new Event("input")); el.dispatchEvent(new Event("change")); }, String(v));
+  for (const [id, v] of [["#param-seed", 21], ["#param-population", 8000], ["#param-areaKm2", 6], ["#param-terrainRoughness", 0.05], ["#param-gridRegularity", 0.95], ["#param-sprawl", 0.3], ["#param-maxFloors", 6], ["#param-densityFalloff", 0.6]]) await setParam(id, v);
+  await page.selectOption("#param-water", "none");
+  await page.click("#generate");
   await page.waitForTimeout(200);
   await generated();
   await page.click("#view-3d");
