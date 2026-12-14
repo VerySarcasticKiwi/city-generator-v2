@@ -8,6 +8,7 @@ import { CEMETERY_MIN_POPULATION } from "./gen/special/cemetery";
 import { GOLF_9_MIN_POPULATION } from "./gen/special/golf";
 import { ARENA_MIN_POPULATION, GARAGE_MIN_POPULATION, MALL_MIN_POPULATION, PLANT_MIN_POPULATION, THEATRE_MIN_POPULATION } from "./gen/special/landmarks";
 import { HOSPITAL_MIN_POPULATION, WATER_TOWER_MIN_POPULATION } from "./gen/special/services";
+import { MARINA_MIN_POPULATION } from "./gen/special/waterfront";
 
 export interface LandmarkEntry {
   id: LandmarkId;
@@ -41,6 +42,10 @@ export const LANDMARKS: readonly LandmarkEntry[] = [
   { id: "playgrounds", label: "Playgrounds", group: "Parks" },
   { id: "ponds", label: "Ponds", group: "Parks", note: "In parks over 2 ha." },
   { id: "flowerBeds", label: "Flower beds", group: "Parks" },
+  { id: "riversidePaths", label: "Riverside paths", group: "Waterfront", water: ["river", "coast", "lake"], note: "A footpath along the bank in parks that reach the water." },
+  { id: "promenade", label: "Waterfront promenade", group: "Waterfront", water: ["river", "coast", "lake"], note: "Where downtown meets the water." },
+  { id: "beaches", label: "Beaches", group: "Waterfront", water: ["coast", "lake"], note: "On open shore outside the built-up area." },
+  { id: "marina", label: "Marina", group: "Waterfront", minPopulation: MARINA_MIN_POPULATION, water: ["coast", "lake"] },
 ];
 
 /** Whether a town with these settings can have the landmark, and if not, why. */

@@ -13,7 +13,8 @@ import { buildZoning } from "./zoning";
 import { buildLocalStreets } from "./roads/local";
 import type { RoadGraph } from "./roads/graph";
 import { EDGE_LOT_DEPTH_M, buildBlocks } from "./blocks";
-import { waterPolygons } from "./waterOutline";
+import { waterPolygons, type WaterPolygon } from "./waterOutline";
+import { MARINA_MIN_POPULATION, promenadeTrees, siteBeaches, siteMarina, sitePromenades } from "./special/waterfront";
 import { buildParcels, OLD_TOWN_LOT, PARCEL_RULES } from "./parcels";
 import { buildBuildings, pointInRing, type Building } from "./buildings";
 import { addChurches, addFactories, addGarages, plazaTrees, rehouse, siteLandmarks, type SiteApi } from "./special/landmarks";
@@ -43,7 +44,7 @@ interface StageContext {
   rng: (name: string) => Rng;
   city: Partial<City>;
   /** Intermediate data passed between stages, not part of the result. */
-  scratch: { grid?: { cellM: number; cols: number; rows: number }; base?: Float32Array; primary?: RoadGraph; streets?: RoadGraph; landmarkBuildings?: Building[] };
+  scratch: { grid?: { cellM: number; cols: number; rows: number }; base?: Float32Array; primary?: RoadGraph; streets?: RoadGraph; landmarkBuildings?: Building[]; water?: WaterPolygon[] };
 }
 
 interface Stage {
@@ -214,7 +215,13 @@ export const STAGES: readonly Stage[] = [
       // The market square is paved open space, not lots.
       const held = [...c.transport!.reserved, ...(c.oldTown ? [c.oldTown.square] : []), ...(c.campus ? [grownSite(c.campus.site, 4)] : []), ...(c.golf ? [grownSite(c.golf.site, 4)] : [])];
       // Blocks stop at the water's edge: a street grid bridging a river leaves no lots in it.
-      const water = waterPolygons(t, c.bounds!.widthM, c.bounds!.heightM).map((w) => w.rings);
+      const outline = waterPolygons(t, c.bounds!.widthM, c.bounds!.heightM);
+      const water = outline.map((w) => w.rings);
+      // Downtown keeps its shore as a public promenade rather than back yards.
+      const promenades = allows(ctx.params, "promenade") ? sitePromenades(water, plain, c.bounds!.widthM, c.bounds!.heightM) : [];
+      c.waterfront = { promenades, beaches: [], marina: null };
+      held.push(...promenades.map((p) => p.ring));
+      ctx.scratch.water = outline;
       c.blocks = buildBlocks(ctx.scratch.streets!, held, c.bounds!, edgeDepth, water);
       // Lots carved beside the tracks or the airfield take the neighbouring district's zone
       // (industry if there is none): the transport zone itself holds no private lots.
@@ -301,16 +308,64 @@ export const STAGES: readonly Stage[] = [
     weight: 2,
     run: (ctx) => {
       const c = ctx.city;
+      const t0 = c.terrain!;
       const { trees, ...parks } = buildParks(c.parcels!, ctx.rng("parks"), new Set((c.landmarks ?? []).map((l) => l.parcel)), {
         playgrounds: allows(ctx.params, "playgrounds"), ponds: allows(ctx.params, "ponds"), beds: allows(ctx.params, "flowerBeds"),
+        shore: allows(ctx.params, "riversidePaths") ? (x, y) => t0.water[cellIndex(t0, x, y)] !== WATER.land : undefined,
       });
       c.parks = parks;
       const t = c.terrain!, z = c.zoning!;
       const zoneAt = (x: number, y: number) => z.zone[cellIndex(t, x, y)];
       const all = [...trees, ...buildCityTrees(c.roads!, c.parcels!, c.buildings!, zoneAt, ctx.rng("trees")), ...plazaTrees(c.landmarks ?? [], c.buildings!, ctx.rng("plaza-trees")), ...campusTrees(c.campus ?? null, ctx.scratch.streets!),
-        ...cemeteryTrees(c.landmarks ?? [], c.buildings!, ctx.rng("cemetery-trees")), ...treesClearOfStreets(c.golf?.trees ?? [], ctx.scratch.streets!)];
+        ...cemeteryTrees(c.landmarks ?? [], c.buildings!, ctx.rng("cemetery-trees")), ...treesClearOfStreets(c.golf?.trees ?? [], ctx.scratch.streets!),
+        ...treesClearOfStreets(promenadeTrees(c.waterfront?.promenades ?? []), ctx.scratch.streets!)];
       const held = heldTest(c.transport!.reserved);
       c.trees = all.filter((tr) => !held(tr.x, tr.y));
+    },
+  },
+  {
+    id: "waterfront",
+    label: "Laying out beaches and the marina",
+    weight: 1,
+    run: (ctx) => {
+      const c = ctx.city;
+      const t = c.terrain!, z = c.zoning!;
+      const W = c.bounds!.widthM, H = c.bounds!.heightM;
+      const wf = (c.waterfront ??= { promenades: [], beaches: [], marina: null });
+      const open = (ctx.scratch.water ?? []).filter((w) => w.kind !== "river").map((w) => w.rings);
+      if (!open.length) return;
+      const zoneAt = (x: number, y: number) => z.zone[cellIndex(t, x, y)];
+      const closedRing = (r: Ring): Ring => [...r, r[0]];
+      if (allows(ctx.params, "beaches")) {
+        const taken = [
+          ...c.blocks!.map((b) => [closedRing(b.outer)]),
+          ...c.transport!.reserved.map((r) => [closedRing(r)]),
+          ...wf.promenades.map((p) => [closedRing(p.ring)]),
+          ...(c.campus ? [[closedRing(c.campus.site)]] : []),
+          ...(c.golf ? [[closedRing(c.golf.site)]] : []),
+        ];
+        wf.beaches = siteBeaches(open, { zoneAt, heightAt: (x, y) => heightAt(t, x, y), taken }, W, H, ctx.rng("beaches"));
+      }
+      if (allows(ctx.params, "marina") && ctx.params.population >= MARINA_MIN_POPULATION) {
+        const roads = ctx.scratch.streets!;
+        const port = c.transport!.port;
+        const centre = c.density!.centres[0];
+        wf.marina = siteMarina(open, {
+          isOpenWater: (x, y) => x > 0 && y > 0 && x < W && y < H && (t.water[cellIndex(t, x, y)] === WATER.sea || t.water[cellIndex(t, x, y)] === WATER.lake),
+          zoneAt,
+          blocked: (box) => {
+            const xs = box.map((p) => p[0]), ys = box.map((p) => p[1]);
+            const x0 = Math.min(...xs), y0 = Math.min(...ys), x1 = Math.max(...xs), y1 = Math.max(...ys);
+            if (port && [port.site, port.wharf, ...port.piers].some((r) => r.some(([x, y]) => x > x0 - 300 && x < x1 + 300 && y > y0 - 300 && y < y1 + 300))) return true;
+            // Bridges: any road crossing the basin.
+            return roads.edgesNear(x0, y0, x1, y1).some((k) => {
+              const e = roads.edges[k], A = roads.nodes[e.a], B = roads.nodes[e.b];
+              return [0.25, 0.5, 0.75].some((f) => pointInRing([A.x + (B.x - A.x) * f, A.y + (B.y - A.y) * f], box)) || pointInRing([A.x, A.y], box) || pointInRing([B.x, B.y], box);
+            });
+          },
+          centre: [centre.x, centre.y],
+        }, W, H, ctx.rng("marina"));
+      }
     },
   },
   {

@@ -12,7 +12,7 @@
 import type { City } from "../gen/types";
 import type { Building, BuildingKind } from "../gen/buildings";
 import { pointInRing } from "../gen/buildings";
-import { distToSegment, ringArea, ringCentroid, type P2, type Ring } from "../gen/geom";
+import { convexHull, distToSegment, ringArea, ringCentroid, type P2, type Ring } from "../gen/geom";
 import { ROAD_SPECS, type RoadClass } from "../gen/roads/classes";
 import { ZONE, ZONE_LABELS, type ZoneId } from "../gen/zoning";
 import type { LandmarkKind } from "../gen/special/landmarks";
@@ -148,6 +148,26 @@ export class Inspector {
     }
     if (t.port && pointInRing(p, t.port.site)) {
       return { kind: "landmark", title: this.placeIn(t.port.site) ?? "Port", subtitle: "Port", rows: [["Site", area(Math.abs(ringArea(t.port.site)))]], outline: { ring: t.port.site, z: 0.6 } };
+    }
+    const wf = c.waterfront, wn = c.names.waterfront;
+    if (wf?.marina) {
+      const m = wf.marina;
+      const hull = convexHull([...m.docks, ...m.breakwater].flat());
+      if (pointInRing(p, hull)) {
+        const rows: [string, string][] = [["Berths", String(m.berths)], ["Boats moored", `${m.boats.length} (${m.boats.filter((b) => b.sail).length} sailing)`]];
+        return { kind: "landmark", title: wn?.marina ?? "Marina", subtitle: wn?.marina ? "Marina" : undefined, rows, outline: { ring: hull, z: 0.6 } };
+      }
+    }
+    for (const [i, pr] of (wf?.promenades ?? []).entries()) {
+      if (!pointInRing(p, pr.ring)) continue;
+      const name = wn?.promenades[i];
+      const len = pr.shore.slice(1).reduce((a, q, k) => a + Math.hypot(q[0] - pr.shore[k][0], q[1] - pr.shore[k][1]), 0);
+      return { kind: "park", title: name ?? "Promenade", subtitle: name ? "Waterfront promenade" : undefined, rows: [["Along the water", length(len)], ["Area", area(pr.areaM2)]], outline: { ring: pr.ring, z: 0.6 } };
+    }
+    for (const [i, b] of (wf?.beaches ?? []).entries()) {
+      if (!pointInRing(p, b.ring) || b.holes.some((h) => pointInRing(p, h))) continue;
+      const name = wn?.beaches[i];
+      return { kind: "park", title: name ?? "Beach", subtitle: name ? "Beach" : undefined, rows: [["Shoreline", length(b.lengthM)], ["Sand", area(b.areaM2)]], outline: { ring: b.ring, z: 0.6 } };
     }
     // Parks: a park lot, named after the label nearest to it.
     for (const lot of c.parcels) {

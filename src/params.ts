@@ -12,6 +12,7 @@ export const LANDMARK_IDS = [
   "campus", "stadium", "theatre", "golf",
   "mall", "garages", "powerPlant", "factories",
   "playgrounds", "ponds", "flowerBeds",
+  "riversidePaths", "promenade", "beaches", "marina",
 ] as const;
 export type LandmarkId = (typeof LANDMARK_IDS)[number];
 

@@ -51,6 +51,14 @@ export interface CityNames {
   waterLines: WaterLine[];
   /** Exit-number tabs where off-ramps leave a highway. */
   exits?: { exit: number; x: number; y: number }[];
+  /** Names of the promenades and beaches (in the order of city.waterfront) and the marina. */
+  waterfront?: WaterfrontNames;
+}
+
+export interface WaterfrontNames {
+  promenades: string[];
+  beaches: string[];
+  marina?: string;
 }
 
 /* ---------------- Name pools ---------------- */
@@ -535,8 +543,43 @@ export function nameCity(city: City, rng: Rng): CityNames {
   nameSchools(city, nm, cityName, places);
   nameServices(city, nm, cityName, places);
   nameGreenSpaces(city, nm, cityName, places);
+  const waterfront = nameWaterfront(city, nm, cityName, places, hasRiver, hasLake);
   const exits = (city.interchanges ?? []).flatMap((ic) => ic.gores.map(([x, y]) => ({ exit: ic.exit, x, y })));
-  return { city: cityName, streets, places, waterLines, exits };
+  return { city: cityName, streets, places, waterLines, exits, ...(waterfront ? { waterfront } : {}) };
+}
+
+/** Promenades (Riverwalk, Harbor Walk), beaches and the marina. Named last, so towns without
+ * them keep every other name. */
+function nameWaterfront(city: City, nm: Namer, cityName: string, places: PlaceLabel[], hasRiver: boolean, hasLake: boolean): WaterfrontNames | null {
+  const wf = city.waterfront;
+  if (!wf || (!wf.promenades.length && !wf.beaches.length && !wf.marina)) return null;
+  const out: WaterfrontNames = { promenades: [], beaches: [] };
+  for (const p of wf.promenades) {
+    const name = nm.take(() => nm.pick(hasRiver ? ["Riverwalk", "River Walk", "Riverfront Park", `${nm.pick(SURNAMES)} Riverwalk`] : hasLake ? ["Lakeshore Promenade", "Lakefront Walk", `${nm.pick(SURNAMES)} Lakewalk`] : ["Harbor Walk", "Bayfront Promenade", "Waterfront Park", `${nm.pick(SURNAMES)} Boardwalk`])) ?? "Waterfront Park";
+    out.promenades.push(name);
+    const m = p.shore[Math.floor(p.shore.length / 2)];
+    places.push({ name, kind: "park", x: m[0], y: m[1], sizeM: Math.sqrt(p.areaM2) * 2 });
+  }
+  wf.beaches.forEach((b, i) => {
+    const name = nm.take(() => (i === 0 ? nm.pick([`${cityName} Beach`, `${cityName} City Beach`, `${nm.pick(SURNAMES)} Beach`]) : `${nm.pick([...SURNAMES, ...NATURE])} Beach`)) ?? "Public Beach";
+    out.beaches.push(name);
+    const c = insidePoint(b.ring);
+    places.push({ name, kind: "park", x: c[0], y: c[1], sizeM: b.lengthM });
+  });
+  if (wf.marina) {
+    out.marina = nm.take(() => nm.pick([`${cityName} Marina`, `${cityName} Yacht Club`, `${nm.pick(SURNAMES)} Harbor Marina`, hasLake ? "Lakeside Marina" : "Bayside Marina"])) ?? `${cityName} Marina`;
+    places.push({ name: out.marina, kind: "landmark", x: wf.marina.x, y: wf.marina.y, sizeM: 200 });
+  }
+  return out;
+}
+
+/** The centroid if it falls inside the ring, otherwise the ring's vertex closest to it. */
+function insidePoint(r: Ring): P2 {
+  const c = ringCentroid(r);
+  if (pointInRing(c, r)) return c;
+  let best = r[0], bd = Infinity;
+  for (const p of r) { const d = M.hypot(p[0] - c[0], p[1] - c[1]); if (d < bd) { bd = d; best = p; } }
+  return best;
 }
 
 const NAMESAKES = ["Lincoln", "Washington", "Jefferson", "Roosevelt", "Kennedy", "Franklin", "Madison", "Adams", "Garfield",
