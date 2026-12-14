@@ -289,6 +289,27 @@ try {
   await page.waitForTimeout(800);
   if (!(await page.locator("#legend").isHidden())) fail("legend stays after the overlay is turned off"); else ok("turning the overlay off hides the legend");
 
+  // Bus routes overlay: one legend entry per route, and route 1's colour on the map.
+  const busCount = await page.evaluate(() => window.__map.city.buses.routes.length);
+  await page.selectOption("#overlay", "buses");
+  await page.waitForTimeout(1000);
+  const busItems = await page.$$eval("#legend:not([hidden]) .cats li", (lis) => lis.length);
+  const busPx = await page.evaluate(({ nearSrc }) => {
+    const near = new Function(`return ${nearSrc}`)();
+    const c = document.querySelector("#map canvas:not(.label-layer)");
+    const copy = Object.assign(document.createElement("canvas"), { width: c.width, height: c.height });
+    copy.getContext("2d").drawImage(c, 0, 0);
+    const d = copy.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (near(d, i, [0xd7, 0x26, 0x3d])) n++;
+    return n;
+  }, { nearSrc: near.toString() });
+  await shot("bus-overlay-2d");
+  if (busCount < 2 || busItems !== busCount || busPx < 300) fail(`bus overlay: ${busCount} routes, ${busItems} legend entries, ${busPx} route-1 px`);
+  else ok(`bus overlay draws ${busCount} routes with a legend entry each (${busPx} route-1 px)`);
+  await page.selectOption("#overlay", "none");
+  await page.waitForTimeout(500);
+
   // Click to inspect: a house and a street in 2D, Escape and empty ground close the panel.
   await page.click("#view-2d");
   const inspectBox = await page.locator("#map").boundingBox();

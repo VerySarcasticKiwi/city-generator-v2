@@ -4,7 +4,7 @@
 import type { City } from "../gen/types";
 import { ZONE_LABELS, type ZoneId } from "../gen/zoning";
 
-export type OverlayKind = "none" | "density" | "landValue" | "zoning" | "roads";
+export type OverlayKind = "none" | "density" | "landValue" | "zoning" | "roads" | "buses";
 
 /** Orange ramp, light to dark, ending at a deep burnt orange. */
 const RAMP: [number, number, number][] = [
@@ -83,7 +83,7 @@ function zoningImage(city: City): OverlayImage {
   };
 }
 
-export function overlayImage(city: City, kind: Exclude<OverlayKind, "none" | "roads">): OverlayImage {
+export function overlayImage(city: City, kind: Exclude<OverlayKind, "none" | "roads" | "buses">): OverlayImage {
   if (kind === "zoning") return zoningImage(city);
   const { cols, rows, cellM } = city.terrain;
   const src = kind === "density" ? city.density.people : city.density.landValue;
