@@ -134,6 +134,8 @@ export interface ParkOptions {
   playgrounds: boolean;
   ponds: boolean;
   beds: boolean;
+  /** True on rivers, lakes and sea: parks on the water get a footpath along the bank. */
+  shore?: (x: number, y: number) => boolean;
 }
 const ALL_FEATURES: ParkOptions = { playgrounds: true, ponds: true, beds: true };
 
@@ -242,6 +244,7 @@ function layOutPark(lot: Parcel, salt: number, rng: Rng, noise: Noise2D, out: Re
       if (bed.every((v) => inside(v, 1.5))) beds.push({ ring: bed, color: palette[1] });
     }
   }
+  if (opts.shore) lotPaths.push(...bankPaths(lot, opts.shore, inside, pond, hubR ? pole.p : null, lotPaths));
   out.paths.push(...lotPaths);
   const nearPath = (p: P2, clear: number) => lotPaths.some((path) => polylineDistance(p, path) < PATH_WIDTH_M / 2 + clear);
   const ringClear = (r: Ring, clear: number) => r.every((v) => !nearPath(v, clear)) && !lotPaths.some((path) => path.some((v) => pointInRing(v, r)));
@@ -421,6 +424,113 @@ export function polylineDistance(p: P2, line: P2[]): number {
   let d = Infinity;
   for (let i = 0; i + 1 < line.length; i++) d = Math.min(d, distToSegment(p, line[i], line[i + 1]));
   return d;
+}
+
+/** Footpath along the bank, 8 m in from the water, where a park meets a river, lake or the sea
+ * for 60 m or more, joined to the park's other paths (or its hub) by a short curving link. */
+export const BANK_PATH_SETBACK_M = 8;
+function bankPaths(
+  lot: Parcel, wet: (x: number, y: number) => boolean, inside: (p: P2, margin: number) => boolean,
+  pond: Ring | null, hub: P2 | null, others: P2[][],
+): P2[][] {
+  const r = lot.outer, n = r.length;
+  // Edges with water just outside them (lot rings run counter-clockwise: outside is on the right).
+  const onBank = r.map((a, k) => {
+    const b = r[(k + 1) % n], len = M.hypot(b[0] - a[0], b[1] - a[1]);
+    if (len < 1e-6) return false;
+    return wet((a[0] + b[0]) / 2 + ((b[1] - a[1]) / len) * 4, (a[1] + b[1]) / 2 - ((b[0] - a[0]) / len) * 4);
+  });
+  const start = onBank.indexOf(false);
+  if (start < 0) return [];
+  const runs: number[][] = [];
+  let cur: number[] = [];
+  for (let i = 1; i <= n; i++) {
+    const k = (start + i) % n;
+    if (onBank[k]) cur.push(k);
+    else if (cur.length) { runs.push(cur); cur = []; }
+  }
+  if (cur.length) runs.push(cur);
+  const out: P2[][] = [];
+  for (const run of runs) {
+    // Vertices of the run, each moved inland along the mean of its edges' inward normals.
+    const idx = [...run, (run[run.length - 1] + 1) % n];
+    const raw: P2[] = idx.map((k, j) => {
+      const p = r[k];
+      const ns: P2[] = [];
+      for (const e of [run[Math.max(0, j - 1)], run[Math.min(run.length - 1, j)]]) {
+        const a = r[e], b = r[(e + 1) % n], len = M.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+        ns.push([-(b[1] - a[1]) / len, (b[0] - a[0]) / len]);
+      }
+      const nx = ns[0][0] + ns[1][0], ny = ns[0][1] + ns[1][1], l = M.hypot(nx, ny) || 1;
+      return [p[0] + (nx / l) * BANK_PATH_SETBACK_M, p[1] + (ny / l) * BANK_PATH_SETBACK_M];
+    });
+    // Resample every 6 m and soften, then keep the stretches that stay well inside the park.
+    const pts = smoothLine(resample(raw, 6));
+    let piece: P2[] = [];
+    const flush = () => {
+      if (lineLength(piece) >= 50) out.push(piece);
+      piece = [];
+    };
+    for (const p of pts) {
+      if (inside(p, 3) && (!pond || (!pointInRing(p, pond) && edgeDistance(p, pond) > 6))) piece.push(p);
+      else flush();
+    }
+    flush();
+  }
+  // Link each bank path to the nearest point of the other paths, or to the hub.
+  const targets: P2[] = [...others.flat(), ...(hub ? [hub] : [])];
+  for (const path of [...out]) {
+    if (!targets.length) break;
+    let best: { d: number; from: P2; to: P2 } | null = null;
+    for (const from of path) for (const to of targets) {
+      const d = M.hypot(to[0] - from[0], to[1] - from[1]);
+      if (!best || d < best.d) best = { d, from, to };
+    }
+    if (!best || best.d < 4 || best.d > 160) continue;
+    const { from, to } = best;
+    const dx = to[0] - from[0], dy = to[1] - from[1];
+    const c1: P2 = [from[0] + dx * 0.33 - dy * 0.15, from[1] + dy * 0.33 + dx * 0.15];
+    const c2: P2 = [from[0] + dx * 0.66 + dy * 0.1, from[1] + dy * 0.66 - dx * 0.1];
+    const link = Array.from({ length: 13 }, (_, k) => {
+      const t = k / 12, u = 1 - t;
+      return [
+        u * u * u * from[0] + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * to[0],
+        u * u * u * from[1] + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * to[1],
+      ] as P2;
+    });
+    if (link.every((q) => inside(q, 2) && (!pond || !pointInRing(q, pond)))) out.push(link);
+  }
+  return out;
+}
+
+function resample(line: P2[], step: number): P2[] {
+  const out: P2[] = [line[0]];
+  let carry = 0;
+  for (let k = 0; k + 1 < line.length; k++) {
+    const a = line[k], b = line[k + 1], len = M.hypot(b[0] - a[0], b[1] - a[1]);
+    let d = step - carry;
+    while (d < len) {
+      out.push([a[0] + ((b[0] - a[0]) * d) / len, a[1] + ((b[1] - a[1]) * d) / len]);
+      d += step;
+    }
+    carry = len - (d - step);
+  }
+  out.push(line[line.length - 1]);
+  return out;
+}
+
+function smoothLine(line: P2[]): P2[] {
+  let cur = line;
+  for (let it = 0; it < 3; it++) {
+    cur = cur.map((p, k) => (k === 0 || k === cur.length - 1 ? p : [(cur[k - 1][0] + 2 * p[0] + cur[k + 1][0]) / 4, (cur[k - 1][1] + 2 * p[1] + cur[k + 1][1]) / 4] as P2));
+  }
+  return cur;
+}
+
+function lineLength(line: P2[]): number {
+  let s = 0;
+  for (let k = 0; k + 1 < line.length; k++) s += M.hypot(line[k + 1][0] - line[k][0], line[k + 1][1] - line[k][1]);
+  return s;
 }
 
 /** Approximate pole of inaccessibility: the grid sample farthest from the boundary. */
