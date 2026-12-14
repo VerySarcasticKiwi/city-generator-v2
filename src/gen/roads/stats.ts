@@ -12,6 +12,7 @@
 import { extractFaces } from "./faces";
 import type { Pt, RoadGraph } from "./graph";
 import { M } from "../dmath";
+import type { BuildingStats } from "../buildingStats";
 
 export interface NetworkStats {
   /** Street nodes: junctions and dead ends (degree ≠ 2). */
@@ -157,6 +158,9 @@ export interface ReferenceCity {
   /** Where the extract came from: bbox (south, west, north, east), date, query. */
   source: { bbox: [number, number, number, number]; fetched: string; overpassQuery: string };
   stats: NetworkStats;
+  /** Building footprint statistics (Task 36), with where they came from. */
+  buildings?: BuildingStats;
+  buildingsSource?: { fetched: string; overpassQuery: string };
 }
 
 export interface MetricCheck {

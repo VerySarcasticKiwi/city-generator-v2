@@ -1,7 +1,7 @@
-/** Realism report: measures generated street networks over several seeds and compares them with
- * the reference cities from OpenStreetMap. Run with `npm run metrics` (optionally SEEDS=20).
- * Exits non-zero when the median city fails the agreed rule (every metric within the range the
- * reference cities span). */
+/** Realism report: measures generated street networks and buildings over several seeds and
+ * compares them with the reference cities from OpenStreetMap. Run with `npm run metrics`
+ * (optionally SEEDS=20). Exits non-zero when the median city fails the agreed rule (every metric
+ * within the range the reference cities span). Buildings are measured for default settings. */
 
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { DEFAULT_PARAMS, type CityParams } from "../src/params";
@@ -9,6 +9,7 @@ import { generateCity } from "../src/gen/pipeline";
 import { RoadGraph } from "../src/gen/roads/graph";
 import { METRICS, compareToReference, medianStats, networkStats, type NetworkStats, type ReferenceCity } from "../src/gen/roads/stats";
 import type { City } from "../src/gen/types";
+import { BUILDING_METRICS, compareBuildings, buildingStats, generatedFootprints, medianBuildingStats, type BuildingStats } from "../src/gen/buildingStats";
 
 export function cityGraph(c: City): RoadGraph {
   const g = new RoadGraph();
@@ -38,11 +39,15 @@ const fmt = (v: number, d: number) => (Number.isFinite(v) ? v.toFixed(d) : "–"
 const refs = loadReferences();
 const rows: [string, NetworkStats][] = refs.map((r) => [r.name, r.stats]);
 let medianDefault: NetworkStats | null = null;
+const buildingList: BuildingStats[] = [];
 for (const [name, p] of variants) {
   const list: NetworkStats[] = [];
   for (let s = 0; s < seeds; s++) {
-    const c = generateCity({ ...DEFAULT_PARAMS, ...p, seed: 7000 + s }, { until: "local-streets" });
-    list.push(networkStats(cityGraph(c), c.bounds));
+    const isDefault = name === "default";
+    const c = generateCity({ ...DEFAULT_PARAMS, ...p, seed: 7000 + s }, { until: isDefault ? "buildings" : "local-streets" });
+    const ns = networkStats(cityGraph(c), c.bounds);
+    list.push(ns);
+    if (isDefault) buildingList.push(buildingStats(generatedFootprints(c.buildings), ns.builtKm2));
   }
   const m = medianStats(list);
   if (name === "default") medianDefault = m;
@@ -66,5 +71,28 @@ for (const c of checks) {
   const m = METRICS.find((x) => x.key === c.key)!;
   console.log(`  ${c.pass ? "PASS" : "FAIL"}  ${m.label}: ${fmt(c.value, m.digits)} (range ${fmt(c.min, m.digits)}–${fmt(c.max, m.digits)})`);
 }
-console.log(pass ? "\nPASS: every metric is within the reference range." : "\nFAIL: some metrics fall outside the reference range.");
-process.exit(pass ? 0 : 1);
+
+// Buildings: footprint sizes and density, default settings only.
+let buildingsPass = true;
+const bRefs = refs.filter((r) => r.buildings);
+if (buildingList.length && bRefs.length) {
+  const mb = medianBuildingStats(buildingList);
+  const bRows: [string, BuildingStats][] = [...bRefs.map((r) => [r.name, r.buildings!] as [string, BuildingStats]), [`Generated: default (median of ${seeds})`, mb]];
+  const bHeader = ["Building metric", ...bRows.map(([n]) => n)];
+  const bTable = BUILDING_METRICS.map(({ key, label, digits }) => [label, ...bRows.map(([, s]) => fmt(s[key], digits))]);
+  const bw = bHeader.map((h, i) => Math.max(h.length, ...bTable.map((r) => r[i].length)));
+  const bLine = (r: string[]) => r.map((c, i) => (i ? c.padStart(bw[i]) : c.padEnd(bw[i]))).join("  ");
+  console.log("\n" + bLine(bHeader));
+  for (const r of bTable) console.log(bLine(r));
+  const b = compareBuildings(mb, bRefs.map((r) => r.buildings!));
+  buildingsPass = b.pass;
+  for (const c of b.checks) {
+    const m = BUILDING_METRICS.find((x) => x.key === c.key)!;
+    console.log(`  ${c.pass ? "PASS" : "FAIL"}  ${m.label}: ${fmt(c.value, m.digits)} (range ${fmt(c.min, m.digits)}–${fmt(c.max, m.digits)})`);
+  }
+} else if (buildingList.length) {
+  console.log("\nNo reference building data. Run `npm run fetch-buildings`.");
+}
+const all = pass && buildingsPass;
+console.log(all ? "\nPASS: every metric is within the reference range." : "\nFAIL: some metrics fall outside the reference range.");
+process.exit(all ? 0 : 1);

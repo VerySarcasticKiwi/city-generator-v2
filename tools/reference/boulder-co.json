@@ -25,5 +25,19 @@
     "blockP75M2": 21458.801512727827,
     "orientationEntropy": 2.7844323326191844,
     "orientationOrder": 0.595096841122409
+  },
+  "buildings": {
+    "count": 11250,
+    "buildingsPerKm2": 547.5285171102662,
+    "coverage": 0.15081561743620583,
+    "footprintP25M2": 113.41015145927668,
+    "footprintMedianM2": 163.1906375027902,
+    "footprintP75M2": 240.27059721946716,
+    "footprintP90M2": 428.5934139257297,
+    "largeShare": 0.0352
+  },
+  "buildingsSource": {
+    "fetched": "2026-12-14",
+    "overpassQuery": "[out:json][timeout:180];way[\"building\"](39.99514,-105.30902,40.04006,-105.25038);out geom;"
   }
 }

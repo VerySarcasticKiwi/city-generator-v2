@@ -34,6 +34,9 @@ export const PEOPLE_PER_FIRE_STATION = 15_000;
 const WATER_TOWER_SPACING_M = 1_500;
 
 const HOSPITAL_ZONES = new Set<number>([ZONE.commercial, ZONE.mixed, ZONE.resHigh, ZONE.resLow, ZONE.suburban]);
+/** Street front a two-bay station needs: bays, quarters and 2 m either side, m. Narrower
+ * lots are not tried, so a suburb of narrow lots does not crowd out the wider ones nearby. */
+const FIRE_MIN_FRONT_M = 2 * 5.2 + 1.5 + 13 + 4;
 /** Lots a fire station may replace, and the built-up lots it must reach. */
 const FIRE_ZONES = new Set<number>([ZONE.cbd, ZONE.commercial, ZONE.mixed, ZONE.resHigh, ZONE.resLow, ZONE.suburban, ZONE.industrial]);
 const BUILT_ZONES = new Set<number>([ZONE.cbd, ZONE.mixed, ZONE.resHigh, ZONE.resLow, ZONE.suburban, ZONE.commercial, ZONE.industrial]);
@@ -164,14 +167,15 @@ function streetFrame(p: Parcel): { a: P2; u: P2; n: P2; len: number } | null {
 }
 
 /** Apparatus bay (2 or 3 doors of 4.3 m, 24 m deep) with 2-storey quarters beside it, set back
- * 14 m behind a concrete apron on the street. */
+ * 14 m behind a concrete apron on the street (8 m and 18 m deep bays on a shallow lot). */
 function layOutFireStation(p: Parcel, bays: number): Plan | null {
   const f = streetFrame(p);
   if (!f) return null;
   const at = (s: number, t: number): P2 => [f.a[0] + f.u[0] * s + f.n[0] * t, f.a[1] + f.u[1] * s + f.n[1] * t];
   const L = (s: number, t: number) => at(s, t);
-  for (const nb of bays === 3 ? [3, 2] : [2]) {
-    const bayW = nb * 5.2 + 1.5, quartersW = 13, W = bayW + quartersW, setback = 14, D = 24;
+  // The full plan first; on a shallow suburban lot, a compact one (18 m bays, an 8 m apron).
+  for (const [nb, setback, D] of [...(bays === 3 ? [[3, 14, 24]] : []), [2, 14, 24], [2, 8, 18]]) {
+    const bayW = nb * 5.2 + 1.5, quartersW = 13, W = bayW + quartersW;
     for (let s0 = 2; s0 + W <= f.len - 2; s0 += 3) {
       const bay = rect(L, s0, s0 + bayW, setback, setback + D);
       const quarters = rect(L, s0 + bayW, s0 + W, setback - 2, setback + D);
@@ -239,7 +243,7 @@ export function siteServices(api: SiteApi, parcels: Parcel[], params: CityParams
 
   // Fire stations: coverage of the built lots.
   const built = parcels.map((p, i) => (BUILT_ZONES.has(p.zone) ? centroids[i] : null)).filter((p): p is P2 => !!p);
-  const lots = parcels.map((_, i) => i).filter((i) => FIRE_ZONES.has(parcels[i].zone) && parcels[i].areaM2 >= 900 && parcels[i].areaM2 <= 9_000 && parcels[i].street.length > 0);
+  const lots = parcels.map((_, i) => i).filter((i) => FIRE_ZONES.has(parcels[i].zone) && parcels[i].areaM2 >= 900 && parcels[i].areaM2 <= 9_000 && (streetFrame(parcels[i])?.len ?? 0) >= FIRE_MIN_FRONT_M);
   const arterialLot = new Map<number, boolean>();
   const onArt = (i: number) => {
     if (!arterialLot.has(i)) arterialLot.set(i, parcels[i].street.some(([a, b]) => ctx.onArterial([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])));
