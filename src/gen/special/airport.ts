@@ -5,12 +5,17 @@
  * III, regional jets) for towns of 30,000 or more, otherwise a 1,200 m × 30 m general-aviation strip.
  * Runway-to-taxiway separation 120 m (group II) or 180 m (group III, rounded up), taxiways 23 m
  * (15 m for small aircraft). The longitudinal runway grade may not exceed 1.5% overall and between
- * sample points, so the airport only goes where the land is that flat, 2 to 6 km from downtown,
- * clear of water, highways and the railway. Arterials that would cross the field end at its fence. */
+ * sample points, so the airport first looks for land that flat, 2 to 6 km from downtown, clear of
+ * water, highways and the railway. Arterials that would cross the field end at its fence.
+ *
+ * Hilly towns rarely have land that flat, so real fields are graded: the runway is cut and filled
+ * to an even slope. When no naturally flat site exists, the search runs again allowing up to
+ * AIRPORT_MAX_EARTHWORK_M of cut or fill (then also closer to town), and the chosen field is levelled
+ * into the terrain with a ramp of embankment around it. */
 
 import { isLimitedAccess } from "../roads/interchanges";
 import type { DensityField } from "../density";
-import type { Terrain } from "../terrain";
+import { WATER, type Terrain } from "../terrain";
 import type { Bounds } from "../types";
 import type { Rng } from "../rng";
 import type { RoadGraph, Pt } from "../roads/graph";
@@ -23,6 +28,10 @@ import { M } from "../dmath";
 export const RUNWAY_MAX_GRADE = 0.015;
 /** Smaller towns use a neighbouring city's airport. */
 export const AIRPORT_MIN_POPULATION = 35_000;
+/** Most cut or fill allowed when grading a field in hilly country, metres. */
+export const AIRPORT_MAX_EARTHWORK_M = 18;
+/** Embankment slope around a graded field: 1 m height per this many metres (about 6%). */
+const EMBANKMENT_RUN = 16;
 
 export interface Airport {
   /** Runway centreline, threshold to threshold. */
@@ -56,8 +65,9 @@ interface Layout {
   overrun: number;
 }
 
-export function airportLayout(population: number): Layout {
-  const big = population >= 30_000;
+/** Field layout for the town's size; `small` forces the general-aviation field. */
+export function airportLayout(population: number, small = false): Layout {
+  const big = !small && population >= 30_000;
   const L = big ? 2000 : 1200, rw = big ? 45 : 30, sep = big ? 180 : 120, tw = big ? 23 : 15;
   // Apron starts at the taxiway edge; terminal and hangars stand along its back edge.
   const a0 = sep + tw / 2, depth = big ? 130 : 90;
@@ -82,6 +92,15 @@ export function airportLayout(population: number): Layout {
     t1: parking[3] + 10,
     overrun: 300,
   };
+}
+
+/** An even graded slope along the runway axis: h = base + slope × s. */
+interface Grade {
+  base: number;
+  slope: number;
+  /** Largest and mean cut or fill over the field, metres. */
+  maxM: number;
+  meanM: number;
 }
 
 interface Frame {
@@ -128,36 +147,35 @@ export function buildAirport(
   t: Terrain, d: DensityField, g: RoadGraph, bounds: Bounds, population: number, rail: RailPoint[], rng: Rng,
 ): AirportResult | null {
   if (population < AIRPORT_MIN_POPULATION) return null;
-  const lay = airportLayout(population);
+  // Where even a graded regional field does not fit (small or rugged maps), the town gets the
+  // shorter general-aviation field that smaller towns have, as many real towns of this size do.
+  return placeAirport(t, d, g, bounds, airportLayout(population), [false, true, true], population, rail, rng)
+    ?? placeAirport(t, d, g, bounds, airportLayout(population, true), [true, true], population, rail, rng);
+}
+
+/** Search for a site for this layout: one pass per entry of `graded` (false = naturally flat land
+ * only; true = earthworks allowed; the third pass also comes closer to town). */
+function placeAirport(
+  t: Terrain, d: DensityField, g: RoadGraph, bounds: Bounds, lay: Layout, passes: boolean[], population: number, rail: RailPoint[], rng: Rng,
+): AirportResult | null {
   const W = bounds.widthM, H = bounds.heightM;
   const centre = d.centres[0];
   const half = lay.L / 2 + lay.overrun;
   const box: [number, number, number, number] = [-half, half, lay.t0, lay.t1];
   const rMin = lay.L >= 2000 ? 2000 : 1500;
-  let best: { f: Frame; score: number; cut: Set<number> } | null = null;
+  type Site = { f: Frame; score: number; cut: Set<number>; grade: Grade | null };
+  let best = null as Site | null;
   const jitter = rng.next() * Math.PI;
 
-  for (let r = rMin; r <= 6000; r += 250) {
-    for (let ai = 0; ai < 30; ai++) {
-      const ang = jitter + (ai / 30) * Math.PI * 2;
-      const c: P2 = [centre.x + r * M.cos(ang), centre.y + r * M.sin(ang)];
-      if (c[0] < 0 || c[1] < 0 || c[0] > W || c[1] > H) continue;
-      for (let oi = 0; oi < 12; oi++) {
-        const th = jitter * 0.37 + (oi / 12) * Math.PI;
-        const u: P2 = [M.cos(th), M.sin(th)];
-        // Landside (terminal) faces town.
-        let v: P2 = [-u[1], u[0]];
-        if ((centre.x - c[0]) * v[0] + (centre.y - c[1]) * v[1] < 0) v = [-v[0], -v[1]];
-        const f: Frame = { c, u, v };
-        const corners = [toWorld(f, -half, lay.t0), toWorld(f, half, lay.t0), toWorld(f, half, lay.t1), toWorld(f, -half, lay.t1)];
-        if (corners.some(([x, y]) => x < 50 || y < 50 || x > W - 50 || y > H - 50)) continue;
-        const s = scoreSite(f);
-        if (s && (!best || s.score < best.score)) best = { f, ...s };
-      }
-    }
+  // Natural flat ground first; then graded sites; then graded sites closer to town.
+  for (let k = 0; k < passes.length; k++) {
+    search(k < 2 ? rMin : 1200, passes[k]);
+    if (best) break;
   }
-  if (!best) return null;
-  const f = best.f;
+  const site = best as Site | null;
+  if (!site) return null;
+  if (site.grade) levelField(site.f, site.grade);
+  const f = site.f;
   const airport: Airport = {
     axis: [toWorld(f, -lay.L / 2, 0), toWorld(f, lay.L / 2, 0)],
     lengthM: lay.L,
@@ -175,21 +193,46 @@ export function buildAirport(
     site: rect(f, ...box),
   };
   const front = toWorld(f, 0, lay.t1);
-  return { airport, cut: best.cut, access: accessRoad({ x: front[0], y: front[1] }) };
+  return { airport, cut: site.cut, access: accessRoad({ x: front[0], y: front[1] }) };
 
-  function scoreSite(f: Frame): { score: number; cut: Set<number> } | null {
-    // Runway profile: 1.5% between samples 100 m apart and over the whole length.
-    let prev = NaN;
-    for (let s = -lay.L / 2; s <= lay.L / 2 + 1e-6; s += 100) {
-      const [x, y] = toWorld(f, s, 0);
-      const h = heightAt(t, x, y);
-      if (!Number.isNaN(prev) && Math.abs(h - prev) / 100 > RUNWAY_MAX_GRADE) return null;
-      prev = h;
+  function search(r0: number, graded: boolean): void {
+    for (let r = r0; r <= 6000; r += 250) {
+      for (let ai = 0; ai < 30; ai++) {
+        const ang = jitter + (ai / 30) * Math.PI * 2;
+        const c: P2 = [centre.x + r * M.cos(ang), centre.y + r * M.sin(ang)];
+        if (c[0] < 0 || c[1] < 0 || c[0] > W || c[1] > H) continue;
+        for (let oi = 0; oi < 12; oi++) {
+          const th = jitter * 0.37 + (oi / 12) * Math.PI;
+          const u: P2 = [M.cos(th), M.sin(th)];
+          // Landside (terminal) faces town.
+          let v: P2 = [-u[1], u[0]];
+          if ((centre.x - c[0]) * v[0] + (centre.y - c[1]) * v[1] < 0) v = [-v[0], -v[1]];
+          const f: Frame = { c, u, v };
+          const corners = [toWorld(f, -half, lay.t0), toWorld(f, half, lay.t0), toWorld(f, half, lay.t1), toWorld(f, -half, lay.t1)];
+          if (corners.some(([x, y]) => x < 50 || y < 50 || x > W - 50 || y > H - 50)) continue;
+          const s = scoreSite(f, graded);
+          if (s && (!best || s.score < best.score)) best = { f, ...s };
+        }
+      }
     }
-    const [ax, ay] = toWorld(f, -lay.L / 2, 0), [bx, by] = toWorld(f, lay.L / 2, 0);
-    if (Math.abs(heightAt(t, bx, by) - heightAt(t, ax, ay)) / lay.L > RUNWAY_MAX_GRADE * 0.67) return null;
-    // Whole field: dry, and graded within 15 m.
+  }
+
+  function scoreSite(f: Frame, graded: boolean): { score: number; cut: Set<number>; grade: Grade | null } | null {
+    if (!graded) {
+      // Runway profile: 1.5% between samples 100 m apart and over the whole length.
+      let prev = NaN;
+      for (let s = -lay.L / 2; s <= lay.L / 2 + 1e-6; s += 100) {
+        const [x, y] = toWorld(f, s, 0);
+        const h = heightAt(t, x, y);
+        if (!Number.isNaN(prev) && Math.abs(h - prev) / 100 > RUNWAY_MAX_GRADE) return null;
+        prev = h;
+      }
+      const [ax, ay] = toWorld(f, -lay.L / 2, 0), [bx, by] = toWorld(f, lay.L / 2, 0);
+      if (Math.abs(heightAt(t, bx, by) - heightAt(t, ax, ay)) / lay.L > RUNWAY_MAX_GRADE * 0.67) return null;
+    }
+    // Whole field: dry, and graded within 15 m (or within the earthwork limit of an even slope).
     let lo = Infinity, hi = -Infinity, people = 0;
+    const ss: number[] = [], hs: number[] = [];
     for (let s = -half; s <= half; s += 40) {
       for (let tt = lay.t0; tt <= lay.t1; tt += 40) {
         const [x, y] = toWorld(f, s, tt);
@@ -197,14 +240,40 @@ export function buildAirport(
         const h = heightAt(t, x, y);
         lo = Math.min(lo, h);
         hi = Math.max(hi, h);
+        ss.push(s);
+        hs.push(h);
         const i = Math.min(t.cols - 1, Math.floor(x / t.cellM)), j = Math.min(t.rows - 1, Math.floor(y / t.cellM));
         people += d.people[j * t.cols + i] * (1600 / (t.cellM * t.cellM));
       }
     }
-    if (hi - lo > 15) return null;
-    // Rail and highways: hard no. Arterials: cut at the fence.
-    const pad: [number, number, number, number] = [box[0] - 20, box[1] + 20, box[2] - 20, box[3] + 20];
+    let grade: Grade | null = null;
+    let work = 0;
+    if (!graded) {
+      if (hi - lo > 15) return null;
+    } else {
+      grade = fitGrade(ss, hs);
+      if (grade.maxM > AIRPORT_MAX_EARTHWORK_M) return null;
+      work = grade.meanM;
+    }
+    // Rail and highways: hard no (kept clear of the embankment too). Arterials: cut at the fence.
+    const m = 20 + (grade ? grade.maxM * EMBANKMENT_RUN : 0);
+    const pad: [number, number, number, number] = [box[0] - m, box[1] + m, box[2] - m, box[3] + m];
     for (let k = 0; k < rail.length - 1; k++) if (segHitsBox(f, rail[k], rail[k + 1], pad)) return null;
+    if (grade) {
+      // The embankment must stay on dry land and off the highways.
+      for (let s = pad[0]; s <= pad[1]; s += 40) {
+        for (let tt = pad[2]; tt <= pad[3]; tt += 40) {
+          const [x, y] = toWorld(f, s, tt);
+          if (x < 0 || y < 0 || x > W || y > H || isWater(t, x, y)) return null;
+        }
+      }
+      const pc = [toWorld(f, pad[0], pad[2]), toWorld(f, pad[1], pad[2]), toWorld(f, pad[1], pad[3]), toWorld(f, pad[0], pad[3])];
+      const px = pc.map((p) => p[0]), py = pc.map((p) => p[1]);
+      for (const e of g.edgesNear(Math.min(...px), Math.min(...py), Math.max(...px), Math.max(...py))) {
+        const ed = g.edges[e];
+        if (isLimitedAccess(ed.cls) && segHitsBox(f, g.nodes[ed.a], g.nodes[ed.b], pad)) return null;
+      }
+    }
     const corners = [toWorld(f, -half, lay.t0), toWorld(f, half, lay.t0), toWorld(f, half, lay.t1), toWorld(f, -half, lay.t1)];
     const xs = corners.map((p) => p[0]), ys = corners.map((p) => p[1]);
     const cut = new Set<number>();
@@ -215,8 +284,50 @@ export function buildAirport(
       cut.add(e);
     }
     const r = M.hypot(f.c[0] - centre.x, f.c[1] - centre.y);
-    const score = Math.abs(r - 3500) / 1000 + (hi - lo) / 6 + people / Math.max(500, population * 0.01) + cut.size * 0.15 + rng.next() * 0.2;
-    return { score, cut };
+    const score = Math.abs(r - 3500) / 1000 + (hi - lo) / 6 + work / 2 + people / Math.max(500, population * 0.01) + cut.size * 0.15 + rng.next() * 0.2;
+    return { score, cut, grade };
+  }
+
+  /** Least-squares even slope along the runway, no steeper than the overall runway limit. */
+  function fitGrade(ss: number[], hs: number[]): Grade {
+    const n = ss.length;
+    let ms = 0, mh = 0;
+    for (let k = 0; k < n; k++) { ms += ss[k]; mh += hs[k]; }
+    ms /= n; mh /= n;
+    let sxy = 0, sxx = 0;
+    for (let k = 0; k < n; k++) { sxy += (ss[k] - ms) * (hs[k] - mh); sxx += (ss[k] - ms) * (ss[k] - ms); }
+    const lim = RUNWAY_MAX_GRADE * 0.5;
+    const slope = Math.max(-lim, Math.min(lim, sxx > 0 ? sxy / sxx : 0));
+    const base = mh - slope * ms;
+    let maxM = 0, sum = 0;
+    for (let k = 0; k < n; k++) {
+      const dv = Math.abs(hs[k] - (base + slope * ss[k]));
+      maxM = Math.max(maxM, dv);
+      sum += dv;
+    }
+    return { base, slope, maxM, meanM: sum / n };
+  }
+
+  /** Grade the field to its even slope and ramp the ground back to the terrain around it. */
+  function levelField(f: Frame, gr: Grade): void {
+    const run = Math.max(60, gr.maxM * EMBANKMENT_RUN);
+    const pc = [toWorld(f, box[0] - run, box[2] - run), toWorld(f, box[1] + run, box[2] - run), toWorld(f, box[1] + run, box[3] + run), toWorld(f, box[0] - run, box[3] + run)];
+    const px = pc.map((p) => p[0]), py = pc.map((p) => p[1]);
+    const i0 = Math.max(0, Math.floor(Math.min(...px) / t.cellM)), i1 = Math.min(t.cols - 1, Math.ceil(Math.max(...px) / t.cellM));
+    const j0 = Math.max(0, Math.floor(Math.min(...py) / t.cellM)), j1 = Math.min(t.rows - 1, Math.ceil(Math.max(...py) / t.cellM));
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const k = j * t.cols + i;
+        if (t.water[k] !== WATER.land) continue;
+        const [s, tt] = toLocal(f, { x: (i + 0.5) * t.cellM, y: (j + 0.5) * t.cellM });
+        const ds = Math.max(box[0] - s, s - box[1], 0), dt = Math.max(box[2] - tt, tt - box[3], 0);
+        const out = Math.sqrt(ds * ds + dt * dt);
+        if (out >= run) continue;
+        const target = gr.base + gr.slope * Math.max(box[0], Math.min(box[1], s));
+        const a = out / run, w = a * a * (3 - 2 * a); // smoothstep back to natural ground
+        t.heights[k] = target + (t.heights[k] - target) * w;
+      }
+    }
   }
 
   function accessRoad(p: Pt): [Pt, Pt] | null {

@@ -5,6 +5,8 @@ import { LANDMARKS, landmarkFits } from "../landmarkList";
 export function buildParamForm(form: HTMLFormElement, initial: CityParams, onChange: (p: CityParams) => void): {
   get: () => CityParams;
   set: (p: CityParams) => void;
+  /** Marks landmarks the city generated from `p` found no site for. */
+  setMissing: (p: CityParams, ids: LandmarkId[]) => void;
 } {
   let current = normalizeParams(initial);
   form.innerHTML = "";
@@ -141,7 +143,13 @@ export function buildParamForm(form: HTMLFormElement, initial: CityParams, onCha
   }
   form.append(details);
 
+  /** Landmarks the last generated city has no site for, while the form still shows its settings. */
+  let missingFor: CityParams | null = null;
+  let missingIds: LandmarkId[] = [];
+  let missing: LandmarkId[] = [];
+
   function render() {
+    missing = missingFor && sameParams(missingFor, current) ? missingIds : [];
     seed.value = String(current.seed);
     water.value = current.water;
     style.value = current.style;
@@ -160,7 +168,9 @@ export function buildParamForm(form: HTMLFormElement, initial: CityParams, onCha
       const fit = landmarkFits(current, e);
       c.input.checked = !current.skip.includes(e.id);
       c.row.classList.toggle("unavailable", !fit.ok);
-      c.hint.textContent = fit.ok ? "" : ` (${fit.why})`;
+      const lost = fit.ok && c.input.checked && missing.includes(e.id);
+      c.hint.textContent = !fit.ok ? ` (${fit.why})` : lost ? " (no site on this map)" : "";
+      c.row.classList.toggle("missing", lost);
       if (fit.ok) {
         possible++;
         if (c.input.checked) on++;
@@ -187,10 +197,19 @@ export function buildParamForm(form: HTMLFormElement, initial: CityParams, onCha
   onChange(current);
   return {
     get: () => current,
+    setMissing: (p, ids) => {
+      missingFor = p;
+      missingIds = ids;
+      render();
+    },
     set: (p) => {
       current = normalizeParams(p);
       render();
       onChange(current);
     },
   };
+}
+
+function sameParams(a: CityParams, b: CityParams): boolean {
+  return JSON.stringify({ ...a, skip: [...a.skip].sort() }) === JSON.stringify({ ...b, skip: [...b.skip].sort() });
 }

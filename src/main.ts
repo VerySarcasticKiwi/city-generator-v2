@@ -4,6 +4,7 @@ import { CancelledError, GeneratorClient } from "./gen/client";
 import { friendlyError, memoryWarning } from "./gen/budget";
 import { MapView } from "./render/MapView";
 import { buildParamForm } from "./ui/Sliders";
+import { missingLandmarks } from "./landmarkList";
 import { pickScaleBar } from "./ui/scaleBar";
 import { bindViewControls } from "./ui/ViewToggle";
 import { RAMP_CSS, type OverlayImage, type OverlayKind } from "./render/overlays";
@@ -135,6 +136,7 @@ async function generate() {
     map.setCity(city);
     currentCity = city;
     generatedParams = city.params;
+    form.setMissing(city.params, missingLandmarks(city));
     cityName = city.names?.city ?? "";
     if (pendingView) {
       const v = pendingView;
