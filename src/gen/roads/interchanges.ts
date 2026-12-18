@@ -595,5 +595,16 @@ export function isInfield(g: Pick<RoadGraph, "nodes" | "edges" | "adj">, face: n
     if (isLimitedAccess(g.edges[k].cls)) limited += L;
     if (g.edges[k].cls === "ramp") ramp = true;
   }
-  return ramp && limited > 0.5 * total;
+  if (!ramp || limited <= 0.5 * total) return false;
+  // Infields are the grass inside ramps and loops, a few hectares at most. A bigger area that a
+  // ramp happens to bound is town land between highways and is built on.
+  let area = 0;
+  for (let i = 0; i < face.length; i++) {
+    const p = g.nodes[face[i]], q = g.nodes[face[(i + 1) % face.length]];
+    area += p.x * q.y - q.x * p.y;
+  }
+  return Math.abs(area) / 2 <= INFIELD_MAX_M2;
 }
+
+/** Largest face counted as an interchange infield, m². */
+export const INFIELD_MAX_M2 = 100_000;

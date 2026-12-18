@@ -41,7 +41,7 @@ const OPEN_SEA_M = 150;
 export const DOWNTOWN_KM2_PER_10K = 0.11;
 export const DOWNTOWN_MIN_KM2 = 0.05;
 /** Building footprint share of industrial lots below which an industrial park looks bare. */
-export const INDUSTRY_MIN_COVERAGE = 0.15;
+export const INDUSTRY_MIN_COVERAGE = 0.18;
 
 type Pt = [number, number];
 

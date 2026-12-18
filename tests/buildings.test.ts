@@ -29,11 +29,14 @@ describe("buildings", () => {
     for (const { p, c } of cities) {
       const buildable = c.parcels.filter((q) => BUILDING_RULES[q.zone]).length;
       expect(c.buildings.length / buildable, tag(p)).toBeGreaterThan(0.9);
-      // One building per lot, except a landmark's (a mall is several), a church (nave + steeple)
-      // and a factory's chimney.
+      // One building per lot, except a landmark's (a mall is several), a church (nave + steeple),
+      // a factory's chimney and big industrial lots (up to two sheds).
       const held = new Set(c.landmarks.map((l) => l.parcel));
-      const own = c.buildings.filter((b) => !held.has(b.parcel) && b.kind !== "church" && b.kind !== "chimney");
+      const own = c.buildings.filter((b) => !held.has(b.parcel) && b.kind !== "church" && b.kind !== "chimney" && b.kind !== "industrial");
       expect(new Set(own.map((b) => b.parcel)).size, tag(p)).toBe(own.length);
+      const sheds = new Map<number, number>();
+      for (const b of c.buildings) if (b.kind === "industrial" && !held.has(b.parcel)) sheds.set(b.parcel, (sheds.get(b.parcel) ?? 0) + 1);
+      expect(Math.max(0, ...sheds.values()), tag(p)).toBeLessThanOrEqual(2);
     }
   });
 
