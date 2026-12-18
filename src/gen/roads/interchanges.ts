@@ -357,6 +357,21 @@ function planCloverleaf(g: RoadGraph, t: Terrain, x: number, W: number, H: numbe
     if (!r.path.every((q) => q.x >= MARGIN_M && q.y >= MARGIN_M && q.x <= W - MARGIN_M && q.y <= H - MARGIN_M)) return false;
     if (!clearOf(r.path, keepOut)) return false;
     const G = r.path[0], T = r.path[r.path.length - 1];
+    // The ramp must be able to climb from one highway to the other within its grade.
+    const wa = at(r.a, r.da), wb = at(r.b, r.db);
+    if (wa && wb) {
+      let len = 0;
+      for (let k = 0; k + 1 < r.path.length; k++) len += M.hypot(r.path[k + 1].x - r.path[k].x, r.path[k + 1].y - r.path[k].y);
+      if (Math.abs(zAt(g, wa, "highway") - zAt(g, wb, "highway")) > 0.9 * ROAD_SPECS.ramp.maxGrade * len) return false;
+    }
+    // Nor run along on top of a highway (an outer ramp on a highway bend can lie on it).
+    for (let k = 1; k + 1 < r.path.length; k++) {
+      const q = r.path[k];
+      for (const e of g.edgesNear(q.x - 2, q.y - 2, q.x + 2, q.y + 2)) {
+        const ed = g.edges[e];
+        if (ed.cls === "highway" && segDist(q, g.nodes[ed.a], g.nodes[ed.b]) < 1) return false;
+      }
+    }
     for (let k = 0; k + 1 < r.path.length; k++) {
       const a = r.path[k], b = r.path[k + 1];
       if (segmentWet(t, a, b)) return false;
@@ -373,6 +388,12 @@ function planCloverleaf(g: RoadGraph, t: Terrain, x: number, W: number, H: numbe
   });
   const keep = ok.filter((r, i) => ok.every((q, j) => i === j || !pathsCross(r.path.slice(1, -1), q.path.slice(1, -1))));
   return { arms: arms.map((a) => a.d), ramps: keep };
+}
+
+function segDist(p: Pt, a: Pt, b: Pt): number {
+  const dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy;
+  const u = L2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L2)) : 0;
+  return M.hypot(p.x - a.x - u * dx, p.y - a.y - u * dy);
 }
 
 /** Splits the highways where a cloverleaf's ramps join (ramps from both sides share a node) and

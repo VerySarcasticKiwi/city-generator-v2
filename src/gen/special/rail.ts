@@ -18,6 +18,7 @@ import { resample, route, smooth } from "../roads/route";
 import type { P2, Ring } from "../geom";
 import { M } from "../dmath";
 import { ROAD_SPECS } from "../roads/classes";
+import { highwayCrossings } from "../roads/primary";
 
 /** Steepest step allowed anywhere on the line (rise / run). */
 export const RAIL_MAX_GRADE = 0.02;
@@ -34,6 +35,8 @@ export const RAIL_STEP_M = 20;
 /** Tightest curve on the main line, metres: a 5° curve (chord definition), about the sharpest a
  * North American freight main line takes outside mountain grades. */
 export const RAIL_MIN_RADIUS_M = 350;
+/** The line keeps this far from where two highways cross (the cloverleaf's footprint). */
+const RAIL_HUB_CLEAR_M = 520;
 /** Depth of the station forecourt from the track centre; a street runs along its far side. */
 export const STATION_PLAZA_DEPTH_M = 40;
 /** Centreline offset of the street that runs alongside the tracks ("Railroad Avenue"): the edge of
@@ -99,7 +102,11 @@ export function buildRail(t: Terrain, d: DensityField, g: RoadGraph, bounds: Bou
     if (!best || score < best.score) best = { a, b, score };
   }
   // Routed against a looser grade than the limit: the profile fit below cuts and fills down to 2%.
-  const opts = { cellM: 40, maxGrade: RAIL_MAX_GRADE * 1.75, waterCost: 6, densityAvoid: 1.2, avoid: ot ? inOld : undefined, avoidCost: 40 };
+  // It also keeps clear of highway-to-highway crossings, where the cloverleaf's ramps will go.
+  const hubs = highwayCrossings(g);
+  const nearHub = (x: number, y: number) => hubs.some((c) => M.hypot(c.x - x, c.y - y) < RAIL_HUB_CLEAR_M);
+  const avoid = ot || hubs.length ? (x: number, y: number) => inOld(x, y) || nearHub(x, y) : undefined;
+  const opts = { cellM: 40, maxGrade: RAIL_MAX_GRADE * 1.75, waterCost: 6, densityAvoid: 1.2, avoid, avoidCost: 40 };
   const leg1 = route(t, d, best!.a, site, W, H, opts);
   const leg2 = route(t, d, site, best!.b, W, H, opts);
   let path = smooth(simplify([...leg1, ...leg2.slice(1)], 30), 4);

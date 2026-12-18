@@ -501,8 +501,37 @@ export function connectDrive(g: RoadGraph, campus: Campus): P2[] {
     }
     return null;
   };
-  const startPt = meet(first, -1), endPt = meet(last, 1);
+  let startPt = meet(first, -1);
+  const endPt = meet(last, 1);
   const body = d.slice(first, last + 1);
+  // Neither end of the planned drive meets a street (the road it was aimed at was not built): run
+  // it from its nearer end to the closest street instead, or leave the campus without a drive
+  // rather than an island of road.
+  if (!startPt && !endPt) {
+    let best: { p: P2; d: number; atStart: boolean } | null = null;
+    for (const [end, atStart] of [[body[0], true], [body[body.length - 1], false]] as [P2, boolean][]) {
+      const r = 600;
+      for (const e of g.edgesNear(end[0] - r, end[1] - r, end[0] + r, end[1] + r)) {
+        const ed = g.edges[e];
+        if (ed.cls === "highway" || ed.cls === "ramp") continue;
+        const C = g.nodes[ed.a], D = g.nodes[ed.b];
+        const dx = D.x - C.x, dy = D.y - C.y, L2 = dx * dx + dy * dy;
+        const u = L2 ? Math.max(0, Math.min(1, ((end[0] - C.x) * dx + (end[1] - C.y) * dy) / L2)) : 0;
+        const q: P2 = [C.x + u * dx, C.y + u * dy];
+        const dd = M.hypot(q[0] - end[0], q[1] - end[1]);
+        if (dd >= r || (best && dd >= best.d)) continue;
+        // It may not cross a highway to get there.
+        const crosses = g.edgesNear(Math.min(q[0], end[0]), Math.min(q[1], end[1]), Math.max(q[0], end[0]), Math.max(q[1], end[1])).some((f) => {
+          const fd = g.edges[f];
+          return (fd.cls === "highway" || fd.cls === "ramp") && segHit(end, q, [g.nodes[fd.a].x, g.nodes[fd.a].y], [g.nodes[fd.b].x, g.nodes[fd.b].y]) !== null;
+        });
+        if (!crosses) best = { p: q, d: dd, atStart };
+      }
+    }
+    if (!best) return [];
+    if (!best.atStart) body.reverse();
+    startPt = best.p;
+  }
   const built: P2[] = [...(startPt ? [startPt] : []), ...body, ...(endPt ? [endPt] : [])];
   if (built.length < 2) return [];
   for (let k = 0; k < built.length - 1; k++) g.addSegment({ x: built[k][0], y: built[k][1] }, { x: built[k + 1][0], y: built[k + 1][1] }, "local");

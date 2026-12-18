@@ -221,7 +221,8 @@ export function auditCity(c: City): Finding[] {
   // --- Highways meeting without an interchange ---
   N.forEach((_, n) => {
     const hw = adj[n].filter((k) => E[k].cls === "highway");
-    if (hw.length >= 3) add("highwayJunction", P(n), `${hw.length} highway carriageways meet at a plain junction`);
+    if (hw.length < 3 || c.interchanges.some((ic) => Math.hypot(ic.x - N[n].x, ic.y - N[n].y) < 60)) return;
+    add("highwayJunction", P(n), `${hw.length} highways meet with no interchange`);
   });
 
   // --- Bare industrial parks ---
