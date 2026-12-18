@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_PARAMS, type CityParams } from "../src/params";
 import { generateCity } from "../src/gen/pipeline";
 import { pointInRing } from "../src/gen/buildings";
-import { segIntersect } from "../src/gen/roads/graph";
+import { segIntersect, zFor } from "../src/gen/roads/graph";
+import { ROAD_SPECS } from "../src/gen/roads/classes";
 import { heightAt, isWater } from "../src/gen/roads/field";
 import { ZONE } from "../src/gen/zoning";
 import { FRONTAGE_OFFSET_M, RAIL_MAX_GRADE, RAIL_MIN_RADIUS_M, STATION_PLAZA_DEPTH_M, radius3 } from "../src/gen/special/rail";
@@ -164,7 +165,9 @@ describe("airport", () => {
   it("has a runway to scale for the population", () => {
     for (const { c } of withAirport) {
       const a = c.transport.airport!;
-      const lay = airportLayout(c.params.population);
+      // The regional field for the town's size, or the general-aviation field where that does not fit.
+      const lay = [airportLayout(c.params.population), airportLayout(c.params.population, true)].find((l) => l.L === a.lengthM)!;
+      expect(lay).toBeDefined();
       const [A, B] = a.axis;
       expect(Math.hypot(B[0] - A[0], B[1] - A[1])).toBeCloseTo(lay.L, 6);
       expect(a.widthM).toBe(lay.rw);
@@ -225,6 +228,34 @@ describe("airport", () => {
         const [A, B] = a.axis;
         expect(at((A[0] + B[0]) / 2, (A[1] + B[1]) / 2), tag(p)).toBe(ZONE.transport);
       }
+    }
+  });
+});
+
+describe("airport in hilly country", () => {
+  // K's report: 70k people, 60% roughness, 34 km², no flat land for a 2 km runway, so no airport.
+  const p = { ...DEFAULT_PARAMS, seed: 3183638741, population: 70_000, areaKm2: 34, densityFalloff: 0.5, centres: 2, terrainRoughness: 0.6, gridRegularity: 0.8, sprawl: 0.55, greenShare: 0.15, industrialShare: 0.1, maxFloors: 52, water: "none" as const };
+  const c = generateCity(p, { until: "buildings" });
+
+  it("grades a field when no land is naturally flat", () => {
+    const a = c.transport.airport;
+    expect(a).not.toBeNull();
+    const [A, B] = a!.axis;
+    let prev = heightAt(c.terrain, A[0], A[1]);
+    for (let k = 1; k <= 40; k++) {
+      const x = A[0] + (k / 40) * (B[0] - A[0]), y = A[1] + (k / 40) * (B[1] - A[1]);
+      const h = heightAt(c.terrain, x, y);
+      expect(Math.abs(h - prev) / (a!.lengthM / 40)).toBeLessThanOrEqual(RUNWAY_MAX_GRADE);
+      prev = h;
+    }
+    for (const [x, y] of a!.site) expect(isWater(c.terrain, x, y)).toBe(false);
+  });
+
+  it("keeps the roads around the graded field within their grade limits", () => {
+    for (const e of c.roads.edges) {
+      const A = c.roads.nodes[e.a], B = c.roads.nodes[e.b];
+      const grade = Math.abs(zFor(B, e.cls) - zFor(A, e.cls)) / Math.hypot(B.x - A.x, B.y - A.y);
+      expect(grade).toBeLessThanOrEqual(ROAD_SPECS[e.cls].maxGrade + 1e-6);
     }
   });
 });

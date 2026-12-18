@@ -135,6 +135,7 @@ details.landmarks .item input { width: 15px; height: 15px; margin: 0; }
 details.landmarks .item.unavailable { color: #9aa3ae; }
 details.landmarks .item.unavailable input { opacity: .45; }
 details.landmarks .hint { font-size: 11.5px; color: var(--ink-3); }
+details.landmarks .item.missing .hint { color: #b45309; }
 
 /* ---------- Map ---------- */
 #map { position: relative; overflow: hidden; cursor: grab; touch-action: none; }

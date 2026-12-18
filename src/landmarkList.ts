@@ -1,7 +1,8 @@
 /** The landmark checklist: what each entry is called, how it is grouped, and when a town can have
  * it. Thresholds come from the generator, so the checklist and the cities always agree. */
 
-import type { CityParams, LandmarkId, WaterMode } from "./params";
+import { allows, type CityParams, type LandmarkId, type WaterMode } from "./params";
+import type { City } from "./gen/types";
 import { AIRPORT_MIN_POPULATION } from "./gen/special/airport";
 import { CAMPUS_MIN_POPULATION } from "./gen/special/campus";
 import { CEMETERY_MIN_POPULATION } from "./gen/special/cemetery";
@@ -24,7 +25,7 @@ export interface LandmarkEntry {
 }
 
 export const LANDMARKS: readonly LandmarkEntry[] = [
-  { id: "airport", label: "Airport", group: "Transport", minPopulation: AIRPORT_MIN_POPULATION, note: "Needs about 2.5 km of flat, dry land 2 to 6 km from downtown." },
+  { id: "airport", label: "Airport", group: "Transport", minPopulation: AIRPORT_MIN_POPULATION, note: "Needs about 2.5 km of dry land clear of highways and the railway, 1 to 6 km from downtown. Hilly towns get a graded field, and a smaller general-aviation field where a regional one does not fit." },
   { id: "buses", label: "Bus routes and stops", group: "Transport", minPopulation: BUS_MIN_POPULATION },
   { id: "port", label: "Port", group: "Transport", water: ["coast", "lake"], note: "Needs a coast or a lake with flat shore land." },
   { id: "schools", label: "Schools", group: "Public services", note: "Elementary schools in every town; a high school from 4,000 people, middle schools from 12,000." },
@@ -58,4 +59,26 @@ export function landmarkFits(p: Pick<CityParams, "population" | "water">, e: Lan
   }
   if (e.water && !e.water.includes(p.water)) return { ok: false, why: `needs ${e.water.join(" or ")}` };
   return { ok: true };
+}
+
+/** Big landmarks that are easy to miss when absent, and how to tell whether a city has one. */
+const PRESENT: Partial<Record<LandmarkId, (c: City) => boolean>> = {
+  airport: (c) => !!c.transport.airport,
+  port: (c) => !!c.transport.port,
+  campus: (c) => !!c.campus,
+  golf: (c) => !!c.golf,
+  hospital: (c) => c.buildings.some((b) => b.kind === "hospital"),
+  stadium: (c) => c.buildings.some((b) => b.kind === "stadium" || b.kind === "arena"),
+  theatre: (c) => c.buildings.some((b) => b.kind === "theatre"),
+  mall: (c) => c.buildings.some((b) => b.kind === "mall"),
+  powerPlant: (c) => c.buildings.some((b) => b.kind === "plant"),
+};
+
+/** Landmarks the user left on, that this town is big enough for, but that found no site on this
+ * map, so the checklist can say so instead of leaving the user to wonder. */
+export function missingLandmarks(c: City): LandmarkId[] {
+  return LANDMARKS.filter((e) => {
+    const has = PRESENT[e.id];
+    return has && allows(c.params, e.id) && landmarkFits(c.params, e).ok && !has(c);
+  }).map((e) => e.id);
 }
