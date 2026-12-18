@@ -122,6 +122,18 @@ All textures are procedural (`src/render/textures.ts`, listed in `ASSETS_LICENSE
 
 The reference cities are 5 × 5 km extracts around downtown Boulder CO, Santa Barbara CA, Burlington VT and Bend OR. `npm run fetch-reference` downloads them from the OpenStreetMap Overpass API (needs network access to overpass-api.de) and stores only the derived statistics in `tools/reference/`. Set `OVERPASS_URL` to use another Overpass server, or `OSM_CACHE_DIR` to read raw answers saved earlier (one `<city-slug>.json` per city); the script retries when a public server's backend answers with an error page. The committed data was fetched on 2026-12-10 from overpass.kumi.systems. OSM ways go through the same planar graph code as generated roads, so both are measured identically. Street data © OpenStreetMap contributors, ODbL.
 
+## Layout audit
+
+`tools/audit.ts` looks for the layout faults found in a review of five generated cities (December 2026):
+- built-up zoning left with no streets or lots;
+- highways running out over open sea;
+- roads through the train station, buildings on roads or in water;
+- dead ends stopping a few metres short of another street;
+- a downtown too big for the population, or its label away from the centre;
+- highways meeting without an interchange, bare industrial parks, and big towns without a mall.
+
+`tests/audit.test.ts` runs it on those five cities and five more seeds, and fails on every fault kind whose fix has landed. For a wider sweep run `SEEDS=40 npm run audit`, or `CASES=1 npm run audit` for the five review cities.
+
 ## Units
 
 1 world unit = 1 metre. x grows east, y grows north, origin at the south-west corner of the city.

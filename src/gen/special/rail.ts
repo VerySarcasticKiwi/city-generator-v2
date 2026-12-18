@@ -17,6 +17,7 @@ import { heightAt, isWater, waterSurfaceAt } from "../roads/field";
 import { resample, route, smooth } from "../roads/route";
 import type { P2, Ring } from "../geom";
 import { M } from "../dmath";
+import { ROAD_SPECS } from "../roads/classes";
 
 /** Steepest step allowed anywhere on the line (rise / run). */
 export const RAIL_MAX_GRADE = 0.02;
@@ -65,7 +66,7 @@ export interface Rail {
   crossings: RoadCrossing[];
 }
 
-export function buildRail(t: Terrain, d: DensityField, _g: RoadGraph, bounds: Bounds, rng: Rng, ot: OldTown | null = null): Rail | null {
+export function buildRail(t: Terrain, d: DensityField, g: RoadGraph, bounds: Bounds, rng: Rng, ot: OldTown | null = null): Rail | null {
   const W = bounds.widthM, H = bounds.heightM;
   if (Math.min(W, H) < 1500) return null; // a village: the line would pass by, not through
   const centre = d.centres[0];
@@ -107,14 +108,22 @@ export function buildRail(t: Terrain, d: DensityField, _g: RoadGraph, bounds: Bo
   // site, ease that stretch almost straight, and finally snap the platform length exactly straight
   // (by then it is off by a metre or two, so the snap adds no kink).
   path = easeCurves(path, site, 0);
-  const stop = straightestNear(path, centre, site, t, r0, r1, inOld);
-  path = easeCurves(path, stop, 110);
+  // A station clear of the roads already laid, looking farther out when the planned ring has none.
+  const clash = (p: Pt, u: Pt) => stationClash(g, p, u, centre);
+  let stop = straightestNear(path, centre, site, t, r0, r1, inOld, clash);
+  for (const [a, b] of [[r0, r1 + 400], [Math.max(150, r0 - 150), r1 + 1000]]) {
+    if (stop.score < 1000) break;
+    const wider = straightestNear(path, centre, site, t, a, b, inOld, clash);
+    if (wider.score < stop.score) stop = wider;
+  }
+  path = easeCurves(path, stop.p, 110);
   // The platform itself (±100 m) stays exactly on the snapped line.
-  path = easeCurves(straightenAt(path, stop, 110), stop, 110, Math.ceil(100 / RAIL_STEP_M));
+  path = easeCurves(straightenAt(path, stop.p, 110), stop.p, 110, Math.ceil(100 / RAIL_STEP_M));
 
   const main = profile(t, path);
-  const station = buildStation(main, stop, centre);
-  const { sidings, yard } = buildYard(main, stop, centre, W, H, rng);
+  // A line with no room for a station clear of the roads passes through without stopping.
+  const station = stop.score < 1000 ? buildStation(main, stop.p, centre) : null;
+  const { sidings, yard } = buildYard(main, stop.p, centre, W, H, rng);
   return { main, sidings, station, yard, crossings: [] };
 }
 
@@ -206,7 +215,10 @@ function easeCurves(path: Pt[], site: Pt, half: number, pin = 0): Pt[] {
 
 /** The point on the line, 300 to 700 m from downtown and on dry ground, where the 220 m around it
  * bends least (largest gap to its chord); ties go to the planned site. */
-function straightestNear(path: Pt[], centre: Pt, site: Pt, t: Terrain, r0: number, r1: number, inOld: (x: number, y: number) => boolean): Pt {
+function straightestNear(
+  path: Pt[], centre: Pt, site: Pt, t: Terrain, r0: number, r1: number, inOld: (x: number, y: number) => boolean,
+  clash: (p: Pt, u: Pt) => boolean = () => false,
+): { p: Pt; score: number } {
   const h = Math.round(110 / RAIL_STEP_M);
   let best = site, bs = Infinity;
   for (let k = h; k + h < path.length; k++) {
@@ -216,10 +228,34 @@ function straightestNear(path: Pt[], centre: Pt, site: Pt, t: Terrain, r0: numbe
     const A = path[k - h], B = path[k + h];
     let dev = 0;
     for (let j = k - h + 1; j < k + h; j++) dev = Math.max(dev, segDist(path[j], A, B));
-    const score = dev + M.hypot(p.x - site.x, p.y - site.y) / 200;
+    let score = dev + M.hypot(p.x - site.x, p.y - site.y) / 200;
+    if (score >= bs) continue;
+    const len = M.hypot(B.x - A.x, B.y - A.y) || 1;
+    if (clash(p, { x: (B.x - A.x) / len, y: (B.y - A.y) / len })) score += 1000;
     if (score < bs) { bs = score; best = p; }
   }
-  return best;
+  return { p: best, score: bs };
+}
+
+/** True if a road already laid (an arterial crossing the line, a highway passing over it) would
+ * run through the station: the platform, depot and forecourt on the downtown side, with a margin
+ * for the easing that still moves the line a little. Arterials cross the tracks either side of
+ * the station instead, as level crossings at the ends of the platform. */
+function stationClash(g: RoadGraph, o: Pt, u: Pt, centre: Pt): boolean {
+  let v = { x: -u.y, y: u.x };
+  if ((centre.x - o.x) * v.x + (centre.y - o.y) * v.y < 0) v = { x: -v.x, y: -v.y };
+  const S = 125, T0 = -12, T1 = STATION_PLAZA_DEPTH_M + 10;
+  const r = S + T1;
+  for (const k of g.edgesNear(o.x - r, o.y - r, o.x + r, o.y + r)) {
+    const e = g.edges[k];
+    const A = g.nodes[e.a], B = g.nodes[e.b];
+    const within = ROAD_SPECS[e.cls].pavementM / 2 + 8;
+    for (let s = -S; s <= S; s += 10) for (let tt = T0; tt <= T1; tt += 10) {
+      const q = { x: o.x + u.x * s + v.x * tt, y: o.y + u.y * s + v.y * tt };
+      if (segDist(q, A, B) < within) return true;
+    }
+  }
+  return false;
 }
 
 /** Pulls the line straight through the station so the platform can run alongside it. The straight

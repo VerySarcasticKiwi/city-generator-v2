@@ -147,6 +147,15 @@ export class RoadGraph {
     return ed.a === n || ed.b === n;
   }
 
+  /** Moves edge e's end at node `from` onto node `to` (leaving `from` behind, unconnected by e). */
+  reattach(e: number, from: number, to: number): void {
+    const ed = this.edges[e];
+    if (ed.a === from) ed.a = to; else if (ed.b === from) ed.b = to; else return;
+    this.adj[from] = this.adj[from].filter((x) => x !== e);
+    this.adj[to].push(e);
+    this.indexEdge(e);
+  }
+
   /** Splits edge e at point p (assumed on it). Returns the new node id. */
   splitEdge(e: number, p: Pt): number {
     const ed = this.edges[e];

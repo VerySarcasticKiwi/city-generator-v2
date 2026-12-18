@@ -325,7 +325,7 @@ try {
     const house = c.buildings.find((b) => b.kind === "house" && b.residents > 1);
     const street = c.names.streets.find((s) => s.cls === "arterial" && s.path.length > 3);
     const used = new Set(c.buildings.map((b) => b.parcel));
-    const field = c.parcels.find((p, i) => p.zone === 9 && !used.has(i) && p.areaM2 > 20000) ?? c.parcels.find((p, i) => !used.has(i) && p.zone !== 8 && p.areaM2 > 3000);
+    const field = c.parcels.find((p, i) => p.zone === 9 && !used.has(i) && p.areaM2 > 20000) ?? c.parcels.filter((p, i) => !used.has(i) && p.zone !== 8).sort((p, q) => q.areaM2 - p.areaM2)[0];
     const a = street.path[1], b = street.path[2];
     return { house: mid(house.outer), street: { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, name: street.name }, field: mid(field.outer) };
   });
