@@ -156,15 +156,21 @@ export function siteLandmarks(
   if (params.population >= MALL_MIN_POPULATION && exits.length && allows(params, "mall")) {
     const target = Math.min(55_000, Math.max(25_000, 0.5 * params.population));
     const r = rng("mall");
-    const near = blocksFor(MALL_BLOCK_MIN_M2, MALL_BLOCK_MAX_M2, MALL_ZONES).map((b) => {
+    const byExit = (min: number, max: number) => blocksFor(min, max, MALL_ZONES).map((b) => {
       const c = ringCentroid(b.outer);
       return { b, score: Math.min(...exits.map((e) => M.hypot(e[0] - c[0], e[1] - c[1]))) };
     });
     // A town this size has a mall: when no block by an exit holds one at full size, a smaller
-    // community mall, then one a little farther from the exit.
-    for (const [reach, size] of [[MALL_EXIT_REACH_M, target], [MALL_EXIT_REACH_M, MALL_MIN_GFA_M2], [2 * MALL_EXIT_REACH_M, MALL_MIN_GFA_M2]]) {
+    // community mall, then one a little farther from the exit, then on any block big enough.
+    const tries: [number, number, number, number][] = [
+      [MALL_BLOCK_MIN_M2, MALL_BLOCK_MAX_M2, MALL_EXIT_REACH_M, target],
+      [MALL_BLOCK_MIN_M2, MALL_BLOCK_MAX_M2, MALL_EXIT_REACH_M, MALL_MIN_GFA_M2],
+      [MALL_BLOCK_MIN_M2, MALL_BLOCK_MAX_M2, 2 * MALL_EXIT_REACH_M, MALL_MIN_GFA_M2],
+      [30_000, 2 * MALL_BLOCK_MAX_M2, 3 * MALL_EXIT_REACH_M, MALL_MIN_GFA_M2],
+    ];
+    for (const [min, max, reach, size] of tries) {
       if (plans.some((q) => q.plan.kind === "mall")) break;
-      place(near.filter((c) => c.score <= reach), (b) => layOutMall(b, size, r));
+      place(byExit(min, max).filter((c) => c.score <= reach), (b) => layOutMall(b, size, r));
     }
   }
 
