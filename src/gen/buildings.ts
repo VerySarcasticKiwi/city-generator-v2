@@ -116,6 +116,12 @@ export function buildBuildings(
     const footprintM2 = Math.abs(ringArea(ring));
     const roof: RoofKind = rule.kind === "townhouse" ? "gable" : rule.kind === "house" || rule.kind === "farm" ? (rng.next() < 0.7 ? "gable" : "hip") : "flat";
     out.push({ outer: ring, kind: rule.kind, roof, floors: rule.floors[0], heightM: 0, residents: 0, parcel: pi, zone: lot.zone, footprintM2 });
+    // A big industrial lot the first building leaves mostly bare gets a second one behind it
+    // (a warehouse behind the plant, as industrial parks fill in over time).
+    if (rule.kind === "industrial" && lot.areaM2 >= SECOND_SHED_LOT_M2 && footprintM2 < 0.25 * lot.areaM2) {
+      const back = placeBehind(lot, ring, rule, rng);
+      if (back) out.push({ outer: back, kind: rule.kind, roof, floors: rule.floors[0], heightM: 0, residents: 0, parcel: pi, zone: lot.zone, footprintM2: Math.abs(ringArea(back)) });
+    }
   }
 
   // Residents: density at each residential lot × lot area, scaled so everyone is housed.
@@ -176,6 +182,9 @@ function upperBound(sorted: number[], v: number): number {
   return lo;
 }
 
+/** Largest single industrial building, metres (a big distribution warehouse). */
+const INDUSTRIAL_MAX_W_M = 180, INDUSTRIAL_MAX_D_M = 130;
+
 /** Footprint rectangle aligned to the lot's main street side, inside the setbacks. Shrinks
  * towards the middle of the buildable area until it fits irregular lots; null if it never does. */
 function place(lot: Parcel, rule: Rule, rng: Rng): Ring | null {
@@ -196,7 +205,35 @@ function place(lot: Parcel, rule: Rule, rng: Rng): Ring | null {
   return null;
 }
 
-function placeFacing(r: Ring, front: [P2, P2], rule: Rule, rng: Rng): Ring | null {
+/** Industrial lots this big may hold a second building, m². */
+const SECOND_SHED_LOT_M2 = 6_000;
+
+/** A second building on the lot, behind the first (from the same street side), with a 15 m
+ * truck court between them; null if there is no room. */
+function placeBehind(lot: Parcel, first: Ring, rule: Rule, rng: Rng): Ring | null {
+  for (const front of frontEdges(lot)) {
+    const [a, u] = front;
+    const n: P2 = [-u[1], u[0]];
+    const reach = Math.max(...first.map((p) => (p[0] - a[0]) * n[0] + (p[1] - a[1]) * n[1]));
+    const ring = placeFacing(lot.outer, front, rule, rng, reach + 15);
+    if (ring && !convexOverlap(ring, first)) return ring;
+  }
+  return null;
+}
+
+/** True if two convex rings overlap (separating axis test). */
+function convexOverlap(p: Ring, q: Ring): boolean {
+  for (const r of [p, q]) for (let i = 0; i < r.length; i++) {
+    const a = r[i], b = r[(i + 1) % r.length];
+    const ax: P2 = [-(b[1] - a[1]), b[0] - a[0]];
+    const proj = (s: Ring) => s.map((v) => v[0] * ax[0] + v[1] * ax[1]);
+    const pp = proj(p), qq = proj(q);
+    if (Math.max(...pp) <= Math.min(...qq) + 1e-6 || Math.max(...qq) <= Math.min(...pp) + 1e-6) return false;
+  }
+  return true;
+}
+
+function placeFacing(r: Ring, front: [P2, P2], rule: Rule, rng: Rng, minFront = 0): Ring | null {
   const [a, u] = front;
   const n: P2 = [-u[1], u[0]]; // inward for counter-clockwise rings
   let s0 = Infinity, s1 = -Infinity, depth = 0;
@@ -206,7 +243,7 @@ function placeFacing(r: Ring, front: [P2, P2], rule: Rule, rng: Rng): Ring | nul
     s1 = Math.max(s1, s);
     depth = Math.max(depth, (p[0] - a[0]) * n[0] + (p[1] - a[1]) * n[1]);
   }
-  const frontSetback = rng.range(rule.front[0], rule.front[1]);
+  const frontSetback = Math.max(minFront, rng.range(rule.front[0], rule.front[1]));
   const availW = s1 - s0 - 2 * rule.side;
   const availD = depth - frontSetback - rule.rear;
   // Narrow lots still get a (narrower) building: 45% of the typical minimum width.
@@ -215,8 +252,14 @@ function placeFacing(r: Ring, front: [P2, P2], rule: Rule, rng: Rng): Ring | nul
   // large homes or duplexes (up to twice as wide and deep, as far as the lot allows).
   const k = rule.kind === "house" ? rng.next() : 0;
   const big = 1 + k * k * k; // not k ** 3: pow differs between JS engines
-  const w = Math.min(availW, Number.isFinite(rule.width[1]) ? rng.range(rule.width[0], rule.width[1]) * big : availW);
-  const dd = Math.min(availD, rng.range(rule.depth[0], rule.depth[1]) * big);
+  let w = Math.min(availW, Number.isFinite(rule.width[1]) ? rng.range(rule.width[0], rule.width[1]) * big : availW);
+  let dd = Math.min(availD, rng.range(rule.depth[0], rule.depth[1]) * big);
+  // Industrial buildings are sized to their lot, as warehouses and plants are: most of the width,
+  // with a truck court and yard left in front and behind (about 35-45% of the lot built over).
+  if (rule.kind === "industrial") {
+    w = Math.min(availW, INDUSTRIAL_MAX_W_M, Math.max(rule.width[0], availW * (0.6 + 0.3 * (w - rule.width[0]) / (rule.width[1] - rule.width[0]))));
+    dd = Math.min(availD, INDUSTRIAL_MAX_D_M, Math.max(rule.depth[0], availD * (0.5 + 0.3 * (dd - rule.depth[0]) / Math.max(1, Math.min(availD, rule.depth[1]) - rule.depth[0]))));
+  }
   const sc = (s0 + s1) / 2 + (availW - w) * rng.range(-0.2, 0.2) * 0.5;
   for (let k = 0, f = 1; k < 12; k++, f *= 0.85) {
     const hw = (w * f) / 2, d0 = frontSetback, d1 = frontSetback + dd * f;

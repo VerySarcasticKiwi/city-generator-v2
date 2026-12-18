@@ -2,6 +2,7 @@
  * Terrain, water, density, roads, rail and airport, zoning, local streets, blocks, parcels, buildings,
  * parks and trees. */
 
+import { retireUnserved } from "./served";
 import { allows, normalizeParams, type CityParams } from "../params";
 import { Rng } from "./rng";
 import type { Bounds, City, GenerateOptions, ProgressEvent } from "./types";
@@ -224,6 +225,8 @@ export const STAGES: readonly Stage[] = [
       held.push(...promenades.map((p) => p.ring));
       ctx.scratch.water = outline;
       c.blocks = buildBlocks(ctx.scratch.streets!, held, c.bounds!, edgeDepth, water);
+      // Land zoned for building that no street reached is left as open country.
+      z.urbanKm2 -= retireUnserved(t, z, c.blocks, held, ctx.scratch.streets!) / 1e6;
       // Lots carved beside the tracks or the airfield take the neighbouring district's zone
       // (industry if there is none): the transport zone itself holds no private lots.
       const zoneAt = (x: number, y: number) => {

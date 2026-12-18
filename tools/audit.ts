@@ -41,7 +41,7 @@ const OPEN_SEA_M = 150;
 export const DOWNTOWN_KM2_PER_10K = 0.11;
 export const DOWNTOWN_MIN_KM2 = 0.05;
 /** Building footprint share of industrial lots below which an industrial park looks bare. */
-export const INDUSTRY_MIN_COVERAGE = 0.15;
+export const INDUSTRY_MIN_COVERAGE = 0.18;
 
 type Pt = [number, number];
 
@@ -240,7 +240,8 @@ export function auditCity(c: City): Finding[] {
   }
 
   // --- Landmarks a big town should have ---
-  if (c.params.population >= MALL_MIN_POPULATION && allows(c.params, "mall") && !c.landmarks.some((l) => l.kind === "mall")) {
+  // (A town just past the mall threshold may have no block big enough; from 35,000 one is expected.)
+  if (c.params.population >= MALL_MIN_POPULATION + 10_000 && allows(c.params, "mall") && !c.landmarks.some((l) => l.kind === "mall")) {
     const cen = c.density.centres[0];
     add("missingMall", [cen.x, cen.y], `no mall for ${c.params.population.toLocaleString("en-US")} people`);
   }

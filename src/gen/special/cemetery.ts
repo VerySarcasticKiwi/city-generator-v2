@@ -112,7 +112,9 @@ export function layOutCemetery(b: Block, zone: number, rng: Rng): Plan | null {
       }
       flush();
     });
-    if (!paths.length) continue;
+    // The main drive must reach the street; where a hole or a narrow end cuts it off, try
+    // another entrance.
+    if (!paths.some((d) => !pointInRing(d.path[0], b.outer) || edgeDistance(d.path[0], b) < 2)) continue;
     // Burial sections: the land inside the belt, less the drives, the chapel and the car park.
     let sections: Ring[];
     try {
