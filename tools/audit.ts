@@ -37,9 +37,9 @@ const BUILT = new Set<number>([ZONE.cbd, ZONE.mixed, ZONE.resHigh, ZONE.resLow, 
 export const POCKET_MAX_M2 = 40_000;
 /** Highway over sea farther than this from any land counts as open sea, m. */
 const OPEN_SEA_M = 150;
-/** Downtown (CBD zone) area allowed per 10,000 people, km², with a floor for the smallest towns. */
-export const DOWNTOWN_KM2_PER_10K = 0.12;
-export const DOWNTOWN_MIN_KM2 = 0.1;
+/** Downtown (CBD zone) area allowed: a floor plus so much per 10,000 people, km². */
+export const DOWNTOWN_KM2_PER_10K = 0.11;
+export const DOWNTOWN_MIN_KM2 = 0.05;
 /** Building footprint share of industrial lots below which an industrial park looks bare. */
 export const INDUSTRY_MIN_COVERAGE = 0.15;
 
@@ -211,11 +211,13 @@ export function auditCity(c: City): Finding[] {
     let cbd = 0;
     for (let k = 0; k < c.zoning.zone.length; k++) if (c.zoning.zone[k] === ZONE.cbd) cbd++;
     const km2 = (cbd * t.cellM * t.cellM) / 1e6;
-    const max = Math.max(DOWNTOWN_MIN_KM2, (DOWNTOWN_KM2_PER_10K * c.params.population) / 10_000);
+    const max = DOWNTOWN_MIN_KM2 + (DOWNTOWN_KM2_PER_10K * c.params.population) / 10_000;
     const cen = c.density.centres[0];
     if (km2 > max * 1.0001) add("downtownTooBig", [cen.x, cen.y], `downtown zoning ${km2.toFixed(2)} km² for ${c.params.population.toLocaleString("en-US")} people (at most ${max.toFixed(2)})`);
     const label = c.names.places.find((p) => p.kind === "downtown");
-    if (label && Math.hypot(label.x - cen.x, label.y - cen.y) > 400) add("downtownLabelOff", [label.x, label.y], `downtown label ${Math.round(Math.hypot(label.x - cen.x, label.y - cen.y))} m from the centre`);
+    // The label belongs on the business district, or near the centre in a town with little of one.
+    const onCbd = label && c.zoning.zone[Math.min(t.rows - 1, Math.floor(label.y / t.cellM)) * t.cols + Math.min(t.cols - 1, Math.floor(label.x / t.cellM))] === ZONE.cbd;
+    if (label && !onCbd && Math.hypot(label.x - cen.x, label.y - cen.y) > 300) add("downtownLabelOff", [label.x, label.y], `downtown label ${Math.round(Math.hypot(label.x - cen.x, label.y - cen.y))} m from the centre, off the business district`);
   }
 
   // --- Highways meeting without an interchange ---

@@ -79,10 +79,13 @@ export function nightLights(city: City): Light[] {
     let k = 0;
     walk(s.path, L.spacingM, L.spacingM / 2, (p, dir) => {
       k++;
-      if (!lit(p[0], p[1])) return;
       const nx = -dir[1], ny = dir[0];
       const sides = L.both ? [1, -1] : [k % 2 ? 1 : -1];
-      for (const sd of sides) out.push({ x: p[0] + nx * side * sd, y: p[1] + ny * side * sd, r: L.r, color: scale(L.color, L.gain) });
+      // Each pole is tested where it stands (at the kerb), so none lands just past the lit area.
+      for (const sd of sides) {
+        const x = p[0] + nx * side * sd, y = p[1] + ny * side * sd;
+        if (lit(x, y)) out.push({ x, y, r: L.r, color: scale(L.color, L.gain) });
+      }
     });
   }
 

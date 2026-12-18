@@ -1,3 +1,4 @@
+import { pointInRing } from "../src/gen/buildings";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PARAMS, type CityParams } from "../src/params";
 import { generateCity } from "../src/gen/pipeline";
@@ -48,7 +49,9 @@ describe("night lights", () => {
         return true;
       };
       const streetRadii = new Set(Object.values(STREET_LIGHTING).map((s) => s.r));
-      const stray = lights.filter((l) => streetRadii.has(l.r) && remote(l.x, l.y));
+      // (Car park lights of a big landmark, a stadium's say, can stand far out in its lots.)
+      const inParking = (x: number, y: number) => c.landmarks.some((l) => l.parking.some((r) => pointInRing([x, y], r)));
+      const stray = lights.filter((l) => streetRadii.has(l.r) && remote(l.x, l.y) && !inParking(l.x, l.y));
       expect(stray.length, JSON.stringify(p)).toBe(0);
       // And some roads are dark: lights cover less than all of the street length.
       const total = c.names.streets.reduce((s, st) => s + st.lengthM, 0);
