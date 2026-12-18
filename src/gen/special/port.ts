@@ -235,7 +235,18 @@ export function buildPort(
     }
     const sheds: Ring[] = [];
     const shedW = (L / 2 - split - 60) / 2;
-    if (shedW > 30) for (let k = 0; k < 2; k++) sheds.push(rect(f, split + 20 + k * (shedW + 20), split + 20 + k * (shedW + 20) + shedW, -150, -70));
+    // A shed stands on dry land: where the shore wanders back into the site, it is left out.
+    const dry = (s0: number, s1: number, t0: number, t1: number) => {
+      for (let s = s0 - 10; s <= s1 + 10; s += 10) for (let tt = t0 - 10; tt <= t1 + 10; tt += 10) {
+        const [x, y] = W(f, s, tt);
+        if (wet(x, y)) return false;
+      }
+      return true;
+    };
+    if (shedW > 30) for (let k = 0; k < 2; k++) {
+      const s0 = split + 20 + k * (shedW + 20);
+      if (dry(s0, s0 + shedW, -150, -70)) sheds.push(rect(f, s0, s0 + shedW, -150, -70));
+    }
 
     const port: Port = {
       site: rect(f, -L / 2, L / 2, -D, 0),

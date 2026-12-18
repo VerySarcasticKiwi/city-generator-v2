@@ -759,7 +759,16 @@ function nameDistricts(city: City, nm: Namer, places: PlaceLabel[], highGround: 
     let name: string | null = null;
     let kind: PlaceKind = "district";
     const coreName = city.oldTown ? "Old Town" : "Downtown";
-    if (containsMain && !nm.used.has(coreName)) { name = coreName; nm.used.add(name); kind = "downtown"; }
+    if (containsMain && !nm.used.has(coreName)) {
+      name = coreName; nm.used.add(name); kind = "downtown";
+      // The label goes on the downtown itself (the middle of its business district), not the
+      // middle of the whole area between arterials, which can lie out among the houses.
+      const core = pts.filter((q) => q.zone === ZONE.cbd);
+      const tx = core.length ? core.reduce((sum, q) => sum + q.p[0], 0) / core.length : centre.x;
+      const ty = core.length ? core.reduce((sum, q) => sum + q.p[1], 0) / core.length : centre.y;
+      let best = Infinity;
+      for (const q of core.length ? core : pts) { const d = M.hypot(q.p[0] - tx, q.p[1] - ty); if (d < best) { best = d; lp = q.p; } }
+    }
     else if (sub) name = nm.take(() => `${base()} ${nm.pick(["Village", "Square", "Crossing", "Center"])}`);
     else if (share([ZONE.industrial]) > 0.5) name = nm.take(() => nm.pick(dc < 2500 ? ["Warehouse District", "Rail Yards", "Foundry District", `${base()} Industrial Park`] : [`${base()} Industrial Park`, `${base()} Business Park`]));
     else if (share([ZONE.commercial]) > 0.5) name = nm.take(() => `${base()} ${nm.pick(["Commons", "Gateway", "Crossroads", "Marketplace"])}`);

@@ -89,8 +89,12 @@ describe("water towers", () => {
     for (const { p, c } of cities) {
       const ws = c.landmarks.filter((l) => l.kind === "watertower");
       expect(ws.length, tag(p)).toBe(1 + Math.floor(c.params.population / 40_000));
+      // Home lots towers may use: not within 300 m of the map edge, where high ground may be a
+      // slope running off the map.
+      const W = c.bounds.widthM, H = c.bounds.heightM;
       const homes = c.parcels.filter((q) => q.zone === ZONE.resLow || q.zone === ZONE.suburban || q.zone === ZONE.resHigh)
-        .map((q) => { const m = ringCentroid(q.outer); return heightAt(c.terrain, m[0], m[1]); }).sort((a, b) => a - b);
+        .map((q) => ringCentroid(q.outer)).filter((m) => Math.min(m[0], m[1], W - m[0], H - m[1]) >= 300)
+        .map((m) => heightAt(c.terrain, m[0], m[1])).sort((a, b) => a - b);
       // The first tower on the town's highest homes; any others still above most of them.
       const q = (f: number) => homes[Math.floor(homes.length * f)];
       expect(Math.max(...ws.map((w) => heightAt(c.terrain, w.x, w.y))), tag(p)).toBeGreaterThanOrEqual(q(0.95));

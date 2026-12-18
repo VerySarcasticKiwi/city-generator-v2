@@ -68,9 +68,10 @@ export function urbanThreshold(sprawl: number): number {
   return 450 - 330 * sprawl;
 }
 
-/** Downtown area for a population, km². */
+/** Downtown area for a population, km²: a few blocks of Main Street in a town of 5,000 (about
+ * 0.09 km²), about 1 km² at 100,000. */
 export function cbdAreaKm2(population: number): number {
-  return 0.2 + 0.8 * (population / 100_000);
+  return 0.04 + 0.96 * (population / 100_000);
 }
 
 export const DENSITY_BANDS = { resHigh: 3000, resLow: 1200 } as const;

@@ -65,6 +65,8 @@ export const MALL_MIN_POPULATION = 25_000;
 /** A mall stands within this distance of a freeway exit, metres. */
 const MALL_EXIT_REACH_M = 1500;
 const MALL_BLOCK_MIN_M2 = 50_000;
+/** Gross floor area of the smallest (community) mall, m². */
+const MALL_MIN_GFA_M2 = 25_000;
 const MALL_BLOCK_MAX_M2 = 450_000;
 /** Depth of the concourse with its in-line shops, and of an anchor store, metres. */
 const CONCOURSE_DEPTH_M = 80;
@@ -154,11 +156,16 @@ export function siteLandmarks(
   if (params.population >= MALL_MIN_POPULATION && exits.length && allows(params, "mall")) {
     const target = Math.min(55_000, Math.max(25_000, 0.5 * params.population));
     const r = rng("mall");
-    const cands = blocksFor(MALL_BLOCK_MIN_M2, MALL_BLOCK_MAX_M2, MALL_ZONES).map((b) => {
+    const near = blocksFor(MALL_BLOCK_MIN_M2, MALL_BLOCK_MAX_M2, MALL_ZONES).map((b) => {
       const c = ringCentroid(b.outer);
       return { b, score: Math.min(...exits.map((e) => M.hypot(e[0] - c[0], e[1] - c[1]))) };
-    }).filter((c) => c.score <= MALL_EXIT_REACH_M);
-    place(cands, (b) => layOutMall(b, target, r));
+    });
+    // A town this size has a mall: when no block by an exit holds one at full size, a smaller
+    // community mall, then one a little farther from the exit.
+    for (const [reach, size] of [[MALL_EXIT_REACH_M, target], [MALL_EXIT_REACH_M, MALL_MIN_GFA_M2], [2 * MALL_EXIT_REACH_M, MALL_MIN_GFA_M2]]) {
+      if (plans.some((q) => q.plan.kind === "mall")) break;
+      place(near.filter((c) => c.score <= reach), (b) => layOutMall(b, size, r));
+    }
   }
 
   // Stadium (60,000+) or arena (25,000+): on the edge of downtown, 0.6 to 3.5 km out.
