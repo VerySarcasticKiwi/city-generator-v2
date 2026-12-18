@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "metrics": "tsx tools/metrics.ts",
+    "audit": "tsx tools/audit.ts",
     "fetch-reference": "tsx tools/fetch-reference.ts",
     "fetch-buildings": "tsx tools/fetch-buildings.ts",
     "e2e": "vite build && node e2e/smoke.mjs"

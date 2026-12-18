@@ -72,6 +72,7 @@ interface Ctx {
   rng: Rng;
   params: CityParams;
   origin: Pt;
+  centres: Pt[];
   /** Railway and airfield lines that streets may not cross. */
   blocked: (a: Pt, b: Pt) => boolean;
   /** True well inside an old town's walls (more than 15 m in), where only lanes go. */
@@ -105,7 +106,7 @@ export function buildLocalStreets(
     return [x - (15 * dx) / l, y - (15 * dy) / l];
   }) : null;
   const inOld = (p: Pt) => !!core && pointInRing([p.x, p.y], core);
-  const ctx: Ctx = { t, z: zoning, g: primary, W: bounds.widthM, H: bounds.heightM, rng, params, origin: d.centres[0], blocked, inOld };
+  const ctx: Ctx = { t, z: zoning, g: primary, W: bounds.widthM, H: bounds.heightM, rng, params, origin: d.centres[0], centres: d.centres, blocked, inOld };
   const r = params.gridRegularity;
   const regions = primaryRegions(primary, bounds);
 
@@ -135,6 +136,9 @@ export function buildLocalStreets(
   let g = ctx.g;
   if (limits.near) g = trimNear(g, limits.near);
   g = keepComponentNear(pruneOpenCountry(pruneStubs(g, ctx.W, ctx.H), ctx), ctx.origin);
+  ctx.g = g;
+  g = settleNearMisses(ctx);
+  if (limits.near) g = trimNear(g, limits.near);
   limits.finish?.(g);
   assignElevations(g, t);
   return g;
@@ -581,6 +585,114 @@ function joinDangles(ctx: Ctx): void {
     }
     if (best && !isWater(ctx.t, best.q.x, best.q.y)) addLocal(ctx, P, best.q);
   }
+}
+
+/** A dead end whose pavement comes within this of another street's pavement edge counts as a near
+ * miss: the turning circle (12 m paved radius) would all but touch the other street. */
+const NEAR_MISS_M = 12;
+/** Closer than this, a dead end would snap onto itself rather than join: the other street is split there first. */
+const SNAP_NEAR_M = 4;
+
+/** Dead ends left beside another street after the clean-up: a street that stops a few metres short
+ * of another reads as a drawing error, not a cul-de-sac. Each is joined to the street it nearly
+ * meets when that street lies ahead, or else cut back an edge at a time until its turning circle
+ * stands clear. */
+function settleNearMisses(ctx: Ctx): RoadGraph {
+  const g = ctx.g;
+  const drop = new Set<number>();
+  const near = (v: number, own: number) => {
+    const P = g.nodes[v];
+    const back = g.edges[own].a === v ? g.edges[own].b : g.edges[own].a;
+    const r = 40;
+    let best: { q: Pt; d: number; k: number } | null = null;
+    for (const k of g.edgesNear(P.x - r, P.y - r, P.x + r, P.y + r)) {
+      if (k === own || drop.has(k)) continue;
+      const f = g.edges[k];
+      // (Streets from the same junction are its neighbours, not near misses.)
+      if (f.a === v || f.b === v || f.a === back || f.b === back || f.cls === "ramp" || f.bridge) continue;
+      const A = g.nodes[f.a], B = g.nodes[f.b];
+      const u = Math.min(1, Math.max(0, projT(A, B, P)));
+      const q = { x: A.x + u * (B.x - A.x), y: A.y + u * (B.y - A.y) };
+      const d = M.hypot(q.x - P.x, q.y - P.y);
+      const lim = ROAD_SPECS[f.cls].pavementM / 2 + ROAD_SPECS[g.edges[own].cls].pavementM / 2 + NEAR_MISS_M;
+      if (d < lim && (!best || d < best.d)) best = { q, d, k };
+    }
+    return best;
+  };
+  let moved = false;
+  const back = (k: number, v: number) => (g.edges[k].a === v ? g.edges[k].b : g.edges[k].a);
+  const live = (v: number) => g.adj[v].filter((k) => !drop.has(k));
+  const n0 = g.nodes.length;
+  for (let v = 0; v < n0; v++) {
+    let at = v;
+    for (let step = 0; step < 4; step++) {
+      const l = live(at);
+      if (l.length !== 1) break;
+      const own = l[0], e = g.edges[own];
+      if (isLimitedAccess(e.cls)) break;
+      const P = g.nodes[at];
+      if (P.x < 60 || P.y < 60 || P.x > ctx.W - 60 || P.y > ctx.H - 60) break;
+      // A district centre keeps its node (the crossroads the town grew from): it may be joined
+      // on, but not moved or cut back.
+      const pinned = ctx.centres.some((c) => M.hypot(c.x - P.x, c.y - P.y) < 20);
+      const hit = near(at, own);
+      if (!hit) break;
+      const Q = g.nodes[e.a === at ? e.b : e.a];
+      const len = M.hypot(P.x - Q.x, P.y - Q.y) || 1;
+      const ahead = hit.d < 0.5 || ((hit.q.x - P.x) * (P.x - Q.x) + (hit.q.y - P.y) * (P.y - Q.y)) / (len * hit.d) > 0.5;
+      const f = g.edges[hit.k];
+      if (step === 0 && !isLimitedAccess(f.cls) && !isWater(ctx.t, hit.q.x, hit.q.y)) {
+        const add = (p: Pt, q: Pt) => {
+          const before = g.edges.length;
+          const ids = e.cls === "local" ? addLocal(ctx, p, q) : g.addSegment(p, q, e.cls, e.bridge);
+          return !!ids && ids.length > 1 && g.edges.length > before;
+        };
+        const ends = [g.nodes[f.a], g.nodes[f.b]].sort((m, n) => M.hypot(m.x - P.x, m.y - P.y) - M.hypot(n.x - P.x, n.y - P.y));
+        const endOk = M.hypot(ends[0].x - P.x, ends[0].y - P.y) < hit.d + 20;
+        // Join the street it nearly meets (or that street's nearest junction)...
+        if (ahead && hit.d >= SNAP_NEAR_M && add(P, hit.q)) break;
+        if (ahead && endOk && add(P, ends[0])) break;
+        if (pinned) {
+          // The centre's own spur: tie it straight to the nearest junction of that street.
+          const m = [f.a, f.b].sort((x, y) => M.hypot(g.nodes[x].x - P.x, g.nodes[x].y - P.y) - M.hypot(g.nodes[y].x - P.x, g.nodes[y].y - P.y))[0];
+          const Mn = g.nodes[m];
+          const free = m !== at && m !== back(own, at) && !g.hasEdge(at, m) && !segmentWet(ctx.t, P, Mn) && !g.edgesNear(Math.min(P.x, Mn.x) - 1, Math.min(P.y, Mn.y) - 1, Math.max(P.x, Mn.x) + 1, Math.max(P.y, Mn.y) + 1).some((k) => {
+            const x = g.edges[k];
+            if (drop.has(k) || x.a === at || x.b === at || x.a === m || x.b === m) return false;
+            return !!segIntersect(P, Mn, g.nodes[x.a], g.nodes[x.b]) || [x.a, x.b].some((n) => distToSeg(g.nodes[n], P, Mn) < 0.6);
+          });
+          if (free) g.addEdge(at, m, e.cls, false);
+          break;
+        }
+        // ...or bend the last edge over to end on it instead.
+        const qa = e.a === at ? e.b : e.a;
+        const endAt = [f.a, f.b].find((m) => M.hypot(g.nodes[m].x - hit.q.x, g.nodes[m].y - hit.q.y) < SNAP_NEAR_M);
+        const T = endAt === undefined ? hit.q : g.nodes[endAt];
+        // An arterial that already crosses the tracks on this edge may keep doing so.
+        const railOk = !ctx.blocked(Q, T) || (e.cls === "arterial" && ctx.blocked(Q, P));
+        const near2 = g.edgesNear(Math.min(Q.x, T.x) - 1, Math.min(Q.y, T.y) - 1, Math.max(Q.x, T.x) + 1, Math.max(Q.y, T.y) + 1).filter((k) => k !== own && !drop.has(k));
+        const clear = endAt !== qa && (endAt === undefined || !g.hasEdge(qa, endAt)) && !segmentWet(ctx.t, Q, T) && railOk
+          && !near2.some((k) => {
+            const x = g.edges[k];
+            if (k === hit.k || x.a === qa || x.b === qa || x.a === endAt || x.b === endAt) return false;
+            return !!segIntersect(Q, T, g.nodes[x.a], g.nodes[x.b]);
+          })
+          // nor pass over another junction on the way
+          && !near2.some((k) => [g.edges[k].a, g.edges[k].b].some((m) => m !== qa && m !== endAt && distToSeg(g.nodes[m], Q, T) < 0.6));
+        if (clear) {
+          g.reattach(own, at, endAt ?? g.splitEdge(hit.k, hit.q));
+          moved = true;
+          break;
+        }
+      }
+      // Cannot join: cut the end back.
+      if (pinned || (e.cls !== "local" && e.cls !== "lane")) break;
+      drop.add(own);
+      at = e.a === at ? e.b : e.a;
+    }
+  }
+  // Filtering also drops the ends left behind by moved edges.
+  return drop.size || moved ? filterEdges(g, (k) => !drop.has(k)) : g;
 }
 
 /** Drops short local dead ends (lattice fragments and agent stubs), measured along the chain of

@@ -1,0 +1,302 @@
+/** City audit: looks for the layout faults K's 5-city review found (2026-12-18). It checks for:
+ *  - built-up zones left without streets;
+ *  - highways running out over open sea;
+ *  - roads through rail stations, and buildings on roads or in water;
+ *  - cul-de-sacs ending right beside a street they do not join;
+ *  - downtowns out of scale with the population, or a downtown label away from the centre;
+ *  - highways meeting without an interchange;
+ *  - bare industrial parks;
+ *  - big towns missing the landmarks they should have.
+ * `auditCity` returns findings; tests/audit.test.ts fails on any. `npx tsx tools/audit.ts` runs it
+ * over many seeds (SEEDS=30) and prints a tally. */
+
+import type { City } from "../src/gen/types";
+import { pointInRing } from "../src/gen/buildings";
+import { distToSegment, type P2 } from "../src/gen/geom";
+import { ROAD_SPECS } from "../src/gen/roads/classes";
+import { waterPolygons } from "../src/gen/waterOutline";
+import { ZONE } from "../src/gen/zoning";
+import { WATER } from "../src/gen/terrain";
+import { MALL_MIN_POPULATION } from "../src/gen/special/landmarks";
+import { allows, DEFAULT_PARAMS, normalizeParams } from "../src/params";
+import { generateCity } from "../src/gen/pipeline";
+
+export interface Finding {
+  kind: FindingKind;
+  at: [number, number];
+  detail: string;
+}
+
+export type FindingKind =
+  | "emptyPocket" | "highwayOverSea" | "roadThroughStation" | "buildingOnRoad" | "buildingInWater"
+  | "deadEndNearMiss" | "downtownTooBig" | "downtownLabelOff" | "highwayJunction" | "bareIndustry" | "missingMall";
+
+/** Built-up zones every part of which should be laid out in blocks. */
+const BUILT = new Set<number>([ZONE.cbd, ZONE.mixed, ZONE.resHigh, ZONE.resLow, ZONE.suburban, ZONE.commercial, ZONE.industrial]);
+/** An unbuilt hole this big inside a built-up zone is a fault (4 ha). */
+export const POCKET_MAX_M2 = 40_000;
+/** Highway over sea farther than this from any land counts as open sea, m. */
+const OPEN_SEA_M = 150;
+/** Downtown (CBD zone) area allowed per 10,000 people, km², with a floor for the smallest towns. */
+export const DOWNTOWN_KM2_PER_10K = 0.12;
+export const DOWNTOWN_MIN_KM2 = 0.1;
+/** Building footprint share of industrial lots below which an industrial park looks bare. */
+export const INDUSTRY_MIN_COVERAGE = 0.15;
+
+type Pt = [number, number];
+
+export function auditCity(c: City): Finding[] {
+  const out: Finding[] = [];
+  const add = (kind: FindingKind, at: Pt, detail: string) => out.push({ kind, at: [Math.round(at[0]), Math.round(at[1])], detail });
+  const N = c.roads.nodes, E = c.roads.edges;
+  const W = c.bounds.widthM, H = c.bounds.heightM;
+  const P = (n: number): Pt => [N[n].x, N[n].y];
+  const half = (k: number) => ROAD_SPECS[E[k].cls].pavementM / 2;
+
+  // Edge index on a 100 m grid.
+  const G = 100;
+  const grid = new Map<number, number[]>();
+  const key = (gx: number, gy: number) => gy * 10_000 + gx;
+  E.forEach((e, k) => {
+    const a = P(e.a), b = P(e.b);
+    for (let gx = Math.floor(Math.min(a[0], b[0]) / G) - 1; gx <= Math.floor(Math.max(a[0], b[0]) / G) + 1; gx++)
+      for (let gy = Math.floor(Math.min(a[1], b[1]) / G) - 1; gy <= Math.floor(Math.max(a[1], b[1]) / G) + 1; gy++) {
+        const kk = key(gx, gy);
+        const l = grid.get(kk);
+        if (l) l.push(k); else grid.set(kk, [k]);
+      }
+  });
+  const near = (x: number, y: number) => grid.get(key(Math.floor(x / G), Math.floor(y / G))) ?? [];
+  const deg = new Array<number>(N.length).fill(0);
+  const adj: number[][] = N.map(() => []);
+  E.forEach((e, k) => { deg[e.a]++; deg[e.b]++; adj[e.a].push(k); adj[e.b].push(k); });
+
+  const water = waterPolygons(c.terrain, W, H);
+  const inWater = (q: Pt) => water.some((w) => pointInRing(q, w.rings[0]) && !w.rings.slice(1).some((h) => pointInRing(q, h)));
+
+  // --- Built-up zones with no blocks ---
+  {
+    const cell = 20, cols = Math.ceil(W / cell), rows = Math.ceil(H / cell);
+    const t = c.terrain;
+    const covered = new Uint8Array(cols * rows);
+    const fill = (ring: P2[], holes: P2[][] = []) => {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const [x, y] of ring) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+      for (let j = Math.max(0, Math.floor(y0 / cell)); j <= Math.min(rows - 1, Math.floor(y1 / cell)); j++)
+        for (let i = Math.max(0, Math.floor(x0 / cell)); i <= Math.min(cols - 1, Math.floor(x1 / cell)); i++) {
+          const p: P2 = [(i + 0.5) * cell, (j + 0.5) * cell];
+          if (pointInRing(p, ring) && !holes.some((h) => pointInRing(p, h))) covered[j * cols + i] = 1;
+        }
+    };
+    for (const b of c.blocks) fill(b.outer);
+    for (const r of c.transport.reserved) fill(r);
+    for (const l of c.landmarks) fill(l.site);
+    if (c.campus) fill(c.campus.site);
+    if (c.golf) fill(c.golf.site);
+    for (const p of c.waterfront.promenades) fill(p.ring);
+    for (const b of c.waterfront.beaches) fill(b.ring);
+    if (c.transport.port) fill(c.transport.port.site);
+    // Road rights-of-way.
+    E.forEach((e, k) => {
+      const a = P(e.a), b = P(e.b), r = ROAD_SPECS[e.cls].rightOfWayM / 2 + 10;
+      for (let j = Math.max(0, Math.floor((Math.min(a[1], b[1]) - r) / cell)); j <= Math.min(rows - 1, Math.floor((Math.max(a[1], b[1]) + r) / cell)); j++)
+        for (let i = Math.max(0, Math.floor((Math.min(a[0], b[0]) - r) / cell)); i <= Math.min(cols - 1, Math.floor((Math.max(a[0], b[0]) + r) / cell)); i++) {
+          if (covered[j * cols + i]) continue;
+          if (distToSegment([(i + 0.5) * cell, (j + 0.5) * cell], a, b) <= r) covered[j * cols + i] = 1;
+        }
+      void k;
+    });
+    const open = new Uint8Array(cols * rows);
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+      const x = (i + 0.5) * cell, y = (j + 0.5) * cell;
+      const ti = Math.min(t.cols - 1, Math.floor(x / t.cellM)), tj = Math.min(t.rows - 1, Math.floor(y / t.cellM));
+      const k = tj * t.cols + ti;
+      if (!covered[j * cols + i] && BUILT.has(c.zoning.zone[k]) && t.water[k] === WATER.land) open[j * cols + i] = 1;
+    }
+    const seen = new Uint8Array(cols * rows);
+    for (let s = 0; s < open.length; s++) {
+      if (!open[s] || seen[s]) continue;
+      const st = [s];
+      seen[s] = 1;
+      let n = 0, sx = 0, sy = 0, edge = false;
+      while (st.length) {
+        const u = st.pop()!;
+        n++;
+        const i = u % cols, j = (u / cols) | 0;
+        sx += i; sy += j;
+        if (i === 0 || j === 0 || i === cols - 1 || j === rows - 1) edge = true;
+        for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const ni = i + di, nj = j + dj;
+          if (ni < 0 || nj < 0 || ni >= cols || nj >= rows) continue;
+          const v = nj * cols + ni;
+          if (open[v] && !seen[v]) { seen[v] = 1; st.push(v); }
+        }
+      }
+      // Land cut off by the map edge is the edge of the world, not a hole in the town.
+      if (n * cell * cell > POCKET_MAX_M2 && !edge) add("emptyPocket", [(sx / n + 0.5) * cell, (sy / n + 0.5) * cell], `${Math.round((n * cell * cell) / 10_000)} ha of built-up zoning with no streets or lots`);
+    }
+  }
+
+  // --- Highways over open sea ---
+  {
+    const t = c.terrain;
+    const r = Math.ceil(OPEN_SEA_M / t.cellM);
+    const seaAt = (x: number, y: number) => {
+      const i = Math.floor(x / t.cellM), j = Math.floor(y / t.cellM);
+      if (i < 0 || j < 0 || i >= t.cols || j >= t.rows) return true;
+      return t.water[j * t.cols + i] === WATER.sea;
+    };
+    const openSea = (x: number, y: number) => {
+      for (let dj = -r; dj <= r; dj += Math.max(1, r >> 2)) for (let di = -r; di <= r; di += Math.max(1, r >> 2)) if (!seaAt(x + di * t.cellM, y + dj * t.cellM)) return false;
+      return true;
+    };
+    let len = 0, at: Pt | null = null;
+    for (const e of E) {
+      if (e.cls !== "highway") continue;
+      const a = P(e.a), b = P(e.b), L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      for (let s = 5; s < L; s += 10) {
+        const x = a[0] + ((b[0] - a[0]) * s) / L, y = a[1] + ((b[1] - a[1]) * s) / L;
+        if (openSea(x, y)) { len += 10; at ??= [x, y]; }
+      }
+    }
+    if (at && len > 200) add("highwayOverSea", at, `${Math.round(len)} m of highway over open sea`);
+  }
+
+  // --- Roads through the station; buildings on roads or in water ---
+  const st = c.transport.rail?.station;
+  if (st) {
+    for (const ring of [st.building, st.platform]) {
+      for (const k of new Set(ring.flatMap((v) => near(v[0], v[1])))) {
+        const e = E[k];
+        if (e.bridge) continue;
+        const a = P(e.a), b = P(e.b);
+        const d = Math.min(...ring.map((v) => distToSegment(v, a, b)));
+        if (d < half(k) - 0.5 || pointInRing(a, ring) || pointInRing(b, ring) || crossesRing(a, b, ring)) { add("roadThroughStation", st.centre as Pt, `${e.cls} through the station`); break; }
+      }
+    }
+  }
+  for (const b of c.buildings) {
+    const r = b.outer as Pt[];
+    const cx = r.reduce((s, v) => s + v[0], 0) / r.length, cy = r.reduce((s, v) => s + v[1], 0) / r.length;
+    if (r.some((v) => inWater(v))) add("buildingInWater", [cx, cy], `${b.kind} over water`);
+    for (const k of new Set(r.flatMap((v) => near(v[0], v[1])))) {
+      const e = E[k];
+      if (e.bridge) continue;
+      const a = P(e.a), q = P(e.b);
+      const d = Math.min(...r.map((v) => distToSegment(v, a, q)));
+      if (d < half(k) - 0.5 || pointInRing(a, r) || pointInRing(q, r) || crossesRing(a, q, r)) { add("buildingOnRoad", [cx, cy], `${b.kind} on a ${e.cls}`); break; }
+    }
+  }
+
+  // --- Cul-de-sacs ending beside a street ---
+  N.forEach((_, n) => {
+    if (deg[n] !== 1) return;
+    const q = P(n);
+    if (q[0] < 60 || q[1] < 60 || q[0] > W - 60 || q[1] > H - 60) return;
+    const own = E[adj[n][0]];
+    if (own.cls === "ramp" || own.cls === "highway") return;
+    const nb = new Set<number>([n]);
+    for (const k of adj[n]) { nb.add(E[k].a); nb.add(E[k].b); }
+    for (const k of near(q[0], q[1])) {
+      const f = E[k];
+      if (nb.has(f.a) || nb.has(f.b) || f.cls === "highway" || f.cls === "ramp" || f.bridge) continue;
+      const d = distToSegment(q, P(f.a), P(f.b));
+      if (d < half(k) + 10) { add("deadEndNearMiss", q, `${own.cls} ends ${d.toFixed(1)} m from a ${f.cls} centreline without joining it`); break; }
+    }
+  });
+
+  // --- Downtown size and label ---
+  {
+    const t = c.terrain;
+    let cbd = 0;
+    for (let k = 0; k < c.zoning.zone.length; k++) if (c.zoning.zone[k] === ZONE.cbd) cbd++;
+    const km2 = (cbd * t.cellM * t.cellM) / 1e6;
+    const max = Math.max(DOWNTOWN_MIN_KM2, (DOWNTOWN_KM2_PER_10K * c.params.population) / 10_000);
+    const cen = c.density.centres[0];
+    if (km2 > max * 1.0001) add("downtownTooBig", [cen.x, cen.y], `downtown zoning ${km2.toFixed(2)} km² for ${c.params.population.toLocaleString("en-US")} people (at most ${max.toFixed(2)})`);
+    const label = c.names.places.find((p) => p.kind === "downtown");
+    if (label && Math.hypot(label.x - cen.x, label.y - cen.y) > 400) add("downtownLabelOff", [label.x, label.y], `downtown label ${Math.round(Math.hypot(label.x - cen.x, label.y - cen.y))} m from the centre`);
+  }
+
+  // --- Highways meeting without an interchange ---
+  N.forEach((_, n) => {
+    const hw = adj[n].filter((k) => E[k].cls === "highway");
+    if (hw.length >= 3) add("highwayJunction", P(n), `${hw.length} highway carriageways meet at a plain junction`);
+  });
+
+  // --- Bare industrial parks ---
+  {
+    let lot = 0, built = 0;
+    const lots = new Set<number>();
+    c.parcels.forEach((p, i) => { if (p.zone === ZONE.industrial) { lot += p.areaM2; lots.add(i); } });
+    for (const b of c.buildings) if (lots.has(b.parcel) && !b.baseM) built += b.footprintM2;
+    if (lot > 100_000 && built / lot < INDUSTRY_MIN_COVERAGE) {
+      const first = c.parcels.find((p) => p.zone === ZONE.industrial)!;
+      add("bareIndustry", first.outer[0] as Pt, `industrial lots ${Math.round((100 * built) / lot)}% built over (at least ${Math.round(INDUSTRY_MIN_COVERAGE * 100)}%)`);
+    }
+  }
+
+  // --- Landmarks a big town should have ---
+  if (c.params.population >= MALL_MIN_POPULATION && allows(c.params, "mall") && !c.landmarks.some((l) => l.kind === "mall")) {
+    const cen = c.density.centres[0];
+    add("missingMall", [cen.x, cen.y], `no mall for ${c.params.population.toLocaleString("en-US")} people`);
+  }
+  return out;
+}
+
+function crossesRing(a: Pt, b: Pt, r: P2[]): boolean {
+  const o = (p: P2, q: P2, s: P2) => (q[0] - p[0]) * (s[1] - p[1]) - (q[1] - p[1]) * (s[0] - p[0]);
+  for (let i = 0; i < r.length; i++) {
+    const c = r[i], d = r[(i + 1) % r.length];
+    if (o(c, d, a) * o(c, d, b) < 0 && o(a, b, c) * o(a, b, d) < 0) return true;
+  }
+  return false;
+}
+
+/** Varied settings for the audit: each water mode, style, size and shape. */
+export const AUDIT_CASES = [
+  { seed: 8123, water: "coast", population: 90_000, areaKm2: 40, centres: 2, gridRegularity: 0.6, maxFloors: 50 },
+  { seed: 3407, water: "lake", population: 15_000, areaKm2: 12, terrainRoughness: 0.6, gridRegularity: 0.2, greenShare: 0.25, maxFloors: 10 },
+  { seed: 55, water: "none", population: 5_000, areaKm2: 4, gridRegularity: 0.95, sprawl: 0.2, maxFloors: 6, terrainRoughness: 0.05 },
+  { seed: 9901, water: "river", population: 60_000, areaKm2: 30, terrainRoughness: 0.9, industrialShare: 0.2, sprawl: 0.9, style: "european", maxFloors: 20 },
+  { seed: 27182, water: "coast", population: 35_000, areaKm2: 20, densityFalloff: 0.9, centres: 3, greenShare: 0.05, gridRegularity: 0.4, maxFloors: 30 },
+] as const;
+
+/** Settings for extra seeds: a deterministic spread over the sliders. */
+export function auditParams(i: number): Record<string, unknown> {
+  let h = (i + 1) * 0x9e3779b1;
+  const next = () => {
+    h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+    return ((h ^= h >>> 16) >>> 0) / 4294967296;
+  };
+  const pick = <T,>(xs: readonly T[]) => xs[Math.floor(next() * xs.length)];
+  const population = pick([3_000, 5_000, 9_000, 15_000, 25_000, 40_000, 60_000, 80_000, 100_000]);
+  return {
+    seed: 1000 + i * 7919,
+    water: pick(["none", "river", "lake", "coast"] as const),
+    population,
+    areaKm2: Math.max(3, Math.round((population / 2500) * (0.7 + 0.8 * next()))),
+    terrainRoughness: Math.round(next() * 90) / 100,
+    gridRegularity: Math.round((0.1 + next() * 0.85) * 100) / 100,
+    sprawl: Math.round((0.1 + next() * 0.8) * 100) / 100,
+    centres: pick([1, 1, 2, 3]),
+    style: pick(["north-american", "north-american", "north-american", "european"] as const),
+    maxFloors: pick([6, 12, 25, 50]),
+  };
+}
+
+const isMain = typeof process !== "undefined" && process.argv[1]?.endsWith("audit.ts");
+if (isMain) {
+  const n = Number(process.env.SEEDS ?? 10), from = Number(process.env.FROM ?? 0);
+  const tally = new Map<string, number>();
+  const list = process.env.CASES === "1" ? AUDIT_CASES.map((c) => ({ ...c })) : Array.from({ length: n }, (_, k) => auditParams(from + k));
+  for (const raw of list) {
+    const p = normalizeParams({ ...DEFAULT_PARAMS, ...raw });
+    const c = generateCity(p);
+    const f = auditCity(c);
+    for (const x of f) tally.set(x.kind, (tally.get(x.kind) ?? 0) + 1);
+    console.log(`seed ${p.seed} ${p.water} ${p.population} ${p.areaKm2}km² ${p.style}: ${f.length ? f.map((x) => `${x.kind} @${x.at.join(",")} ${x.detail}`).join("\n   ") : "clean"}`);
+  }
+  console.log([...tally].map(([k, v]) => `${k}: ${v}`).join("\n") || "all clean");
+}
