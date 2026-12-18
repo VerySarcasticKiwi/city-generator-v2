@@ -6,7 +6,7 @@ import { AUDIT_CASES, auditCity, auditParams, type FindingKind } from "../tools/
 /** Layout faults found in K's 5-city review (2026-12-18), checked on those five cities and on
  * extra seeds spread over the sliders. Each kind is enforced once its fix has landed. Run
  * `SEEDS=40 npx tsx tools/audit.ts` for a wider sweep. */
-const ENFORCED: FindingKind[] = ["roadThroughStation", "buildingOnRoad", "deadEndNearMiss"];
+const ENFORCED: FindingKind[] = ["roadThroughStation", "buildingOnRoad", "deadEndNearMiss", "highwayOverSea", "highwayJunction"];
 
 const cities = [
   ...AUDIT_CASES.map((c) => ({ ...c })),

@@ -14,7 +14,8 @@ import type { Bounds } from "../types";
 import type { Rng } from "../rng";
 import { Noise2D } from "../noise";
 import { ROAD_SPECS, type RoadClass } from "./classes";
-import { densityAt, heightAt, isWater, segmentWet } from "./field";
+import { cellIndex, densityAt, heightAt, isWater, segmentWet } from "./field";
+import { WATER } from "../terrain";
 import { RoadGraph, components, filterEdges, keepComponentNear, segIntersect, type Pt } from "./graph";
 import { resample, route, smooth } from "./route";
 import { assignElevations } from "./elevation";
@@ -40,11 +41,14 @@ interface Ctx {
   g: RoadGraph;
   rng: Rng;
   ot: OldTown | null;
+  /** Where two highways cross: kept clear of arterials for the cloverleaf built there later. */
+  hubs: Pt[];
 }
 
 export function buildPrimaryRoads(t: Terrain, d: DensityField, bounds: Bounds, params: CityParams, rng: Rng, ot: OldTown | null = null): RoadGraph {
-  const ctx: Ctx = { t, d, W: bounds.widthM, H: bounds.heightM, g: new RoadGraph(), rng, ot };
+  const ctx: Ctx = { t, d, W: bounds.widthM, H: bounds.heightM, g: new RoadGraph(), rng, ot, hubs: [] };
   addHighways(ctx, params);
+  ctx.hubs = highwayCrossings(ctx.g);
   if (params.gridRegularity >= 0.35) addLattice(ctx, params);
   else addRadial(ctx, params);
   if (ot) ringOldTown(ctx, ot);
@@ -70,7 +74,11 @@ function addHighways(ctx: Ctx, params: CityParams): void {
     const dir = { x: M.cos(ang), y: M.sin(ang) };
     const [p, q] = lineThroughBox(main, dir, W, H);
     const jitter = (e: Pt) => clampToEdge(slideAlongEdge(e, rng.range(-400, 400), W), W, H);
-    const from = jitter(p), to = jitter(q);
+    // A highway leaves the map over land: where its line runs out to sea, it bends along the coast
+    // to the nearest stretch of map edge on dry land instead of heading off across the water.
+    const f0 = jitter(p), t0 = jitter(q);
+    const from = landEnd(ctx.t, f0, t0, W, H);
+    const to = landEnd(ctx.t, t0, from, W, H);
     // Bypass: pass 0.5 to 1.2 km to one side of downtown, on land.
     const side = rng.next() < 0.5 ? 1 : -1;
     let via: Pt = main;
@@ -80,6 +88,60 @@ function addHighways(ctx: Ctx, params: CityParams): void {
       const c = { x: main.x - dir.y * off * side, y: main.y + dir.x * off * side };
       if (c.x > 0 && c.y > 0 && c.x < W && c.y < H && !isWater(ctx.t, c.x, c.y)) { via = c; break; }
     }
+    let line = alignHighway(ctx, from, to, via);
+    // Two highways must cross steeply enough for a cloverleaf (its quadrants need 40° to 140°):
+    // a shallow crossing reads as one highway merging into the other with no interchange.
+    if (h > 0 && crossingAngle(ctx.g, line) < MIN_CROSSING_DEG) {
+      let best = { line, a: crossingAngle(ctx.g, line) };
+      for (const sd of [side, -side]) for (let off = r0; off <= r0 + 900 && best.a < MIN_CROSSING_DEG; off += 150) {
+        const c = { x: main.x - dir.y * off * sd, y: main.y + dir.x * off * sd };
+        if (c.x <= 0 || c.y <= 0 || c.x >= W || c.y >= H || isWater(ctx.t, c.x, c.y)) continue;
+        const alt = alignHighway(ctx, from, to, c);
+        const aa = crossingAngle(ctx.g, alt);
+        if (aa > best.a) best = { line: alt, a: aa };
+      }
+      line = best.line;
+    }
+    addPolyline(ctx, line, "highway");
+  }
+}
+
+/** Arterials keep this far from a highway-to-highway crossing, so the cloverleaf's loops and
+ * outer ramps have room (they reach about 400 m along each highway). */
+export const HUB_CLEAR_M = 420;
+
+/** Nodes where two highways cross (four highway edges meet). */
+export function highwayCrossings(g: Pick<RoadGraph, "nodes" | "edges" | "adj">): Pt[] {
+  return g.nodes.filter((_, n) => g.adj[n].filter((e) => g.edges[e].cls === "highway").length === 4).map((n) => ({ x: n.x, y: n.y }));
+}
+
+/** Shallowest angle at which a planned highway crosses the highways already laid, degrees (90 if
+ * it crosses none). */
+function crossingAngle(g: RoadGraph, line: Pt[]): number {
+  let worst = 90;
+  for (let k = 0; k + 1 < line.length; k++) {
+    const a = line[k], b = line[k + 1];
+    for (const e of g.edgesNear(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y))) {
+      const ed = g.edges[e];
+      if (ed.cls !== "highway") continue;
+      const A = g.nodes[ed.a], B = g.nodes[ed.b];
+      if (!segIntersect(a, b, A, B)) continue;
+      const u = M.atan2(b.y - a.y, b.x - a.x), v = M.atan2(B.y - A.y, B.x - A.x);
+      let d = Math.abs(u - v) % Math.PI;
+      if (d > Math.PI / 2) d = Math.PI - d;
+      worst = Math.min(worst, (d * 180) / Math.PI);
+    }
+  }
+  return worst;
+}
+
+/** Steepest crossing two highways may meet at below which a second alignment is sought, degrees. */
+const MIN_CROSSING_DEG = 55;
+
+/** Routes a highway from `from` to `to` by way of `via`, then smooths and eases it into a freeway
+ * alignment, resampled to the step it is laid at. */
+function alignHighway(ctx: Ctx, from: Pt, to: Pt, via: Pt): Pt[] {
+  const { W, H, d } = ctx;
     const ot = ctx.ot;
     const opts = {
       cellM: 40, maxGrade: ROAD_SPECS.highway.maxGrade * 0.8, waterCost: 8, densityAvoid: 1.5,
@@ -125,8 +187,7 @@ function addHighways(ctx: Ctx, params: CityParams): void {
     const need = (p: Pt[]) => cutNeeded(p, (x, y) => (isWater(ctx.t, x, y) ? null : heightAt(ctx.t, x, y)), hg);
     const full = easeBends(smoothPath, HIGHWAY_MIN_RADIUS_M, okEase, true);
     const eased = need(full) <= Math.max(HIGHWAY_EASE_CUT_M, need(smoothPath) + 3) ? full : easeBends(smoothPath, HIGHWAY_MIN_RADIUS_M, okEase, false);
-    addPolyline(ctx, resample(chaikin(eased, 2), STEP_M), "highway");
-  }
+    return resample(chaikin(eased, 2), STEP_M);
 }
 
 /* ---------------- Arterial lattice ---------------- */
@@ -261,7 +322,7 @@ function growAlong(ctx: Ctx, cand: Pt[], o: GrowOptions): void {
   // Terrain between consecutive nodes must already be within the arterial grade, so the road can
   // follow the ground without deep cuts.
   const max = ROAD_SPECS.arterial.maxGrade;
-  const inside = (p: Pt) => p.x >= 0 && p.y >= 0 && p.x <= W && p.y <= H;
+  const inside = (p: Pt) => p.x >= 0 && p.y >= 0 && p.x <= W && p.y <= H && !ctx.hubs.some((c) => M.hypot(c.x - p.x, c.y - p.y) < HUB_CLEAR_M);
   const urban = (p: Pt) => o.threshold === 0 || densityAt(t, d, p.x, p.y) >= o.threshold;
   let run: { p: Pt; bridge: boolean }[] = [];
   let shift = 0;
@@ -605,6 +666,39 @@ function relaxCurve(p: Pt[], iterations: number, ok: (q: Pt, k: number, cur: Pt[
 }
 
 /** The two points where a line through p with direction dir leaves the W × H box. */
+/** Open water at p: sea or lake there and all round within `r`. Rivers are crossed, not avoided. */
+function openWaterNear(t: Terrain, p: Pt, r: number): boolean {
+  for (const [dx, dy] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r], [r * 0.7, r * 0.7], [-r * 0.7, r * 0.7], [r * 0.7, -r * 0.7], [-r * 0.7, -r * 0.7]]) {
+    const w = t.water[cellIndex(t, p.x + dx, p.y + dy)];
+    if (w === WATER.sea || w === WATER.lake) return true;
+  }
+  return false;
+}
+
+/** Map-edge point for a highway end at e: e itself on land, else the nearest point along the map
+ * edge (either way round) clear of open water and at least half the map's width from the other end. */
+export function landEnd(t: Terrain, e: Pt, other: Pt, W: number, H: number): Pt {
+  const CLEAR_M = 200;
+  if (!openWaterNear(t, e, CLEAR_M)) return e;
+  const per = 2 * (W + H);
+  const at = (s: number): Pt => {
+    s = ((s % per) + per) % per;
+    if (s < W) return { x: s, y: 0 };
+    if (s < W + H) return { x: W, y: s - W };
+    if (s < 2 * W + H) return { x: 2 * W + H - s, y: H };
+    return { x: 0, y: per - s };
+  };
+  const s0 = e.y <= 1 ? e.x : e.x >= W - 1 ? W + e.y : e.y >= H - 1 ? 2 * W + H - e.x : per - e.y;
+  const minApart = 0.5 * Math.min(W, H);
+  for (let d = 50; d < per / 2; d += 50) {
+    for (const sgn of [1, -1]) {
+      const c = at(s0 + sgn * d);
+      if (!openWaterNear(t, c, CLEAR_M) && M.hypot(c.x - other.x, c.y - other.y) >= minApart) return c;
+    }
+  }
+  return e;
+}
+
 function lineThroughBox(p: Pt, dir: Pt, W: number, H: number): [Pt, Pt] {
   const ts: number[] = [];
   if (Math.abs(dir.x) > 1e-9) ts.push(-p.x / dir.x, (W - p.x) / dir.x);
