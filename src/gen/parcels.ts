@@ -149,6 +149,32 @@ export function buildParcels(
   return out;
 }
 
+/** Courtyards: what the plots leave free in the middle of the blocks for which `pick` is true, as
+ * lots of parkland with no street side. */
+export function courtyards(blocks: Block[], parcels: Parcel[], pick: (b: Block) => boolean): Parcel[] {
+  const byBlock = new Map<number, Parcel[]>();
+  for (const p of parcels) {
+    const list = byBlock.get(p.block);
+    if (list) list.push(p); else byBlock.set(p.block, [p]);
+  }
+  const close = (r: Ring): Ring => [...r, r[0]];
+  const out: Parcel[] = [];
+  for (const b of blocks) {
+    const lots = byBlock.get(b.id);
+    if (!lots || !pick(b)) continue;
+    const left = clip.difference([b.outer, ...b.holes].map(close) as Polygon, ...lots.map((l) => [close(l.outer)] as Polygon));
+    for (const poly of left) {
+      const outer = openRing(poly[0] as Ring), holes = poly.slice(1).map((h) => openRing(h as Ring)).filter((h) => Math.abs(ringArea(h)) > 1);
+      const areaM2 = Math.abs(ringArea(outer)) - holes.reduce((s, h) => s + Math.abs(ringArea(h)), 0);
+      if (outer.length < 3 || areaM2 < COURTYARD_MIN_M2) continue;
+      out.push({ outer: ringArea(outer) < 0 ? outer.reverse() : outer, holes, zone: ZONE.park, areaM2, frontageM: 0, street: [], block: b.id });
+    }
+  }
+  return out;
+}
+/** Smaller leftovers are just wide back yards, m². */
+const COURTYARD_MIN_M2 = 120;
+
 /** The first point of a grid over the ring (about 20 steps across) that is inside it and dry. */
 function dryPoint(r: Ring, onWater: (x: number, y: number) => boolean): P2 | null {
   const xs = r.map((p) => p[0]), ys = r.map((p) => p[1]);

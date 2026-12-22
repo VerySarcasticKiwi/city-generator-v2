@@ -73,6 +73,13 @@ function waterfront(dist: number): number {
   return Math.max(0, 1 - (dist - 600) / 1400);
 }
 
+/** Least distance between two city centres, m; closer, they would read as one. */
+export const MIN_CENTRE_APART_M = 900;
+/** Extra centres stand at least this far inside the map, m. */
+const EDGE_CLEAR_M = 300;
+
+/** The main centre and the extra ones. On a small or very wet map there may be fewer than the
+ * slider asks for: centres never crowd each other. */
 export function placeCentres(t: Terrain, params: CityParams, rng: Rng, slope: Float32Array, toWater: Float32Array): Centre[] {
   const { cols, rows, cellM, water } = t;
   const W = cols * cellM, H = rows * cellM;
@@ -98,6 +105,7 @@ export function placeCentres(t: Terrain, params: CityParams, rng: Rng, slope: Fl
     return 1.0 * (flat / n) + (hasWater ? 0.8 * waterfront(toWater[k]) : 0) - 0.9 * off * off;
   };
 
+  /** The best of some random spots; null if `accept` turned every one down (-Infinity). */
   const pickBest = (candidates: number, accept: (x: number, y: number) => number) => {
     let best = { score: -Infinity, i: cols >> 1, j: rows >> 1 };
     for (let c = 0; c < candidates; c++) {
@@ -105,22 +113,24 @@ export function placeCentres(t: Terrain, params: CityParams, rng: Rng, slope: Fl
       const s = score(i, j) + accept((i + 0.5) * cellM, (j + 0.5) * cellM) + 0.05 * rng.next();
       if (s > best.score) best = { score: s, i, j };
     }
-    return { x: (best.i + 0.5) * cellM, y: (best.j + 0.5) * cellM };
+    return best.score > -Infinity ? { x: (best.i + 0.5) * cellM, y: (best.j + 0.5) * cellM } : null;
   };
 
-  const main = pickBest(600, () => 0);
+  const main = pickBest(600, () => 0) ?? { x: W / 2, y: H / 2 };
   const centres: Centre[] = [{ ...main, weight: 1, kind: "main" }];
   // Sub-centres sit a few km out (scaled to the city), spaced apart from every other centre.
   const side = Math.sqrt(W * H);
-  const minSep = Math.max(1200, side * 0.28);
+  const minSep = Math.max(MIN_CENTRE_APART_M, Math.min(1200, side * 0.28), side * 0.2);
   const ideal = Math.max(1500, side * 0.35);
   for (let s = 1; s < params.centres; s++) {
     const p = pickBest(600, (x, y) => {
       const nearest = Math.min(...centres.map((c) => M.hypot(c.x - x, c.y - y)));
-      if (nearest < minSep) return -10;
+      // Not on top of another centre, nor cut in half by the edge of the map.
+      if (nearest < minSep || Math.min(x, y, W - x, H - y) < EDGE_CLEAR_M) return -Infinity;
       const dMain = M.hypot(main.x - x, main.y - y);
       return -0.6 * Math.abs(dMain - ideal) / ideal;
     });
+    if (!p) break; // no room for another: the town has fewer centres than asked for
     centres.push({ ...p, weight: rng.range(0.3, 0.5), kind: "sub" });
   }
   return centres;

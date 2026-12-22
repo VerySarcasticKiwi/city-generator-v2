@@ -32,6 +32,10 @@ function setZ(n: RoadNode, cls: RoadClass, v: number): void {
   else n.z = v;
 }
 
+/** Sweeps in which higher-class roads hold their profile. After those everything may move, so that
+ * a short street between two arterials at different heights still comes out within its limit. */
+const HOLD_SWEEPS = 400;
+
 /** Alternating projection onto each edge's grade constraint. Higher-class roads hold their
  * profile where they meet lower ones; equal classes meet halfway. Converges because a flat
  * profile satisfies every constraint. */
@@ -50,7 +54,7 @@ export function relaxGrades(g: RoadGraph, maxSweeps = 5000): number {
       if (excess <= 0) continue;
       worst = Math.max(worst, excess);
       const s = Math.sign(diff);
-      const own = CLASS_RANK[ed.cls];
+      const own = sweep < HOLD_SWEEPS ? CLASS_RANK[ed.cls] : Infinity;
       const holdA = rank[ed.a] > own && rank[ed.b] <= own;
       const holdB = rank[ed.b] > own && rank[ed.a] <= own;
       if (holdA) setZ(B, ed.cls, zb - s * excess);

@@ -86,7 +86,7 @@ describe("old town style", () => {
     expect(["Rampart St", "Ring Rd", "Wall St", "Boulevard Ring", "Esplanade"].some((n) => names.has(n))).toBe(true);
     expect(c.names.places.find((p) => p.kind === "downtown")?.name).toBe("Old Town");
     const lanes = c.names.streets.filter((s) => s.cls === "lane");
-    expect(lanes.every((s) => /\b(St|Lane|Row|Passage|Alley|Court|Yard|Close|Walk|Square)$/.test(s.name))).toBe(true);
+    expect(lanes.every((s) => /(St|Lane|Row|Passage|Alley|Court|Yard|Close|Walk|Square|Place|market|Cheapside)$/.test(s.name))).toBe(true);
   });
 
   it("is built up in terraces of town houses, 3 to 5 storeys, inside the walls only", () => {

@@ -150,10 +150,26 @@ export function buildParks(parcels: Parcel[], rng: Rng, skip: Set<number> = new 
   const noise = new Noise2D(rng);
   const pondParks = opts.ponds ? choosePondParks(parcels, skip, rng) : new Set<number>();
   for (const [i, lot] of parcels.entries()) {
-    if (lot.zone !== ZONE.park || lot.areaM2 < 3000 || skip.has(i)) continue;
+    if (lot.zone !== ZONE.park || skip.has(i)) continue;
+    if (lot.areaM2 < 3000) {
+      if (!lot.street.length) plantCourtyard(lot, rng, out.trees);
+      continue;
+    }
     layOutPark(lot, i, rng, noise, out, { ...opts, ponds: pondParks.has(i) });
   }
   return out;
+}
+
+/** A few garden trees in a courtyard, about one per 90 m². */
+function plantCourtyard(lot: Parcel, rng: Rng, trees: Tree[]): void {
+  const want = Math.min(14, Math.round(lot.areaM2 / 90));
+  const mine: P2[] = [];
+  for (let k = 0; k < want * 6 && mine.length < want; k++) {
+    const p = randomPointIn(lot.outer, rng);
+    if (!p || nearerThan(p, lot.outer, 2.5) || lot.holes.some((h) => pointInRing(p, h)) || mine.some((q) => M.hypot(q[0] - p[0], q[1] - p[1]) < 5)) continue;
+    mine.push(p);
+    trees.push(speciesTree(p, rng.pick(["linden", "cherry", "birch", "maple"] as const), rng));
+  }
 }
 
 /** The parks that get a pond: biggest first, each at least POND_SPACING_M from the last ones,

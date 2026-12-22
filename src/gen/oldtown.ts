@@ -133,8 +133,8 @@ export function oldTownLanes(ot: OldTown, rng: Rng, add: (a: Pt, b: Pt) => boole
   };
   const open = (s: Spoke) => !Number.isNaN(s.pts[s.pts.length - 1].x);
   const R = ot.radiusM;
-  const RING = 80; // cross lanes every ~80 m outward
-  const SPOKE = 120; // and a main lane every ~120 m round
+  const RING = 72; // cross lanes every ~72 m outward
+  const SPOKE = 100; // and a main lane every ~100 m round
   for (let r = 55 + RING; r < R + RING; r += RING * rng.range(0.75, 1.25)) {
     for (const s of spokes) if (open(s)) grow(s, Math.min(r, R * 2));
     spokes.sort((a, b) => a.th - b.th);
@@ -144,7 +144,7 @@ export function oldTownLanes(ot: OldTown, rng: Rng, add: (a: Pt, b: Pt) => boole
     const mids = new Map<Spoke, Pt>();
     for (let i = 0; i < live.length; i++) {
       const A = live[i], B = live[(i + 1) % live.length];
-      if (live.length < 2 || rng.next() < 0.3) continue;
+      if (live.length < 2 || rng.next() < 0.18) continue;
       // Each cross lane leaves its spokes at its own distance out, so they never line up in rings.
       const at = (sp: Spoke, rr: number) => {
         let best = sp.pts[sp.pts.length - 1], bd = Infinity;

@@ -6,7 +6,8 @@ import { AUDIT_CASES, EXTREME_CASES, auditCity, auditParams, type FindingKind } 
 /** Layout faults found in K's 5-city review (2026-12-18), checked on those five cities and on
  * extra seeds spread over the sliders. Each kind is enforced once its fix has landed. Run
  * `SEEDS=40 npx tsx tools/audit.ts` for a wider sweep. */
-const ENFORCED: FindingKind[] = ["roadThroughStation", "buildingOnRoad", "deadEndNearMiss", "highwayOverSea", "highwayJunction", "downtownTooBig", "downtownLabelOff", "buildingInWater", "missingMall", "emptyPocket", "bareIndustry", "noHomes", "crowdedHouse", "crowdedFlat"];
+const ENFORCED: FindingKind[] = ["roadThroughStation", "buildingOnRoad", "deadEndNearMiss", "highwayOverSea", "highwayJunction", "downtownTooBig", "downtownLabelOff", "buildingInWater", "missingMall", "emptyPocket", "bareIndustry", "noHomes", "crowdedHouse", "crowdedFlat",
+  "towerTooTall", "deadCentre", "centresTooClose", "sameName"];
 
 const cities = [
   ...AUDIT_CASES.map((c) => ({ ...c })),
@@ -15,7 +16,7 @@ const cities = [
 
 /** At the ends of the sliders the usual layout rules bend (a 1 km² city has no room for some of
  * them), but people must still have homes and buildings must stand clear of roads and water. */
-const AT_EXTREMES: FindingKind[] = ["noHomes", "crowdedHouse", "crowdedFlat", "buildingOnRoad", "buildingInWater", "roadThroughStation", "deadEndNearMiss"];
+const AT_EXTREMES: FindingKind[] = ["noHomes", "crowdedHouse", "crowdedFlat", "buildingOnRoad", "buildingInWater", "roadThroughStation", "deadEndNearMiss", "towerTooTall", "centresTooClose", "sameName"];
 
 describe("cities at the ends of the sliders", () => {
   for (const raw of EXTREME_CASES) {

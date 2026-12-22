@@ -17,13 +17,13 @@ import { EDGE_LOT_DEPTH_M, buildBlocks } from "./blocks";
 import { waterPolygons, type WaterPolygon } from "./waterOutline";
 import { planBuses } from "./special/buses";
 import { MARINA_MIN_POPULATION, promenadeTrees, siteBeaches, siteMarina, sitePromenades } from "./special/waterfront";
-import { buildParcels, OLD_TOWN_LOT, PARCEL_RULES } from "./parcels";
+import { buildParcels, courtyards, OLD_TOWN_LOT, PARCEL_RULES } from "./parcels";
 import { buildBuildings, pointInRing, type Building } from "./buildings";
 import { settle } from "./homes";
 import { addChurches, addFactories, addGarages, plazaTrees, siteLandmarks, type SiteApi } from "./special/landmarks";
 import { siteSchools } from "./special/schools";
 import { siteServices } from "./special/services";
-import { distToSegment, type P2, type Ring } from "./geom";
+import { distToSegment, ringCentroid, type P2, type Ring } from "./geom";
 import { buildCityTrees, buildParks } from "./special/parks";
 import { WATER } from "./terrain";
 import { ZONE } from "./zoning";
@@ -151,7 +151,10 @@ export const STAGES: readonly Stage[] = [
       }
       // The university takes an arterial superblock before local streets are laid out.
       const centre = c.density!.centres[0];
-      const site = siteCampus(ctx.scratch.primary!, c.terrain!, c.zoning, c.density!, ctx.params, ctx.rng("campus"), ot ? (x, y) => insideOldTown(ot, x, y) : undefined);
+      // Neither the campus nor the golf course takes the ground of an extra centre.
+      const subs = c.density!.centres.slice(1);
+      const keepClear = (x: number, y: number) => (ot ? insideOldTown(ot, x, y) : false) || subs.some((s) => M.hypot(s.x - x, s.y - y) < 350);
+      const site = siteCampus(ctx.scratch.primary!, c.terrain!, c.zoning, c.density!, ctx.params, ctx.rng("campus"), keepClear);
       c.campus = site ? layOutCampus(site, [centre.x, centre.y], ctx.params.population, ctx.rng("campus-layout")) : null;
       if (site) {
         const t = c.terrain!, held = rasterizeRings([site], t.cols, t.rows, t.cellM);
@@ -165,7 +168,7 @@ export const STAGES: readonly Stage[] = [
         const a = primary.nodes[e.a], b = primary.nodes[e.b];
         return distToSegment(p, [a.x, a.y], [b.x, b.y]) < ROAD_SPECS.arterial.rightOfWayM / 2 + 6;
       });
-      const golfSite = siteGolf(primary, c.terrain!, c.zoning, c.density!, ctx.params, ctx.rng("golf"), ot ? (x, y) => insideOldTown(ot, x, y) : undefined);
+      const golfSite = siteGolf(primary, c.terrain!, c.zoning, c.density!, ctx.params, ctx.rng("golf"), keepClear);
       // The first site that takes the whole course, else the one that took the most holes.
       c.golf = null;
       for (const ring of golfSite?.rings ?? []) {
@@ -247,6 +250,8 @@ export const STAGES: readonly Stage[] = [
       const ruleAt = (zone: number, x: number, y: number) =>
         ot && (zone === ZONE.mixed || zone === ZONE.cbd) && insideOldTown(ot, x, y) ? OLD_TOWN_LOT : PARCEL_RULES[zone];
       c.parcels = buildParcels(c.blocks, zoneAt, ctx.rng("parcels"), ruleAt, (x, y) => t.water[cellIndex(t, x, y)] !== WATER.land).filter((p) => !(c.blocks![p.block].edge && outside.has(p.zone)));
+      // The middles of old-town blocks are shared gardens.
+      if (ot) c.parcels.push(...courtyards(c.blocks, c.parcels, (b) => { const p = ringCentroid(b.outer); return insideOldTown(ot, p[0], p[1]); }));
       // Landmarks that take a whole block replace its lots before buildings and residents are placed.
       const centre = c.density!.centres[0];
       // Power plants want cooling water (a river, lake or the sea within 350 m) or the railway.

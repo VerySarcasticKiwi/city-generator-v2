@@ -147,7 +147,8 @@ async function generate() {
     }
     history.replaceState(null, "", `?${encodeShare(city.params)}`);
     applyOverlay();
-    progressLabel.textContent = `Generated in ${(elapsedMs / 1000).toFixed(2)} s: ${cityName}`;
+    const built = city.density.centres.length, asked = city.params.centres;
+    progressLabel.textContent = `Generated in ${(elapsedMs / 1000).toFixed(2)} s: ${cityName}` + (built < asked ? `. The map has room for ${built === 1 ? "one centre" : `${built} centres`}, not ${asked}.` : "");
   } catch (e) {
     progressLabel.textContent = e instanceof CancelledError ? "Cancelled" : `Error: ${friendlyError((e as Error).message)}`;
   } finally {

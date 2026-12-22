@@ -146,6 +146,12 @@ export function normalizeParams(input: Partial<CityParams>): CityParams {
   return p;
 }
 
+/** Tallest tower a town of this size builds of its own accord, floors: about 6 at 5,000 people, 12
+ * at 15,000, 31 at 50,000 and 60 at 100,000. The Max building height slider can only lower it. */
+export function naturalMaxFloors(population: number): number {
+  return Math.round(3 + (57 * population) / 100_000);
+}
+
 export interface DerivedInfo {
   densityPerKm2: number;
   /** Set when the density is outside the typical real-world range. */

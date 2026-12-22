@@ -102,7 +102,9 @@ export function buildPort(
     if (x < 0 || y < 0 || x >= bounds.widthM || y >= bounds.heightM) return false;
     return t.water[Math.floor(y / t.cellM) * t.cols + Math.floor(x / t.cellM)] !== WATER.land;
   };
-  const L = Math.round(400 + 400 * Math.min(1, population / 100_000)), D = 220;
+  // The full quay on flat land if the shore has room for it, else a shorter one, graded a little.
+  const full = Math.round(400 + 400 * Math.min(1, population / 100_000));
+  let L = full, D = 220, relief = 8, apart = 1200;
   const centre = d.centres[0];
 
   // Shore cells: land with open water (sea or lake) next to them.
@@ -118,20 +120,26 @@ export function buildPort(
   }
   if (!shore.length) return null;
 
-  let best: { f: Frame; score: number; cut: Set<number> } | null = null;
-  for (const c of shore) {
-    if (M.hypot(c[0] - centre.x, c[1] - centre.y) < 1200) continue;
-    // Seaward direction: mean offset to open water within 200 m.
-    let vx = 0, vy = 0;
-    for (let dy = -200; dy <= 200; dy += 25) for (let dx = -200; dx <= 200; dx += 25) {
-      if (dx * dx + dy * dy <= 40000 && isOpen(c[0] + dx, c[1] + dy)) { vx += dx; vy += dy; }
+  let best = null as { f: Frame; score: number; cut: Set<number> } | null;
+  const search = () => {
+    for (const c of shore) {
+      if (M.hypot(c[0] - centre.x, c[1] - centre.y) < apart) continue;
+      // Seaward direction: mean offset to open water within 200 m.
+      let vx = 0, vy = 0;
+      for (let dy = -200; dy <= 200; dy += 25) for (let dx = -200; dx <= 200; dx += 25) {
+        if (dx * dx + dy * dy <= 40000 && isOpen(c[0] + dx, c[1] + dy)) { vx += dx; vy += dy; }
+      }
+      const vl = M.hypot(vx, vy);
+      if (vl < 1) continue;
+      const v: P2 = [vx / vl, vy / vl], u: P2 = [-v[1], v[0]];
+      const f: Frame = { c, u, v };
+      const s = score(f);
+      if (s && (!best || s.score < best.score)) best = { f, ...s };
     }
-    const vl = M.hypot(vx, vy);
-    if (vl < 1) continue;
-    const v: P2 = [vx / vl, vy / vl], u: P2 = [-v[1], v[0]];
-    const f: Frame = { c, u, v };
-    const s = score(f);
-    if (s && (!best || s.score < best.score)) best = { f, ...s };
+  };
+  for ([L, D, relief, apart] of [[full, 220, 8, 1200], [Math.max(400, Math.round(full * 0.7)), 200, 11, 1100], [320, 170, 14, 900]]) {
+    search();
+    if (best) break;
   }
   if (!best) return null;
   return layout(best.f, best.cut);
@@ -151,7 +159,7 @@ export function buildPort(
         hi = Math.max(hi, h);
       }
     }
-    if (dry / n < 0.85 || hi - lo > 8) return null;
+    if (dry / n < 0.85 || hi - lo > relief) return null;
     // Open water in front: a berth pocket 250 m out along the whole quay.
     let open = 0, m = 0;
     for (let s = -L / 2; s <= L / 2; s += 40) for (let tt = 40; tt <= 280; tt += 60) {
@@ -211,7 +219,7 @@ export function buildPort(
     }
     // Ship-to-shore cranes: rails 30.5 m apart, the waterside rail 3 m back from the berth face.
     const tWater = 9, tLand = tWater - CRANE_GAUGE_M;
-    const nCranes = population >= 50_000 ? 4 : population >= 20_000 ? 3 : 2;
+    const nCranes = Math.min(L < 400 ? 2 : 4, population >= 50_000 ? 4 : population >= 20_000 ? 3 : 2);
     const cranes: Crane[] = [];
     const span = split - (-L / 2) - 80;
     for (let k = 0; k < nCranes; k++) {
