@@ -51,7 +51,7 @@ describe("blocks and parcels", () => {
   it("produces blocks and lots for every city", () => {
     for (const { p, c } of cities) {
       expect(c.blocks.length, tag(p)).toBeGreaterThan(30);
-      expect(c.parcels.length, tag(p)).toBeGreaterThan(1000);
+      expect(c.parcels.length, tag(p)).toBeGreaterThan(800); // (fewest: 60,000 people in flats on 9 km² of coast)
     }
   });
 

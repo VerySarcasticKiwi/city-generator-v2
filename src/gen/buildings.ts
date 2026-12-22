@@ -122,7 +122,7 @@ export function buildBuildings(
     out.push({ outer: ring, kind: rule.kind, roof, floors: rule.floors[0], heightM: 0, residents: 0, parcel: pi, zone: lot.zone, footprintM2 });
     // A big industrial lot the first building leaves mostly bare gets a second one behind it
     // (a warehouse behind the plant, as industrial parks fill in over time).
-    if (rule.kind === "industrial" && lot.areaM2 >= SECOND_SHED_LOT_M2 && footprintM2 < 0.25 * lot.areaM2) {
+    if (rule.kind === "industrial" && lot.areaM2 >= SECOND_SHED_LOT_M2 && footprintM2 < 0.28 * lot.areaM2) {
       const back = placeBehind(lot, ring, rule, rng);
       if (back) out.push({ outer: back, kind: rule.kind, roof, floors: rule.floors[0], heightM: 0, residents: 0, parcel: pi, zone: lot.zone, footprintM2: Math.abs(ringArea(back)) });
     }
@@ -230,7 +230,7 @@ function place(lot: Parcel, rule: Rule, rng: Rng): Ring | null {
 }
 
 /** Industrial lots this big may hold a second building, m². */
-const SECOND_SHED_LOT_M2 = 6_000;
+const SECOND_SHED_LOT_M2 = 5_000;
 
 /** A second building on the lot, behind the first (from the same street side), with a 15 m
  * truck court between them; null if there is no room. */

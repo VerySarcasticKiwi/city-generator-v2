@@ -95,19 +95,20 @@ function addHighways(ctx: Ctx, params: CityParams): void {
       if (Math.min(c.x, c.y, W - c.x, H - c.y) > inset && !isWater(ctx.t, c.x, c.y)) { via = c; break search; }
     }
     let line = alignHighway(ctx, from, to, via);
-    // Easing the curves on a small map can pull the road back over the centre: then its ends move
-    // along the map edge too, until it passes to one side.
-    const passes = (l: Pt[]) => l.slice(1).reduce((s, q, k) => Math.min(s, distToSegment([main.x, main.y], [l[k].x, l[k].y], [q.x, q.y])), Infinity);
-    let near = passes(line);
-    for (const sh of [0, 400, 700]) for (const sd of [side, -side]) {
-      if (near >= HIGHWAY_CENTRE_CLEAR_M) break;
+    // Easing the curves on a small map can pull the road back over the centre, and a lake or an
+    // extra centre can lie right on the line: then its ends move along the map edge too, and the
+    // best line of those tried is kept.
+    let cost = highwayCost(ctx, line);
+    around: for (const sh of [0, 400, 700]) for (const sd of [side, -side]) for (const off of [450, 750]) {
+      if (cost <= 0) break around;
       const out = (p: Pt) => (p.y * dir.x - p.x * dir.y) * sd; // how far p lies to that side
       const move = (p: Pt) => [sh, -sh].map((m) => clampToEdge(slideAlongEdge(p, m, W), W, H)).reduce((a, b) => (out(b) > out(a) ? b : a));
-      const c = { x: main.x - dir.y * 450 * sd, y: main.y + dir.x * 450 * sd };
+      const c = { x: main.x - dir.y * off * sd, y: main.y + dir.x * off * sd };
       if (c.x <= 0 || c.y <= 0 || c.x >= W || c.y >= H || isWater(ctx.t, c.x, c.y)) continue;
       const f1 = landEnd(ctx.t, move(from), move(to), W, H);
       const alt = alignHighway(ctx, f1, landEnd(ctx.t, move(to), f1, W, H), c);
-      if (passes(alt) > near) { near = passes(alt); line = alt; }
+      const altCost = highwayCost(ctx, alt);
+      if (altCost < cost) { cost = altCost; line = alt; }
     }
     // Two highways must cross steeply enough for a cloverleaf (its quadrants need 40° to 140°):
     // a shallow crossing reads as one highway merging into the other with no interchange.
@@ -128,6 +129,23 @@ function addHighways(ctx: Ctx, params: CityParams): void {
 
 /** A highway passes the middle of town at this distance or more, m. */
 const HIGHWAY_CENTRE_CLEAR_M = 250;
+/** The same for an extra centre. */
+const HIGHWAY_SUB_CLEAR_M = 180;
+/** Water a highway bridges without looking for a way round: a river, or an arm of a lake, m. */
+const HIGHWAY_BRIDGE_M = 260;
+
+/** How badly a highway line sits, in metres: too near a centre, or over more water than it need. */
+function highwayCost(ctx: Ctx, line: Pt[]): number {
+  let cost = 0, wet = 0;
+  ctx.d.centres.forEach((c, i) => {
+    let near = Infinity;
+    for (let k = 0; k + 1 < line.length; k++) near = Math.min(near, distToSegment([c.x, c.y], [line[k].x, line[k].y], [line[k + 1].x, line[k + 1].y]));
+    cost += Math.max(0, (i ? HIGHWAY_SUB_CLEAR_M : HIGHWAY_CENTRE_CLEAR_M) - near);
+  });
+  for (let k = 0; k + 1 < line.length; k++) if (isWater(ctx.t, line[k].x, line[k].y)) wet += M.hypot(line[k + 1].x - line[k].x, line[k + 1].y - line[k].y);
+  return cost + 0.5 * Math.max(0, wet - HIGHWAY_BRIDGE_M);
+}
+
 /** Where it passes the town it stays this far inside the map if it can, so an interchange fits. */
 const EXIT_ROOM_M = 450;
 

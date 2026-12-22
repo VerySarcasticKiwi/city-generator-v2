@@ -296,12 +296,16 @@ function nodeAt(g: RoadGraph, w: Walked): number {
 }
 
 /** Splits the highway and the cross street where the ramps join, then lays the ramps. */
-function build(g: RoadGraph, plan: Plan, use: Plan["ramps"]): Interchange | null {
+function build(g: RoadGraph, t: Terrain, plan: Plan, use: Plan["ramps"]): Interchange | null {
   const goreIds: number[] = [], termIds: number[] = [];
   const needG = new Set(use.map((r) => r.gore)), needT = new Set(use.map((r) => r.term));
   plan.gores.forEach((w, i) => goreIds.push(needG.has(i) ? nodeAt(g, w) : 0));
   plan.terminals.forEach((w, i) => termIds.push(needT.has(i) ? nodeAt(g, w) : 0));
   if ([...goreIds, ...termIds].some((n) => n < 0)) return null;
+  // The ends may have moved to a node close by: still on dry land?
+  for (const r of use) {
+    if (segmentWet(t, g.nodes[goreIds[r.gore]], r.path[1]) || segmentWet(t, r.path[r.path.length - 2], g.nodes[termIds[r.term]])) return null;
+  }
   const ramps: P2[][] = [];
   const gores: P2[] = [];
   for (const r of use) {
@@ -520,7 +524,7 @@ export function addInterchanges(
     const full = plans.find((p) => p && p.ramps.every((r) => r.ok));
     const plan = full ?? plans.find((p) => usable(p));
     if (!plan) continue;
-    const ic = build(g, plan, usable(plan)!);
+    const ic = build(g, t, plan, usable(plan)!);
     if (ic) { out.push(ic); placed.push({ x: P.x, y: P.y, r }); }
   }
   // A highway through town always has a way off: if the usual layouts fit nowhere, the crossing
@@ -532,7 +536,7 @@ export function addInterchanges(
     search: for (const [gm, tm] of [...LAYOUTS, ...TIGHT_LAYOUTS]) for (const x of any) {
       const plan = planDiamond(g, t, x, W, H, gm, tm, keepOutTight, TIGHT_CROSSING_SIN, true);
       const use = usable(plan) ?? sideways(plan);
-      const ic = plan && use ? build(g, plan, use) : null;
+      const ic = plan && use ? build(g, t, plan, use) : null;
       if (!ic) continue;
       out.push(ic);
       if (g.adj[x].length === 3) closed.push(...armTo(g, x, ic.ramps));
