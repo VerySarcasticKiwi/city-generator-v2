@@ -109,6 +109,18 @@ export const DEFAULT_PARAMS: CityParams = {
 /** Typical range for North American municipal densities, people per km². */
 export const DENSITY_RANGE = { min: 300, max: 5_000 } as const;
 
+/** Most people per km² the generator can house in flats of up to 12 floors with streets, shops and
+ * a park or two (Union City, New Jersey, the densest US city, has about 21,000). */
+export const MAX_DENSITY = 20_000;
+
+/** The same per storey, where the Max building height slider keeps flats low. */
+const MAX_DENSITY_PER_FLOOR = 2_400;
+
+/** Least area for a population housed in buildings of up to `maxFloors`, km². */
+export function minAreaFor(population: number, maxFloors: number): number {
+  return Math.ceil(population / Math.min(MAX_DENSITY, MAX_DENSITY_PER_FLOOR * maxFloors));
+}
+
 function clamp(v: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, v));
 }
@@ -122,6 +134,8 @@ export function normalizeParams(input: Partial<CityParams>): CityParams {
     const snapped = def.min + Math.round((clamp(v, def.min, def.max) - def.min) / def.step) * def.step;
     (p[def.key] as number) = Number(clamp(snapped, def.min, def.max).toFixed(6));
   }
+  // More people than the land can hold: the city takes the land it needs.
+  p.areaKm2 = Math.max(p.areaKm2, minAreaFor(p.population, p.maxFloors));
   const seed = Number(p.seed);
   p.seed = Number.isFinite(seed) ? clamp(Math.floor(seed), 0, MAX_SEED) : DEFAULT_PARAMS.seed;
   if (!WATER_OPTIONS.some((o) => o.value === p.water)) p.water = DEFAULT_PARAMS.water;
@@ -141,8 +155,10 @@ export interface DerivedInfo {
 export function deriveInfo(p: CityParams): DerivedInfo {
   const densityPerKm2 = p.population / p.areaKm2;
   let warning: string | undefined;
-  if (densityPerKm2 < DENSITY_RANGE.min) {
-    warning = `Very sparse: real North American towns rarely go below ${DENSITY_RANGE.min} people/km².`;
+  if (p.areaKm2 > 1 && p.areaKm2 === minAreaFor(p.population, p.maxFloors)) {
+    warning = `The least land ${p.population.toLocaleString("en-US")} people fit on is ${p.areaKm2} km²${p.maxFloors < MAX_DENSITY / MAX_DENSITY_PER_FLOOR ? ` in buildings of up to ${p.maxFloors} floors` : ""}.`;
+  } else if (densityPerKm2 < DENSITY_RANGE.min) {
+    warning = `Very sparse: expect a compact town with open country round it.`;
   } else if (densityPerKm2 > DENSITY_RANGE.max) {
     warning = `Very dense: real North American cities rarely exceed ${DENSITY_RANGE.max.toLocaleString("en-US")} people/km².`;
   }

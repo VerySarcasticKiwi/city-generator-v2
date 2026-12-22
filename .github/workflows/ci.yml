@@ -1,6 +1,7 @@
-# Runs on every pull request and every push to main: type check, unit tests, production build and
-# the end-to-end browser test. Make "CI / test" a required status check on main to block merges
-# that fail it (Settings > Branches; needs a public repo or GitHub Pro).
+# Runs on every pull request and every push to main: type check, unit tests (split over four
+# machines), production build and the end-to-end browser test. "test" passes only when all of them
+# do: make "CI / test" a required status check on main to block merges that fail it
+# (Settings > Rules > Rulesets).
 name: CI
 
 on:
@@ -13,11 +14,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
+  unit:
     # Pinned: Playwright's --with-deps package list does not yet cover the Ubuntu 26.04 image that
     # ubuntu-latest is moving to (its font packages are missing there).
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Unit tests, part ${{ matrix.part }} of 4
+        run: npm test -- --shard=${{ matrix.part }}/4
+
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -27,8 +45,6 @@ jobs:
       - run: npm ci
       - name: Type check
         run: npx tsc --noEmit -p .
-      - name: Unit tests
-        run: npm test
       - name: Install Playwright and Chromium for the end-to-end test
         run: |
           npm install -g playwright@1.63.0
@@ -42,3 +58,11 @@ jobs:
           name: e2e-out
           path: e2e/out/
           if-no-files-found: ignore
+
+  test:
+    needs: [unit, browser]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Every part passed
+        run: test "${{ needs.unit.result }}" = success && test "${{ needs.browser.result }}" = success

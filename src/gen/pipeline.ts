@@ -19,7 +19,8 @@ import { planBuses } from "./special/buses";
 import { MARINA_MIN_POPULATION, promenadeTrees, siteBeaches, siteMarina, sitePromenades } from "./special/waterfront";
 import { buildParcels, OLD_TOWN_LOT, PARCEL_RULES } from "./parcels";
 import { buildBuildings, pointInRing, type Building } from "./buildings";
-import { addChurches, addFactories, addGarages, plazaTrees, rehouse, siteLandmarks, type SiteApi } from "./special/landmarks";
+import { settle } from "./homes";
+import { addChurches, addFactories, addGarages, plazaTrees, siteLandmarks, type SiteApi } from "./special/landmarks";
 import { siteSchools } from "./special/schools";
 import { siteServices } from "./special/services";
 import { distToSegment, type P2, type Ring } from "./geom";
@@ -288,21 +289,16 @@ export const STAGES: readonly Stage[] = [
       const c = ctx.city;
       const ot = c.oldTown;
       const old = ot ? (x: number, y: number) => insideOldTown(ot, x, y) : undefined;
-      let houses = buildBuildings(c.parcels!, c.terrain!, c.density!, ctx.params, ctx.rng("buildings"), old);
-      if (ot && allows(ctx.params, "churches")) houses = placeChurch(ot, c.roads!, houses, c.parcels!);
       const held = new Set((c.landmarks ?? []).map((l) => l.parcel));
-      const kept = houses.filter((b) => !held.has(b.parcel));
-      rehouse(houses.filter((b) => held.has(b.parcel)), kept);
-      houses = kept;
+      let houses = buildBuildings(c.parcels!, c.terrain!, c.density!, ctx.params, ctx.rng("buildings"), old, held)
+        .filter((b) => !held.has(b.parcel));
+      if (ot && allows(ctx.params, "churches")) houses = placeChurch(ot, c.roads!, houses, c.parcels!);
       addGarages(houses, c.parcels!, c.terrain!, c.density!, ctx.params, ctx.rng("garages"));
       if (!ot) houses = addChurches(houses, c.parcels!, ctx.params, ctx.rng("churches"));
       if (allows(ctx.params, "factories")) houses = addFactories(houses, c.parcels!, ctx.rng("factories"));
-      // Students in the residence halls are part of the population: everyone else's share shrinks.
-      const beds = c.campus?.beds ?? 0;
-      if (beds) {
-        const k = (ctx.params.population - beds) / ctx.params.population;
-        for (const h of houses) h.residents *= k;
-      }
+      // Everyone whose home made way for a church or a car park finds another; students in the
+      // residence halls are part of the population, so the rest of the town holds that many fewer.
+      settle(houses, ctx.params.population - (c.campus?.beds ?? 0));
       c.buildings = [...houses, ...(ctx.scratch.landmarkBuildings ?? []), ...(c.campus?.buildings ?? []), ...(c.golf?.buildings ?? []), ...transportBuildings(c.transport!)];
     },
   },
