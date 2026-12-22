@@ -24,7 +24,7 @@ export interface InspectInfo {
   subtitle?: string;
   rows: [string, string][];
   /** Outline to highlight: a closed ring, or a street's centreline. */
-  outline: { ring?: Ring; path?: P2[]; z: number };
+  outline: { ring?: Ring; holes?: Ring[]; path?: P2[]; z: number };
 }
 
 /** Kinds people live in; the rest only show jobs. */
@@ -223,6 +223,13 @@ export class Inspector {
       if ((pk.playgrounds ?? []).some((g) => mine(g.ring))) rows.push(["Playground", "Yes"]);
       if (pk.ponds.some(mine)) rows.push(["Pond", "Yes"]);
       return { kind: "park", title: name ?? "Park", subtitle: name ? "Park" : undefined, rows, outline: { ring: lot.outer, z: 0.6 } };
+    }
+    // Woods: the open country between and round everything else.
+    const woods = c.forest;
+    for (const w of woods?.patches ?? []) {
+      if (!pointInRing(p, w.rings[0]) || w.rings.slice(1).some((h) => pointInRing(p, h))) continue;
+      const trees = Math.round((woods.trees.x.length * w.areaM2) / woods.areaM2);
+      return { kind: "park", title: "Forest", rows: [["Area", area(w.areaM2)], ["Trees", `About ${fmt(Number(trees.toPrecision(2)))}`]], outline: { ring: w.rings[0], holes: w.rings.slice(1), z: 0.6 } };
     }
     return null;
   }

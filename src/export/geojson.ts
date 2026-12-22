@@ -47,6 +47,8 @@ export function cityGeoJSON(city: City): string {
 
   for (const w of waterPolygons(city.terrain, city.bounds.widthM, city.bounds.heightM)) add("water", polygon(w.rings[0], w.rings.slice(1)), { kind: w.kind });
   for (const r of city.names?.waterLines ?? []) add("waterway", { type: "LineString", coordinates: r.path.map(ll) }, { name: r.name });
+  // Woods as areas with a tree count; the trees in them are too many to list one by one.
+  for (const p of city.forest?.patches ?? []) add("forest", polygon(p.rings[0], p.rings.slice(1)), { area_m2: Math.round(p.areaM2), trees_approx: Math.round((city.forest.trees.x.length * p.areaM2) / city.forest.areaM2) });
   city.parcels.forEach((p, i) => add("lot", polygon(p.outer, p.holes), { id: i, zone: ZONE_LABELS[p.zone as keyof typeof ZONE_LABELS] ?? String(p.zone), area_m2: Math.round(p.areaM2) }));
   for (const s of city.names?.streets ?? []) {
     add("road", { type: "LineString", coordinates: s.path.map(ll) }, {

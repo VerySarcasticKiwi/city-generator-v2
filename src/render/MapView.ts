@@ -5,7 +5,8 @@
 
 import * as THREE from "three";
 import type { City } from "../gen/types";
-import { shadeTerrain } from "./terrainShading";
+import { hillshade, shadeTerrain } from "./terrainShading";
+import { ForestLayer } from "./ForestLayer";
 import { buildWaterLayer } from "./WaterLayer";
 import { buildWaterfrontLayer } from "./WaterfrontLayer";
 import { waterPolygons } from "../gen/waterOutline";
@@ -102,6 +103,7 @@ export class MapView {
   private port2d: THREE.Group | null = null;
   private port3d: THREE.Group | null = null;
   private trees2d: THREE.Object3D | null = null;
+  private forest: ForestLayer | null = null;
   /** 2.5D trees per level of detail, built the first time each level is needed. */
   private trees3d = new Map<TreeLod, THREE.Object3D>();
   private sun = new THREE.DirectionalLight(0xffffff, 2.2);
@@ -232,6 +234,7 @@ export class MapView {
     this.city = city;
     this.inspector = null;
     this.clearInspect();
+    this.forest?.dispose();
     disposeGroup(this.cityGroup);
     disposeGroup(this.solid);
     this.relief?.dispose();
@@ -318,6 +321,10 @@ export class MapView {
     for (const layer of [lots.group, transport.group, bl.group, roads.group, this.parkingMarks]) tileGroup(layer);
     this.trees2d = buildTreeLayer2d(city.trees);
     this.cityGroup.add(this.trees2d);
+    const light = hillshade(t);
+    this.forest = new ForestLayer(city.forest, (x, y) => light(Math.floor(x / t.cellM), Math.floor(y / t.cellM)));
+    this.cityGroup.add(this.forest.floor, this.forest.flat);
+    this.solid.add(this.forest.solid);
     this.trees3d = new Map();
     this.overlayMesh = null; // disposed with the group; the caller re-applies the overlay
     this.roadOverlay?.dispose();
@@ -857,6 +864,12 @@ export class MapView {
       this.solid.add(layer);
     }
     for (const [level, layer] of this.trees3d) layer.visible = is3d && level === want;
+    // The woods build only what is on screen (tilted, the view reaches farther; hills and the
+    // shadows of trees just outside it add some).
+    const { clientWidth: vw, clientHeight: vh } = this.container;
+    const { cx, cy, mpp: onScreen, tilt } = this.state;
+    const reach = 0.5 * onScreen * Math.hypot(vw, is3d ? vh / Math.cos((tilt * Math.PI) / 180) : vh) + (is3d ? 200 : 0);
+    if (!is3d || this.relief) this.forest?.update({ x: cx, y: cy, radius: reach }, mpp, this.mode, this.heightAt);
   }
 
   /** Draws a frame: the flat map alone in 2D; in 2.5D the flat map into the ground's picture first,
@@ -1013,6 +1026,7 @@ function disposeGroup(g: THREE.Group): void {
     if (child instanceof THREE.Group) disposeGroup(child);
     if (child instanceof THREE.Mesh || child instanceof THREE.Line) {
       child.geometry.dispose();
+      if (child instanceof THREE.InstancedMesh) child.dispose();
       const m = child.material;
       for (const mat of Array.isArray(m) ? m : [m]) {
         if ("map" in mat && mat.map instanceof THREE.Texture) mat.map.dispose();
@@ -1028,14 +1042,14 @@ function buildHighlight(info: InspectInfo, z: number): THREE.Group {
   const g = new THREE.Group();
   const color = new THREE.Color().setHex(0xff6a13, THREE.SRGBColorSpace);
   const over = <T extends THREE.Material>(m: T) => { m.depthTest = false; m.depthWrite = false; return m; };
-  const { ring, path } = info.outline;
+  const { ring, holes = [], path } = info.outline;
   if (ring) {
-    const pts = ring.map(([x, y]) => new THREE.Vector3(x, y, z));
-    const line = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), over(new THREE.LineBasicMaterial({ color })));
+    const lines = [ring, ...holes].map((r) => new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(r.map(([x, y]) => new THREE.Vector3(x, y, z))), over(new THREE.LineBasicMaterial({ color }))));
     const shape = new THREE.Shape(ring.map(([x, y]) => new THREE.Vector2(x, y)));
+    shape.holes.push(...holes.map((r) => new THREE.Path(r.map(([x, y]) => new THREE.Vector2(x, y)))));
     const fill = new THREE.Mesh(new THREE.ShapeGeometry(shape), over(new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.22 })));
     fill.position.z = z;
-    g.add(fill, line);
+    g.add(fill, ...lines);
   }
   if (path) {
     const pos: number[] = [];

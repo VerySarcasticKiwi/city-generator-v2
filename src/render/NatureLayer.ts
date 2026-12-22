@@ -186,7 +186,7 @@ interface LodShapes {
   shadows: boolean;
 }
 
-function shapes(level: TreeLod): LodShapes {
+export function treeShapes(level: TreeLod): LodShapes {
   const up = (g: THREE.BufferGeometry) => g.rotateX(Math.PI / 2).translate(0, 0, 0.5);
   if (level === "near") {
     return { trunk: up(new THREE.CylinderGeometry(0.15, 0.22, 1, 6)), round: new THREE.IcosahedronGeometry(1, 1), cone: up(new THREE.ConeGeometry(1, 1, 8)), shadows: true };
@@ -199,7 +199,7 @@ function shapes(level: TreeLod): LodShapes {
 
 /** Triangles one tree costs at a level (for budgets and tests). */
 export function treeTriangles(kind: Tree["kind"], level: TreeLod): number {
-  const s = shapes(level);
+  const s = treeShapes(level);
   const tris = (g: THREE.BufferGeometry | null) => (g ? (g.index ? g.index.count : g.getAttribute("position").count) / 3 : 0);
   return tris(s.trunk) + tris(kind === "conifer" ? s.cone : s.round);
 }
@@ -207,7 +207,7 @@ export function treeTriangles(kind: Tree["kind"], level: TreeLod): number {
 /** Trunks and crowns for the 2.5D view at one level of detail, in culled tiles. */
 export function buildTreeLayer3d(trees: Tree[], level: TreeLod = "near", ground = LEVEL): THREE.Group {
   const group = new THREE.Group();
-  const s = shapes(level);
+  const s = treeShapes(level);
   const lambert = () => new THREE.MeshLambertMaterial();
   // Colour index by position among trees of the same kind, as before tiling.
   const colorOf = new Uint32Array(trees.length);

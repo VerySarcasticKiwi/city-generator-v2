@@ -16,7 +16,7 @@ import { Noise2D } from "../noise";
 import { ROAD_SPECS, type RoadClass } from "./classes";
 import { cellIndex, densityAt, heightAt, isWater, segmentWet } from "./field";
 import { WATER } from "../terrain";
-import { RoadGraph, components, filterEdges, keepComponentNear, segIntersect, type Pt } from "./graph";
+import { RoadGraph, SNAP_M, components, filterEdges, keepComponentNear, segIntersect, type Pt } from "./graph";
 import { resample, route, smooth } from "./route";
 import { assignElevations } from "./elevation";
 import { isLimitedAccess } from "./interchanges";
@@ -698,6 +698,38 @@ export function trimLooseArterials(g: RoadGraph, W: number, H: number, keep: Pt[
   const out = filterEdges(g, (k) => !drop.has(k));
   // A street end can be all that ties the highway to the rest: then it stays.
   return tees && components(out).sizes.length > components(g).sizes.length ? trimLooseArterials(g, W, H, keep, false) : out;
+}
+
+/** Farthest an arterial that stops just inside the map is carried on to its edge, m. */
+const RUN_OUT_M = 160;
+
+/** Country roads run on out of town: an arterial that stops a little short of the map edge is
+ * carried straight on across it. `free` says whether the ground along the way may be used. Call
+ * once elevations are set; the new piece keeps to the arterial grade. */
+export function runArterialsOut(g: RoadGraph, t: Terrain, W: number, H: number, free: (a: Pt, b: Pt) => boolean): void {
+  for (let v = 0, n = g.nodes.length; v < n; v++) {
+    if (g.adj[v].length !== 1) continue;
+    const e = g.edges[g.adj[v][0]];
+    if (e.cls !== "arterial" || e.bridge) continue;
+    const back = e.a === v ? e.b : e.a;
+    const P = g.nodes[v], B = g.nodes[back];
+    const l = M.hypot(P.x - B.x, P.y - B.y) || 1;
+    const dx = (P.x - B.x) / l, dy = (P.y - B.y) / l;
+    const s = Math.min(dx > 0 ? (W - P.x) / dx : dx < 0 ? -P.x / dx : Infinity, dy > 0 ? (H - P.y) / dy : dy < 0 ? -P.y / dy : Infinity);
+    if (s < SNAP_M + 1 || s > RUN_OUT_M) continue;
+    const Q = { x: Math.min(W, Math.max(0, P.x + dx * s)), y: Math.min(H, Math.max(0, P.y + dy * s)) };
+    if (segmentWet(t, P, Q) || g.nearestNode(Q, SNAP_M) >= 0 || !free(P, Q)) continue;
+    const crossed = g.edgesNear(Math.min(P.x, Q.x) - 40, Math.min(P.y, Q.y) - 40, Math.max(P.x, Q.x) + 40, Math.max(P.y, Q.y) + 40).some((k) => {
+      const { a, b } = g.edges[k];
+      if (a === v || b === v) return false;
+      return [a, b].some((m) => m !== back && distToSegment([g.nodes[m].x, g.nodes[m].y], [P.x, P.y], [Q.x, Q.y]) < ROAD_SPECS.arterial.rightOfWayM) || segIntersect(P, Q, g.nodes[a], g.nodes[b]) !== null;
+    });
+    if (crossed) continue;
+    const rise = ROAD_SPECS.arterial.maxGrade * 0.95 * s;
+    const id = g.addNode(Q), end = g.nodes[id];
+    g.addEdge(v, id, "arterial", false);
+    end.z = Math.min(P.z + rise, Math.max(P.z - rise, heightAt(t, end.x, end.y)));
+  }
 }
 
 /** A straight arterial link from p to q: dry, within the grade limit every 50 m, crossing no

@@ -21,8 +21,25 @@ const BANK: RGB = [160, 178, 128];
 /** Hillshade exaggeration: real city-scale slopes are gentle, so they are drawn 2x steeper. */
 const Z_FACTOR = 2;
 
+/** How brightly the sun lights a terrain cell: 1 on flat ground, less on slopes facing away. */
+export function hillshade(t: Terrain): (i: number, j: number) => number {
+  const { cols, rows, cellM, heights } = t;
+  // Light from the north-west, 45° above the horizon.
+  const az = (315 * Math.PI) / 180, alt = Math.PI / 4;
+  const lx = Math.cos(alt) * Math.sin(az), ly = Math.cos(alt) * Math.cos(az), lz = Math.sin(alt);
+  const at = (i: number, j: number) =>
+    heights[Math.min(rows - 1, Math.max(0, j)) * cols + Math.min(cols - 1, Math.max(0, i))];
+  return (i, j) => {
+    // Central differences (x east, y north).
+    const dzdx = ((at(i + 1, j) - at(i - 1, j)) / (2 * cellM)) * Z_FACTOR;
+    const dzdy = ((at(i, j + 1) - at(i, j - 1)) / (2 * cellM)) * Z_FACTOR;
+    const shade = (-dzdx * lx - dzdy * ly + lz) / Math.hypot(dzdx, dzdy, 1);
+    return 0.55 + 0.45 * (shade / lz);
+  };
+}
+
 export function shadeTerrain(t: Terrain): Uint8ClampedArray {
-  const { cols, rows, cellM, heights, water } = t;
+  const { cols, rows, heights, water } = t;
   const out = new Uint8ClampedArray(cols * rows * 4);
   let lo = Infinity, hi = -Infinity, deep = 0;
   for (let k = 0; k < heights.length; k++) {
@@ -32,11 +49,7 @@ export function shadeTerrain(t: Terrain): Uint8ClampedArray {
     } else if (water[k] === WATER.sea) deep = Math.min(deep, heights[k]);
   }
   const span = hi - lo || 1;
-  // Light from the north-west, 45° above the horizon.
-  const az = (315 * Math.PI) / 180, alt = Math.PI / 4;
-  const lx = Math.cos(alt) * Math.sin(az), ly = Math.cos(alt) * Math.cos(az), lz = Math.sin(alt);
-  const at = (i: number, j: number) =>
-    heights[Math.min(rows - 1, Math.max(0, j)) * cols + Math.min(cols - 1, Math.max(0, i))];
+  const light = hillshade(t);
 
   for (let j = 0; j < rows; j++) {
     for (let i = 0; i < cols; i++) {
@@ -49,12 +62,7 @@ export function shadeTerrain(t: Terrain): Uint8ClampedArray {
         c = BANK;
       } else {
         c = ramp((heights[k] - lo) / span);
-        // Hillshade from central differences (x east, y north).
-        const dzdx = ((at(i + 1, j) - at(i - 1, j)) / (2 * cellM)) * Z_FACTOR;
-        const dzdy = ((at(i, j + 1) - at(i, j - 1)) / (2 * cellM)) * Z_FACTOR;
-        const n = Math.hypot(dzdx, dzdy, 1);
-        const shade = (-dzdx * lx - dzdy * ly + lz) / n; // 0..1, flat ground = sin(alt)
-        const f = 0.55 + 0.45 * (shade / lz); // flat ground keeps its colour
+        const f = light(i, j);
         c = [c[0] * f, c[1] * f, c[2] * f];
       }
       const o = k * 4;

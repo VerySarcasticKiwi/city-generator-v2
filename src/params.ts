@@ -164,7 +164,7 @@ export function deriveInfo(p: CityParams): DerivedInfo {
   if (p.areaKm2 > 1 && p.areaKm2 === minAreaFor(p.population, p.maxFloors)) {
     warning = `The least land ${p.population.toLocaleString("en-US")} people fit on is ${p.areaKm2} km²${p.maxFloors < MAX_DENSITY / MAX_DENSITY_PER_FLOOR ? ` in buildings of up to ${p.maxFloors} floors` : ""}.`;
   } else if (densityPerKm2 < DENSITY_RANGE.min) {
-    warning = `Very sparse: expect a compact town with open country round it.`;
+    warning = `Very sparse: expect a compact town with forest round it.`;
   } else if (densityPerKm2 > DENSITY_RANGE.max) {
     warning = `Very dense: real North American cities rarely exceed ${DENSITY_RANGE.max.toLocaleString("en-US")} people/km².`;
   }
