@@ -78,8 +78,11 @@ export const MIN_CENTRE_APART_M = 900;
 /** Extra centres stand at least this far inside the map, m. */
 const EDGE_CLEAR_M = 300;
 
+/** People it takes to support each extra centre. */
+const PEOPLE_PER_CENTRE = 5000;
+
 /** The main centre and the extra ones. On a small or very wet map there may be fewer than the
- * slider asks for: centres never crowd each other. */
+ * slider asks for: centres never crowd each other, and each needs people round it. */
 export function placeCentres(t: Terrain, params: CityParams, rng: Rng, slope: Float32Array, toWater: Float32Array): Centre[] {
   const { cols, rows, cellM, water } = t;
   const W = cols * cellM, H = rows * cellM;
@@ -122,7 +125,9 @@ export function placeCentres(t: Terrain, params: CityParams, rng: Rng, slope: Fl
   const side = Math.sqrt(W * H);
   const minSep = Math.max(MIN_CENTRE_APART_M, Math.min(1200, side * 0.28), side * 0.2);
   const ideal = Math.max(1500, side * 0.35);
-  for (let s = 1; s < params.centres; s++) {
+  // A small town does not have the shops for several centres.
+  const most = Math.min(params.centres, 1 + Math.floor(params.population / PEOPLE_PER_CENTRE));
+  for (let s = 1; s < most; s++) {
     const p = pickBest(600, (x, y) => {
       const nearest = Math.min(...centres.map((c) => M.hypot(c.x - x, c.y - y)));
       // Not on top of another centre, nor cut in half by the edge of the map.

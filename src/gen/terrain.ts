@@ -42,10 +42,14 @@ export function gridFor(bounds: Bounds): { cellM: number; cols: number; rows: nu
   return { cellM, cols: Math.ceil(bounds.widthM / cellM), rows: Math.ceil(bounds.heightM / cellM) };
 }
 
+/** A map this wide shows the full height of its landforms; a smaller one shows only part of a hill. */
+const FULL_RELIEF_SIDE_M = 4000;
+
 /** Total relief across the map for a roughness slider value, metres.
- * 0 = prairie town (about 5 m), 1 = hill city (about 150 m). */
-export function reliefFor(roughness: number): number {
-  return 5 + 145 * M.pow(roughness, 1.5);
+ * 0 = prairie town (about 5 m), 1 = hill city (about 150 m). On a small map the same hills rise
+ * less from edge to edge: squeezing them all in would leave a small town nothing but cliffs. */
+export function reliefFor(roughness: number, sideM: number): number {
+  return 5 + 145 * M.pow(roughness, 1.5) * M.pow(Math.min(1, sideM / FULL_RELIEF_SIDE_M), 0.75);
 }
 
 /** Base land heightmap from fractal noise, before any water shaping. Minimum is 0. */
@@ -76,7 +80,7 @@ export function baseHeights(
       if (v > max) max = v;
     }
   }
-  const relief = reliefFor(roughness);
+  const relief = reliefFor(roughness, Math.max(cols, rows) * cellM);
   const span = max - min || 1;
   for (let k = 0; k < h.length; k++) h[k] = ((h[k] - min) / span) * relief;
   return h;

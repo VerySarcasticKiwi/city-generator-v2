@@ -94,6 +94,7 @@ export function buildParcels(
       if (rule && areaM2 > VACANT_FACTOR * rule.maxAreaM2) return;
       const street = streetSides(poly[0], sides);
       const frontageM = street.reduce((s, [p, q]) => s + M.hypot(q[0] - p[0], q[1] - p[1]), 0);
+      if (frontageM < MIN_FRONTAGE_M) return; // a wedge that only its tip joins to a street
       // (Slivers left as holes by the clipper are dropped: a hole needs real area.)
       out.push({ outer: poly[0], holes: poly.slice(1).filter((h) => h.length >= 3 && Math.abs(ringArea(h)) > 1), zone, areaM2, frontageM, street, block: b.id });
     };

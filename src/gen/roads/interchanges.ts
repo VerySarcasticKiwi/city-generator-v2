@@ -15,7 +15,7 @@
 import type { Terrain } from "../terrain";
 import type { DensityField } from "../density";
 import type { Rng } from "../rng";
-import type { P2 } from "../geom";
+import { distToSegment, type P2 } from "../geom";
 import { densityAt, segmentWet } from "./field";
 import { segIntersect, zFor, type Pt, type RoadGraph } from "./graph";
 import { extractFaces } from "./faces";
@@ -51,6 +51,9 @@ const EXIT_MIN_DENSITY = 150;
 const MIN_CROSSING_SIN = 0.42;
 /** Ramp layouts to try, roomiest first: gore distance back from the bridge and terminal offset. */
 const LAYOUTS: [number, number][] = [[420, 80], [330, 75], [260, 65]];
+/** Tighter layouts for the only exit of a small town, and the sharpest crossing it may take. */
+const TIGHT_LAYOUTS: [number, number][] = [[210, 58], [170, 52]];
+const TIGHT_CROSSING_SIN = 0.34;
 const MARGIN_M = 60;
 /** Share of a ramp's grade limit its average climb may use. */
 const RAMP_GRADE_SHARE = 0.85;
@@ -113,16 +116,20 @@ interface Plan {
 }
 
 /** Lays out a diamond at crossing node x, or returns null if it does not fit. */
-function planDiamond(g: RoadGraph, t: Terrain, x: number, W: number, H: number, goreM: number, termM: number, keepOut: (p: Pt) => boolean): Plan | null {
+function planDiamond(g: RoadGraph, t: Terrain, x: number, W: number, H: number, goreM: number, termM: number, keepOut: (p: Pt) => boolean, minSin = MIN_CROSSING_SIN, regrade = false): Plan | null {
   const X = g.nodes[x];
   const hw = g.adj[x].filter((e) => g.edges[e].cls === "highway");
-  const art = g.adj[x].filter((e) => g.edges[e].cls === "arterial");
-  if (hw.length !== 2 || art.length !== 2 || g.adj[x].length !== 4) return null;
+  let art = g.adj[x].filter((e) => g.edges[e].cls === "arterial");
+  // One cross-street arm is enough where the road ends at the highway: ramps on that side only.
+  if (hw.length !== 2 || !art.length || (art.length > 2 && !regrade) || g.adj[x].length !== 2 + art.length) return null;
   const away = (e: number) => { const ed = g.edges[e]; const o = g.nodes[ed.a === x ? ed.b : ed.a]; return unit({ x: o.x - X.x, y: o.y - X.y }); };
   const u = unit({ x: away(hw[0]).x - away(hw[1]).x, y: away(hw[0]).y - away(hw[1]).y });
   const N = { x: -u.y, y: u.x };
-  const side = art.map((e) => away(e).x * N.x + away(e).y * N.y);
-  if (Math.sign(side[0]) === Math.sign(side[1]) || Math.min(Math.abs(side[0]), Math.abs(side[1])) < MIN_CROSSING_SIN) return null;
+  const off = (e: number) => away(e).x * N.x + away(e).y * N.y;
+  // Where several roads cross the highway at one point, the ramps join the squarest on each side.
+  if (art.length > 2) art = [Math.max, Math.min].map((f) => art.find((e) => off(e) === f(...art.map(off)))!);
+  const side = art.map(off);
+  if (Math.min(...side.map(Math.abs)) < minSin || (side.length === 2 && Math.sign(side[0]) === Math.sign(side[1]))) return null;
 
   // Terminal on each side, where the arterial is termM from the highway centreline.
   const terminals: Walked[] = [];
@@ -145,7 +152,7 @@ function planDiamond(g: RoadGraph, t: Terrain, x: number, W: number, H: number, 
   const ramps: Plan["ramps"] = [];
   for (let gi = 0; gi < 2; gi++) {
     const su = gi === 0 ? 1 : -1; // gore 0 lies along +u
-    for (let ti = 0; ti < 2; ti++) {
+    for (let ti = 0; ti < side.length; ti++) {
       const sn = Math.sign(side[ti]); // terminal side: +N or -N
       const G = gores[gi].p, T = terminals[ti].p;
       // Highway direction at the gore, pointing back toward the bridge, and its normal toward the ramp's side.
@@ -174,7 +181,8 @@ function planDiamond(g: RoadGraph, t: Terrain, x: number, W: number, H: number, 
     if (r.ok) r.ok = clearOf(r.path, keepOut);
     // It must climb from the highway to the cross street within its grade limit, with a margin
     // for the profile to ease in at each end.
-    if (r.ok) {
+    // A town's only exit gets the two roads regraded to meet instead.
+    if (r.ok && !regrade) {
       let len = 0;
       for (let k = 0; k + 1 < r.path.length; k++) len += M.hypot(r.path[k + 1].x - r.path[k].x, r.path[k + 1].y - r.path[k].y);
       const rise = Math.abs(zAt(g, gores[r.gore], "highway") - zAt(g, terminals[r.term], "arterial"));
@@ -243,9 +251,37 @@ function usable(plan: Plan | null): Plan["ramps"] | null {
   if (plan.ramps.every((r) => r.ok)) return plan.ramps;
   for (const gi of [0, 1]) {
     const half = plan.ramps.filter((r) => r.gore === gi);
-    if (half.every((r) => r.ok)) return half;
+    if (half.length === 2 && half.every((r) => r.ok)) return half;
   }
   return null;
+}
+
+/** One way off and one way on where neither direction has room for both of its ramps: on the same
+ * side of the highway if possible, else whichever fit. */
+function sideways(plan: Plan | null): Plan["ramps"] | null {
+  if (!plan) return null;
+  for (const ti of [0, 1]) {
+    const half = plan.ramps.filter((r) => r.term === ti);
+    if (half.length === 2 && half.every((r) => r.ok)) return half;
+  }
+  const off = plan.ramps.find((r) => r.ok && r.off), on = plan.ramps.find((r) => r.ok && !r.off);
+  return off && on ? [off, on] : null;
+}
+
+/** The edges of the cross street from the highway at x out to where the ramps join it. */
+function armTo(g: RoadGraph, x: number, ramps: P2[][]): number[] {
+  const out: number[] = [];
+  let at = x, k = g.adj[x].find((e) => g.edges[e].cls === "arterial");
+  while (k !== undefined) {
+    out.push(k);
+    const e = g.edges[k];
+    at = e.a === at ? e.b : e.a;
+    const P = g.nodes[at];
+    if (ramps.some((r) => [r[0], r[r.length - 1]].some((q) => M.hypot(q[0] - P.x, q[1] - P.y) < 1))) return out;
+    const last = k;
+    k = g.adj[at].length === 2 ? g.adj[at].find((e2) => e2 !== last) : undefined;
+  }
+  return [];
 }
 
 /** A node on the road at a walked point: an existing node within 15 m that simply continues the
@@ -259,17 +295,34 @@ function nodeAt(g: RoadGraph, w: Walked): number {
   return g.splitEdge(w.edge, w.p);
 }
 
+/** Where the highway bends towards a ramp, the ramp's first leg can run over the highway's next
+ * node. The ramp then leaves from that node instead. */
+function goreOnBend(g: RoadGraph, gore: number, next: Pt): number {
+  const G = g.nodes[gore], L2 = (next.x - G.x) ** 2 + (next.y - G.y) ** 2;
+  for (const k of g.adj[gore]) {
+    const e = g.edges[k], n = e.a === gore ? e.b : e.a, P = g.nodes[n];
+    if (e.cls !== "highway" || g.adj[n].some((q) => !isLimitedAccess(g.edges[q].cls))) continue;
+    const u = ((P.x - G.x) * (next.x - G.x) + (P.y - G.y) * (next.y - G.y)) / L2;
+    if (u > 0 && u < 1 && distToSegment([P.x, P.y], [G.x, G.y], [next.x, next.y]) < 1.5) return n;
+  }
+  return gore;
+}
+
 /** Splits the highway and the cross street where the ramps join, then lays the ramps. */
-function build(g: RoadGraph, plan: Plan, use: Plan["ramps"]): Interchange | null {
+function build(g: RoadGraph, t: Terrain, plan: Plan, use: Plan["ramps"]): Interchange | null {
   const goreIds: number[] = [], termIds: number[] = [];
   const needG = new Set(use.map((r) => r.gore)), needT = new Set(use.map((r) => r.term));
   plan.gores.forEach((w, i) => goreIds.push(needG.has(i) ? nodeAt(g, w) : 0));
   plan.terminals.forEach((w, i) => termIds.push(needT.has(i) ? nodeAt(g, w) : 0));
   if ([...goreIds, ...termIds].some((n) => n < 0)) return null;
+  // The ends may have moved to a node close by: still on dry land?
+  for (const r of use) {
+    if (segmentWet(t, g.nodes[goreIds[r.gore]], r.path[1]) || segmentWet(t, r.path[r.path.length - 2], g.nodes[termIds[r.term]])) return null;
+  }
   const ramps: P2[][] = [];
   const gores: P2[] = [];
   for (const r of use) {
-    const ids = [goreIds[r.gore], ...r.path.slice(1, -1).map((q) => g.addNode(q)), termIds[r.term]];
+    const ids = [goreOnBend(g, goreIds[r.gore], r.path[1]), ...r.path.slice(1, -1).map((q) => g.addNode(q)), termIds[r.term]];
     for (let k = 0; k + 1 < ids.length; k++) g.addEdge(ids[k], ids[k + 1], "ramp", false);
     const pts = ids.map((n): P2 => [g.nodes[n].x, g.nodes[n].y]);
     ramps.push(pts);
@@ -429,7 +482,8 @@ function buildCloverleaf(g: RoadGraph, x: number, plan: { arms: Pt[]; ramps: Clo
   for (const r of plan.ramps) {
     const na = nodeFor.get(`${r.a}:${Math.round(r.da)}`), nb = nodeFor.get(`${r.b}:${Math.round(r.db)}`);
     if (na === undefined || nb === undefined) continue;
-    const ids = [na, ...r.path.slice(1, -1).map((q) => g.addNode(q)), nb];
+    const last = r.path.length - 1;
+    const ids = [goreOnBend(g, na, r.path[1]), ...r.path.slice(1, -1).map((q) => g.addNode(q)), goreOnBend(g, nb, r.path[last - 1])];
     for (let k = 0; k + 1 < ids.length; k++) g.addEdge(ids[k], ids[k + 1], "ramp", false);
     const pts = ids.map((n): P2 => [g.nodes[n].x, g.nodes[n].y]);
     ramps.push(pts);
@@ -444,6 +498,10 @@ export function addInterchanges(
   g: RoadGraph, t: Terrain, d: DensityField, W: number, H: number, rng: Rng,
   /** True where a ramp must not go (near the railway, an airfield or a port). */
   keepOut: (p: Pt) => boolean = () => false,
+  /** The same with the least room a ramp can do with, for a town's only exit. */
+  keepOutTight: (p: Pt) => boolean = keepOut,
+  /** Gets the road edges the ramps replace: the end of a street that stopped at the highway. */
+  closed: number[] = [],
 ): Interchange[] {
   const cand: { x: number; score: number }[] = [];
   g.nodes.forEach((n, x) => {
@@ -480,8 +538,24 @@ export function addInterchanges(
     const full = plans.find((p) => p && p.ramps.every((r) => r.ok));
     const plan = full ?? plans.find((p) => usable(p));
     if (!plan) continue;
-    const ic = build(g, plan, usable(plan)!);
+    const ic = build(g, t, plan, usable(plan)!);
     if (ic) { out.push(ic); placed.push({ x: P.x, y: P.y, r }); }
+  }
+  // A highway through town always has a way off: if the usual layouts fit nowhere, the crossing
+  // nearest the centre that takes a tighter one, or two ramps of it.
+  if (!out.length) {
+    const c0 = d.centres[0];
+    const any = g.nodes.map((_, x) => x).filter((x) => g.adj[x].filter((k) => g.edges[k].cls === "highway").length === 2)
+      .sort((a, b) => M.hypot(g.nodes[a].x - c0.x, g.nodes[a].y - c0.y) - M.hypot(g.nodes[b].x - c0.x, g.nodes[b].y - c0.y) || a - b);
+    search: for (const [gm, tm] of [...LAYOUTS, ...TIGHT_LAYOUTS]) for (const x of any) {
+      const plan = planDiamond(g, t, x, W, H, gm, tm, keepOutTight, TIGHT_CROSSING_SIN, true);
+      const use = usable(plan) ?? sideways(plan);
+      const ic = plan && use ? build(g, t, plan, use) : null;
+      if (!ic) continue;
+      out.push(ic);
+      if (g.adj[x].length === 3) closed.push(...armTo(g, x, ic.ramps));
+      break search;
+    }
   }
   numberExits(g, out, rng);
   if (out.length) {

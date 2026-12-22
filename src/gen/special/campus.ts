@@ -119,8 +119,10 @@ export function siteCampus(
         hMax = Math.max(hMax, h);
       }
     }
-    if (!n || bad > 0 || home / n < 0.8 || hMax - hMin > 24) continue;
-    const score = Math.abs(dist - CAMPUS_TARGET_M) / CAMPUS_TARGET_M + 0.6 * Math.abs(ringArea(land) / target - 1) + 0.3 * (o.long / o.short - 1) + rng.range(0, 0.15);
+    if (!n || bad > 0 || home / n < 0.6 || hMax - hMin > 24) continue;
+    const score = Math.abs(dist - CAMPUS_TARGET_M) / CAMPUS_TARGET_M + 0.6 * Math.abs(ringArea(land) / target - 1) + 0.3 * (o.long / o.short - 1) + rng.range(0, 0.15)
+      // Land partly zoned for something else serves only where no site among homes is left.
+      + (home / n < 0.8 ? 10 : 0);
     if (!best || score < best.score) best = { ring: land, score };
   }
   return best?.ring ?? null;

@@ -7,7 +7,7 @@ import { AUDIT_CASES, EXTREME_CASES, auditCity, auditParams, type FindingKind } 
  * extra seeds spread over the sliders. Each kind is enforced once its fix has landed. Run
  * `SEEDS=40 npx tsx tools/audit.ts` for a wider sweep. */
 const ENFORCED: FindingKind[] = ["roadThroughStation", "buildingOnRoad", "deadEndNearMiss", "highwayOverSea", "highwayJunction", "downtownTooBig", "downtownLabelOff", "buildingInWater", "missingMall", "emptyPocket", "bareIndustry", "noHomes", "crowdedHouse", "crowdedFlat",
-  "towerTooTall", "deadCentre", "centresTooClose", "sameName"];
+  "towerTooTall", "deadCentre", "centresTooClose", "sameName", "roadUnderHighway", "beachOnRoad", "noInterchange", "looseArterials"];
 
 const cities = [
   ...AUDIT_CASES.map((c) => ({ ...c })),

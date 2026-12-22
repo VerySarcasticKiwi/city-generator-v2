@@ -58,7 +58,7 @@ describe("names", () => {
   it("gives two streets the same name only when they lie on one grid line", () => {
     for (const { p, c } of cities) {
       const by = new Map<string, typeof c.names.streets>();
-      for (const s of c.names.streets) if (s.cls !== "highway") by.set(s.name, [...(by.get(s.name) ?? []), s]);
+      for (const s of c.names.streets) if (s.cls !== "highway" && s.cls !== "ramp") by.set(s.name, [...(by.get(s.name) ?? []), s]);
       for (const [name, ss] of by) {
         if (ss.length < 2) continue;
         const dir = (s: (typeof ss)[number]) => {

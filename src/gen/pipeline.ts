@@ -23,7 +23,7 @@ import { settle } from "./homes";
 import { addChurches, addFactories, addGarages, plazaTrees, siteLandmarks, type SiteApi } from "./special/landmarks";
 import { siteSchools } from "./special/schools";
 import { siteServices } from "./special/services";
-import { distToSegment, ringCentroid, type P2, type Ring } from "./geom";
+import { disc, distToSegment, ringCentroid, strip, type P2, type Ring } from "./geom";
 import { buildCityTrees, buildParks } from "./special/parks";
 import { WATER } from "./terrain";
 import { ZONE } from "./zoning";
@@ -195,11 +195,18 @@ export const STAGES: readonly Stage[] = [
           near: nearLinesTest(clearanceLines(c.transport!)),
           frontage: c.transport!.rail ? frontageLines(c.transport!.rail) : [],
           oldTown: c.oldTown,
+          gates: c.transport!.gates,
           finish: (g) => { if (c.campus) c.campus.drive = connectDrive(g, c.campus); },
         },
       );
       c.roads = { nodes: g.nodes, edges: g.edges };
       ctx.scratch.streets = g;
+      // Rail crossings of roads that were taken back go with them.
+      const rail = c.transport!.rail;
+      if (rail) rail.crossings = rail.crossings.filter((x) => g.edgesNear(x.x - 1, x.y - 1, x.x + 1, x.y + 1).some((k) => {
+        const a = g.nodes[g.edges[k].a], b = g.nodes[g.edges[k].b];
+        return distToSegment([x.x, x.y], [a.x, a.y], [b.x, b.y]) < 1;
+      }));
     },
   },
   {
@@ -348,6 +355,9 @@ export const STAGES: readonly Stage[] = [
           ...wf.promenades.map((p) => [closedRing(p.ring)]),
           ...(c.campus ? [[closedRing(c.campus.site)]] : []),
           ...(c.golf ? [[closedRing(c.golf.site)]] : []),
+          // Every road with its verge, and the world beyond the map.
+          ...roadStrips(ctx.scratch.streets!).map((r) => [closedRing(r)]),
+          ...[[-500, -500, W + 500, 0], [-500, H, W + 500, H + 500], [-500, -500, 0, H + 500], [W, -500, W + 500, H + 500]].map(([a, b, x, y]): Ring[] => [closedRing([[a, b], [x, b], [x, y], [a, y]])]),
         ];
         wf.beaches = siteBeaches(open, { zoneAt, heightAt: (x, y) => heightAt(t, x, y), taken }, W, H, ctx.rng("beaches"));
       }
@@ -410,6 +420,21 @@ function heldTest(rings: Ring[]): (x: number, y: number) => boolean {
 }
 
 /** Runs every stage in order. Pure apart from progress callbacks: same params give the same city. */
+/** The ground each road takes with its verges: a strip per piece and a disc at every joint. */
+function roadStrips(g: RoadGraph): Ring[] {
+  const at = (n: number): P2 => [g.nodes[n].x, g.nodes[n].y];
+  const r = new Float64Array(g.nodes.length);
+  const out: Ring[] = [];
+  for (const e of g.edges) {
+    if (e.bridge) continue;
+    const hw = ROAD_SPECS[e.cls].rightOfWayM / 2;
+    out.push(strip(at(e.a), at(e.b), hw));
+    for (const n of [e.a, e.b]) r[n] = Math.max(r[n], hw);
+  }
+  r.forEach((v, n) => { if (v) out.push(disc(at(n), v, 8)); });
+  return out;
+}
+
 export function generateCity(
   input: CityParams,
   options: GenerateOptions = {},

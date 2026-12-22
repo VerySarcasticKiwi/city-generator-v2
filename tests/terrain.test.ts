@@ -60,7 +60,7 @@ describe("terrain grid", () => {
       const t = city("none", 3, { terrainRoughness: r }).terrain;
       let lo = Infinity, hi = -Infinity;
       for (const h of t.heights) { lo = Math.min(lo, h); hi = Math.max(hi, h); }
-      expect(hi - lo).toBeCloseTo(reliefFor(r), 0);
+      expect(hi - lo).toBeCloseTo(reliefFor(r, Math.max(t.cols, t.rows) * t.cellM), 0);
     }
   });
 });

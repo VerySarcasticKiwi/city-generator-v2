@@ -184,6 +184,16 @@ export function streetChains(net: City["roads"]): Chain[] {
   return chains;
 }
 
+/** True if path b runs beside path a rather than carrying it on: some point of b lies 25 to 250 m
+ * off the middle of a. */
+function sideBySide(a: P2[], b: P2[]): boolean {
+  const A = a[0], B = a[a.length - 1];
+  return b.some((p) => {
+    const d = distToPath(p, a);
+    return d > 25 && d < 250 && d < Math.min(M.hypot(p[0] - A[0], p[1] - A[1]), M.hypot(p[0] - B[0], p[1] - B[1])) - 10;
+  });
+}
+
 const chord = (c: Chain) => M.hypot(c.path[c.path.length - 1][0] - c.path[0][0], c.path[c.path.length - 1][1] - c.path[0][1]);
 const mid = (c: Chain): P2 => {
   let s = c.lengthM / 2;
@@ -416,6 +426,17 @@ export function nameCity(city: City, rng: Rng): CityNames {
     });
     return pos;
   };
+  /** Names the streets on one grid line. Where the line bends, two of them can run side by side:
+   * then the longer keeps the name, and the other gets one of its own below. */
+  const give = (cs: Chain[], name: string) => {
+    const done: Chain[] = [];
+    for (const c of [...cs].sort((a, b) => b.lengthM - a.lengthM)) {
+      if (done.some((q) => sideBySide(q.path, c.path))) continue;
+      done.push(c);
+      push(c, name);
+      gridNamed.add(c);
+    }
+  };
   const angOf = (bs: typeof B0) => (bs === B0 ? theta : theta + Math.PI / 2);
   // A town that grew from a walled core never numbered its streets: both ways take names.
   const themes = [PRESIDENTS, TREES_ABC, TREES];
@@ -426,7 +447,7 @@ export function nameCity(city: City, rng: Rng): CityNames {
     positions(numbered, angOf(numbered)).forEach((n, i) => {
       const name = `${ordinal(n + 1)} ${numSuffix}`;
       nm.used.add(name);
-      for (const c of numbered[i].cs) { push(c, name); gridNamed.add(c); }
+      give(numbered[i].cs, name);
     });
   }
   for (const [run, theme, suffix] of runs) {
@@ -443,7 +464,7 @@ export function nameCity(city: City, rng: Rng): CityNames {
         nm.used.add(name);
         byPos.set(pos[i], name);
       }
-      for (const c of b.cs) { push(c, name); gridNamed.add(c); }
+      give(b.cs, name);
     });
   }
 
@@ -789,6 +810,8 @@ function nameDistricts(city: City, nm: Namer, places: PlaceLabel[], highGround: 
       const ty = core.length ? core.reduce((sum, q) => sum + q.p[1], 0) / core.length : centre.y;
       let best = Infinity;
       for (const q of core.length ? core : pts) { const d = M.hypot(q.p[0] - tx, q.p[1] - ty); if (d < best) { best = d; lp = q.p; } }
+      // A small town whose blocks stop short of its centre is still labelled there.
+      if (!core.length && best > 200) lp = [centre.x, centre.y];
     }
     else if (sub) name = nm.take(() => `${base()} ${nm.pick(["Village", "Square", "Crossing", "Center"])}`);
     else if (share([ZONE.industrial]) > 0.5) name = nm.take(() => nm.pick(dc < 2500 ? ["Warehouse District", "Rail Yards", "Foundry District", `${base()} Industrial Park`] : [`${base()} Industrial Park`, `${base()} Business Park`]));

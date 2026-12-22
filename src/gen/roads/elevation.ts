@@ -14,6 +14,8 @@ export const BRIDGE_CLEARANCE_M = 8;
 export function assignElevations(g: RoadGraph, t: Terrain): void {
   g.nodes.forEach((n, id) => {
     n.z = isWater(t, n.x, n.y) ? waterSurfaceAt(t, n.x, n.y) + BRIDGE_CLEARANCE_M : heightAt(t, n.x, n.y);
+    n.overpass = undefined;
+    n.zMinor = undefined;
     // Freeways cross other roads on bridges, not at grade (North American practice).
     // Ramps join the highway at grade (that is their purpose); any other road crosses it.
     const classes = new Set(g.adj[id].map((e) => g.edges[e].cls));
