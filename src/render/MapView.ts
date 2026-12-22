@@ -55,6 +55,10 @@ const SHADOW_MARGIN_M = 300;
 /** Multiplies the unlit map colours at night (linear RGB): moonlight, a little blue. */
 const NIGHT_TINT = new THREE.Color().setRGB(0.07, 0.085, 0.13, THREE.LinearSRGBColorSpace);
 
+/** One press of a zoom button or key, and one step of an arrow key (share of the view). */
+export const ZOOM_STEP = 1.6;
+const PAN_STEP = 0.15;
+
 const MIN_MPP = 0.02; // about 2 cm per pixel
 const MAX_MPP = 200;
 
@@ -101,6 +105,8 @@ export class MapView {
   private highlight: THREE.Group | null = null;
   private inspected: InspectInfo | null = null;
   private inspectListeners: ((info: InspectInfo | null) => void)[] = [];
+  private contextListeners: ((lost: boolean) => void)[] = [];
+  private downListeners: (() => void)[] = [];
   private frame = 0;
   /** Street and place names, drawn on a 2D canvas over the map. */
   private labelCanvas = document.createElement("canvas");
@@ -112,6 +118,17 @@ export class MapView {
     this.renderer.setPixelRatio(window.devicePixelRatio);
     this.renderer.setClearColor(0xdfe3e7);
     container.prepend(this.renderer.domElement);
+    const canvas = this.renderer.domElement;
+    canvas.tabIndex = 0;
+    canvas.setAttribute("role", "application");
+    canvas.setAttribute("aria-label", "City map. Arrow keys move it, plus and minus zoom, 0 shows the whole city, Enter describes what is in the middle. In 2.5D, Shift with the arrow keys turns and tilts.");
+    // Three.js uploads everything again after a lost graphics context; it only needs a new frame.
+    canvas.addEventListener("webglcontextlost", () => { for (const fn of this.contextListeners) fn(true); });
+    canvas.addEventListener("webglcontextrestored", () => {
+      this.sun.shadow.needsUpdate = true;
+      this.applyMode();
+      for (const fn of this.contextListeners) fn(false);
+    });
     this.labelCanvas.className = "label-layer";
     this.labelCanvas.setAttribute("aria-hidden", "true");
     this.renderer.domElement.after(this.labelCanvas);
@@ -171,6 +188,16 @@ export class MapView {
 
   onViewChange(fn: (s: ViewState) => void): void {
     this.listeners.push(fn);
+  }
+
+  /** Called when the graphics context is lost (true) and when it is back (false). */
+  onContextChange(fn: (lost: boolean) => void): void {
+    this.contextListeners.push(fn);
+  }
+
+  /** Called when a finger or the mouse goes down on the map. */
+  onPointerDown(fn: () => void): void {
+    this.downListeners.push(fn);
   }
 
   get view(): ViewState {
@@ -577,6 +604,11 @@ export class MapView {
     else this.setView(this.state);
   }
 
+  /** Zooms about the middle of the view. */
+  zoomBy(factor: number): void {
+    this.zoomAt(factor, this.container.clientWidth / 2, this.container.clientHeight / 2);
+  }
+
   /** Moves the view so the ground point under (ax, ay) ends up under (bx, by). */
   panBy(ax: number, ay: number, bx: number, by: number): void {
     const a = this.groundAt(ax, ay), b = this.groundAt(bx, by);
@@ -702,6 +734,7 @@ export class MapView {
     let tap: { id: number; x: number; y: number; t: number; moved: boolean } | null = null;
 
     el.addEventListener("pointerdown", (e) => {
+      for (const fn of this.downListeners) fn();
       tap = pointers.size === 0 && e.button === 0 ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), moved: false } : null;
       el.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -754,6 +787,20 @@ export class MapView {
       },
       { passive: false },
     );
+    el.addEventListener("keydown", (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const { clientWidth: vw, clientHeight: vh } = this.container;
+      const [dx, dy] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key] ?? [0, 0];
+      if (dx || dy) {
+        if (e.shiftKey && this.mode === "3d") this.orbit(dx * 15, -dy * 5);
+        else this.panBy(vw / 2 + dx * PAN_STEP * vw, vh / 2 + dy * PAN_STEP * vh, vw / 2, vh / 2);
+      } else if (e.key === "+" || e.key === "=") this.zoomBy(1 / ZOOM_STEP);
+      else if (e.key === "-" || e.key === "_") this.zoomBy(ZOOM_STEP);
+      else if (e.key === "0" || e.key === "Home") this.fit();
+      else if (e.key === "Enter") this.inspectAt(vw / 2, vh / 2);
+      else return;
+      e.preventDefault();
+    });
     el.addEventListener("dblclick", () => this.fit());
     el.addEventListener("contextmenu", (e) => e.preventDefault());
   }

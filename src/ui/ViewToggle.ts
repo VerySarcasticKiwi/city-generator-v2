@@ -1,6 +1,6 @@
-/** 2D / 2.5D switch and turn and tilt buttons over the map. Switching never regenerates. */
+/** 2D / 2.5D switch, zoom, turn and tilt buttons over the map. Switching never regenerates. */
 
-import type { MapView, ViewMode } from "../render/MapView";
+import { ZOOM_STEP, type MapView, type ViewMode } from "../render/MapView";
 
 /** Returns setters that switch the mode and night view and keep the buttons in step (used by
  * share links). */
@@ -21,6 +21,9 @@ export function bindViewControls(map: MapView): { setMode: (mode: ViewMode) => v
   $("rot-right").addEventListener("click", () => map.orbit(30, 0));
   $("tilt-more").addEventListener("click", () => map.orbit(0, 10));
   $("tilt-less").addEventListener("click", () => map.orbit(0, -10));
+  $("zoom-in").addEventListener("click", () => map.zoomBy(1 / ZOOM_STEP));
+  $("zoom-out").addEventListener("click", () => map.zoomBy(ZOOM_STEP));
+  $("zoom-fit").addEventListener("click", () => map.fit());
   const night = $("night");
   const setNight = (on: boolean) => {
     map.setNight(on);

@@ -8,7 +8,7 @@ import { missingLandmarks } from "./landmarkList";
 import { pickScaleBar } from "./ui/scaleBar";
 import { bindViewControls } from "./ui/ViewToggle";
 import { RAMP_CSS, type OverlayImage, type OverlayKind } from "./render/overlays";
-import { decodeShare, encodeShare, type SharedView } from "./share";
+import { decodeShare, encodeShare, SHARE_VERSION, type SharedView } from "./share";
 import { bindInfoPanel } from "./ui/InfoPanel";
 import { annotate, download, drawLegend, fileName, saveBlob } from "./export/png";
 import { citySVG } from "./export/svg";
@@ -18,7 +18,29 @@ import { cityFingerprint } from "./gen/fingerprint";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-const map = new MapView($("map"));
+const notice = $("map-message");
+function showNotice(title: string, text: string): void {
+  notice.querySelector("h2")!.textContent = title;
+  notice.querySelector("p")!.textContent = text;
+  notice.hidden = false;
+}
+
+/** The map, or a message in its place when the browser cannot draw it. */
+function openMap(): MapView {
+  try {
+    return new MapView($("map"));
+  } catch (e) {
+    showNotice("The map needs WebGL", "This browser could not start its 3D graphics (WebGL). Turn on hardware acceleration in the browser's settings, update the graphics driver, or open this page in another browser.");
+    document.body.classList.add("no-map");
+    for (const b of document.querySelectorAll<HTMLButtonElement | HTMLSelectElement>("#panel button, #panel select, #view-controls button")) b.disabled = true;
+    throw e;
+  }
+}
+const map = openMap();
+map.onContextChange((lost) => {
+  if (lost) showNotice("The map stopped for a moment", "The graphics card was reset. The map comes back by itself; if it does not, reload the page. The link in the address bar keeps this city and view.");
+  else notice.hidden = true;
+});
 const client = new GeneratorClient();
 const { setMode: setViewMode, setNight } = bindViewControls(map);
 // Click to inspect.
@@ -123,6 +145,7 @@ let pendingView: SharedView | undefined = shared?.view;
 
 async function generate() {
   setBusy(true);
+  setSheet(false);
   progressBar.value = 0;
   try {
     const { city, elapsedMs } = await client.generate(
@@ -145,7 +168,7 @@ async function generate() {
       setNight(!!v.night);
       map.setView({ cx: v.cx, cy: v.cy, mpp: v.mpp, tilt: v.tilt, bearing: v.bearing });
     }
-    history.replaceState(null, "", `?${encodeShare(city.params)}`);
+    history.replaceState(null, "", shareUrl());
     applyOverlay();
     const built = city.density.centres.length, asked = city.params.centres;
     progressLabel.textContent = `Generated in ${(elapsedMs / 1000).toFixed(2)} s: ${cityName}` + (built < asked ? `. This city has room for ${built === 1 ? "one centre" : `${built} centres`}, not ${asked}.` : "");
@@ -157,6 +180,36 @@ async function generate() {
 }
 
 generateBtn.addEventListener("click", generate);
+// Enter in the Seed box generates (instead of submitting the form, which would reload the page).
+$<HTMLFormElement>("params").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (!generateBtn.disabled) generate();
+});
+
+// On a phone the settings are a sheet over the map, opened from the bar at the bottom.
+const settingsBtn = $<HTMLButtonElement>("settings");
+const setSheet = (open: boolean) => {
+  document.body.classList.toggle("sheet-open", open);
+  settingsBtn.setAttribute("aria-expanded", String(open));
+};
+settingsBtn.addEventListener("click", () => setSheet(!document.body.classList.contains("sheet-open")));
+map.onPointerDown(() => setSheet(false));
+
+// The address bar follows the view, so a reload or a bookmark comes back to the same spot.
+let urlTimer = 0;
+const syncUrl = () => {
+  window.clearTimeout(urlTimer);
+  urlTimer = window.setTimeout(() => { if (generatedParams) history.replaceState(null, "", shareUrl()); }, 400);
+};
+map.onViewChange(syncUrl);
+$("night").addEventListener("click", syncUrl);
+window.addEventListener("pagehide", () => { if (generatedParams) history.replaceState(null, "", shareUrl()); });
+
+if (shared && shared.version < SHARE_VERSION) {
+  const old = $("old-link");
+  old.hidden = false;
+  old.querySelector("button")!.addEventListener("click", () => { old.hidden = true; });
+}
 
 const shareStatus = $<HTMLParagraphElement>("share-status");
 $("copy-link").addEventListener("click", async () => {

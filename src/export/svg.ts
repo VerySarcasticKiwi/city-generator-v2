@@ -1,11 +1,14 @@
 /** SVG export: the whole city as a vector map, 1 unit = 1 metre, so it can be zoomed without
  * limit or opened in Illustrator or Inkscape. Layers (groups with ids): land, water, lots,
- * parks, roads (to scale, with kerbs), railway, buildings and labels. */
+ * grounds (parks, beaches, playing fields, golf), roads (to scale, with kerbs), railway,
+ * buildings, trees, bus stops and labels. */
 
 import type { City } from "../gen/types";
 import type { P2, Ring } from "../gen/geom";
 import { ROAD_SPECS, type RoadClass } from "../gen/roads/classes";
 import { PARCEL_FILL } from "../render/ParcelLayer";
+import { PATH_WIDTH_M } from "../gen/special/parks";
+import { SPECIES_COLOR } from "../render/NatureLayer";
 import { waterPolygons } from "./water";
 
 const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
@@ -13,7 +16,16 @@ const BUILDING: Record<string, string> = {
   house: "#c9bfae", apartment: "#a99c8a", office: "#6f7f8f", mixed: "#9a7d6a", retail: "#b8b2a6",
   industrial: "#9aa3ab", farm: "#a3876b", station: "#8f5f4a", terminal: "#8da0b0", hangar: "#a9b1b8",
   townhouse: "#b0715a", church: "#8c8578", mall: "#b5a993", garage: "#9b9890", stadium: "#a7a49c", arena: "#8e98a3", theatre: "#b09a7c", college: "#a8705c", dorm: "#b2a08c", plant: "#a9aaa8", chimney: "#9a6a5a",
+  school: "#b98a5e", hospital: "#b7a3a8", fire: "#b5564a", watertower: "#9db3c4", chapel: "#8c8578", clubhouse: "#a98f6d",
 };
+/** Fills for the open ground of parks, schools, landmarks, the campus and the golf course. */
+const GROUND: Record<string, string> = {
+  field: "#5f9e4b", plaza: "#d8d2c6", yard: "#b9b6ad", coal: "#4a4845", lawn: "#9cc283", blacktop: "#7d8185", track: "#b0553d",
+  pitch: "#5f9e4b", diamond: "#c49a6c", courts: "#4a7f6c", apron: "#b5b7b8", helipad: "#8f9296", graves: "#a9c492",
+  quad: "#8fbf74", walk: "#e4dfd4", parking: "#c3c5c6",
+  rough: "#86ad66", range: "#a3cf7a", fairway: "#9dcf6f", tee: "#93cc6a", fringe: "#8ac463", green: "#6cbd55", bunker: "#e9ddb3", water: "#7fb2d9",
+};
+const BED = { red: "#d8343f", yellow: "#f2c230", purple: "#8a4fc0", pink: "#f08bb8", white: "#f7f4ea", orange: "#f08a2c" };
 const ROAD: Record<RoadClass, { fill: string; casing: string }> = {
   highway: { fill: "#f2c46b", casing: "#a8833a" },
   ramp: { fill: "#f7d99a", casing: "#a8833a" },
@@ -50,6 +62,44 @@ export function citySVG(city: City, opts: { labels?: boolean } = {}): string {
     lots.push(`<path d="${[p.outer, ...p.holes].map((r) => d(r)).join("")}" fill="${hex(fill)}" fill-rule="evenodd"/>`);
   }
   g("lots", lots, ` stroke="#d6cdbd" stroke-width="0.3"`);
+  const fill = (rings: Ring[], color: string) => (rings.length ? [`<path d="${rings.map((r) => d(r)).join("")}" fill="${color}"/>`] : []);
+  const stroke = (paths: P2[][], color: string, w: number) => (paths.length ? [`<path d="${paths.map((p) => d(p, false)).join("")}" fill="none" stroke="${color}" stroke-width="${n1(w)}" stroke-linecap="round" stroke-linejoin="round"/>`] : []);
+
+  const wf = city.waterfront;
+  if (wf && (wf.beaches.length || wf.promenades.length || wf.marina)) {
+    g("waterfront", [
+      ...(wf.beaches.length ? [`<path d="${wf.beaches.map((b) => [b.ring, ...b.holes].map((r) => d(r)).join("")).join("")}" fill="#eedfb0" fill-rule="evenodd"/>`] : []),
+      ...fill(wf.promenades.map((p) => p.ring), "#d8d0c0"),
+      ...fill(wf.marina?.breakwater ?? [], "#8f8b84"),
+      ...fill(wf.marina?.docks ?? [], "#b99c73"),
+      ...(wf.marina?.boats ?? []).map((b) => {
+        const c = Math.cos(b.heading), s = Math.sin(b.heading), L = b.lengthM / 2, B = b.beamM / 2;
+        const at = (u: number, v: number): P2 => [b.x + u * c - v * s, b.y + u * s + v * c];
+        return `<path d="${d([at(L, 0), at(L * 0.3, B), at(-L, B * 0.8), at(-L, -B * 0.8), at(L * 0.3, -B)])}" fill="#f6f6f2" stroke="#7d8892" stroke-width="0.2"/>`;
+      }),
+    ]);
+  }
+
+  const pk = city.parks;
+  g("parks", [
+    ...fill(pk.meadows ?? [], "#a5c578"),
+    ...fill(pk.ponds, "#7fb2d9"),
+    ...stroke(pk.paths, "#ece2cc", PATH_WIDTH_M),
+    ...fill(pk.plazas ?? [], "#ece2cc"),
+    ...fill((pk.playgrounds ?? []).map((p) => p.ring), "#c9a06a"),
+    ...(pk.beds ?? []).map((b) => `<path d="${d(b.ring)}" fill="${BED[b.color]}"/>`),
+  ]);
+
+  // Grounds in the order they are laid: lawns first, then what is marked out on them.
+  const grounds: string[] = [];
+  for (const site of [...(city.landmarks ?? []), ...(city.campus ? [city.campus] : []), ...(city.golf ? [city.golf] : [])]) {
+    for (const r of "parking" in site ? site.parking : []) grounds.push(...fill([r], GROUND.parking));
+    for (const q of site.ground) grounds.push(`<path d="${d(q.ring)}" fill="${GROUND[q.kind] ?? "#c9d6b4"}"/>`);
+    for (const p of "paths" in site ? site.paths ?? [] : []) if ("widthM" in p) grounds.push(...stroke([p.path], "#d9d3c6", p.widthM));
+    for (const w of "walks" in site ? site.walks : []) grounds.push(...stroke([w.path], "#e4dfd4", w.widthM));
+  }
+  if (grounds.length) g("grounds", grounds);
+
   if (city.oldTown) g("square", [`<path d="${d(city.oldTown.square)}" fill="#d9cfbd"/>`]);
 
   // Roads: casing under fill for each class, minor first so major roads cross on top.
@@ -86,6 +136,22 @@ export function citySVG(city: City, opts: { labels?: boolean } = {}): string {
     byKind.set(b.kind, l);
   }
   g("buildings", [...byKind].map(([k, ps]) => `<path d="${ps.join("")}" fill="${BUILDING[k] ?? "#a0a0a0"}" data-kind="${k}"/>`), ` stroke="#5e574d" stroke-width="0.25"`);
+
+  if (city.trees.length) {
+    // One path per colour, each tree a dot: a stroke with round ends and no length.
+    const byColor = new Map<string, string[]>();
+    for (const t of city.trees) {
+      const key = `${t.kind === "conifer" ? "#37633f" : t.species ? hex(SPECIES_COLOR[t.species]) : "#5d8a44"} ${Math.round(t.r * 4) / 2}`;
+      const l = byColor.get(key) ?? [];
+      l.push(`M${pt([t.x, t.y])}h0`);
+      byColor.set(key, l);
+    }
+    g("trees", [...byColor].map(([key, ds]) => { const [c, w] = key.split(" "); return `<path d="${ds.join("")}" stroke="${c}" stroke-width="${w}"/>`; }), ` fill="none" stroke-linecap="round" opacity="0.8"`);
+  }
+  if (city.buses?.stops.length) {
+    const dots = city.buses.stops.flatMap((s) => [1, -1].map((e): P2 => [s.x + Math.sin(s.angle) * s.offsetM * e, s.y - Math.cos(s.angle) * s.offsetM * e]));
+    g("bus-stops", dots.map(([x, y]) => `<circle cx="${n1(x)}" cy="${n1(H - y)}" r="1.6"/>`), ` fill="#1f6fd0" stroke="#ffffff" stroke-width="0.5"`);
+  }
 
   if (opts.labels !== false && city.names) {
     const defs: string[] = [], text: string[] = [];

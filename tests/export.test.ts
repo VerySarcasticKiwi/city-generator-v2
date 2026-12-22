@@ -94,6 +94,23 @@ describe("GeoJSON export", () => {
     }
   });
 
+  it("holds the waterfront, park paths, trees and bus stops", () => {
+    for (const { c } of cities) {
+      const gj = JSON.parse(cityGeoJSON(c));
+      const count = (l: string, kind?: string) => gj.features.filter((f: { properties: { layer: string; kind?: string } }) => f.properties.layer === l && (!kind || f.properties.kind === kind)).length;
+      expect(count("tree")).toBe(c.trees.length);
+      expect(count("path")).toBe(c.parks.paths.length);
+      expect(count("bus stop")).toBe(c.buses.stops.length);
+      expect(count("waterfront", "beach")).toBe(c.waterfront.beaches.length);
+      const svg = citySVG(c);
+      expect(svg.match(/h0/g)?.length ?? 0).toBe(c.trees.length);
+      expect(svg.includes('id="bus-stops"')).toBe(c.buses.stops.length > 0);
+      expect(svg.includes('id="waterfront"')).toBe(c.waterfront.beaches.length + c.waterfront.promenades.length > 0 || !!c.waterfront.marina);
+      // Every kind of building has a colour of its own in the SVG, never the fallback grey.
+      expect(svg).not.toContain('fill="#a0a0a0"');
+    }
+  });
+
   it("keeps buildings to scale", () => {
     const { c } = cities[0];
     const gj = JSON.parse(cityGeoJSON(c));
