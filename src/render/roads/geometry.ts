@@ -59,6 +59,23 @@ export interface RoadGeometry {
   junctions: Junction[];
   /** Flat triangle lists (x, y, z per vertex) by material. */
   tris: Map<Material, number[]>;
+  /** The spans carried on bridges, at their true height (only where `RoadOptions.spans` is given). */
+  decks: Map<Material, number[]>;
+}
+
+/** A stretch of a way between two distances along it. */
+export interface Span {
+  from: number;
+  to: number;
+}
+
+export interface RoadOptions {
+  /** The stretches of a way that leave the ground (sorted, apart). They go into `decks` instead of
+   * the flat map, at the height `deckZ` gives for a point and its distance along the way. */
+  spans?: (w: Way) => Span[];
+  deckZ?: (w: Way, s: number, p: P2) => number;
+  /** Open water and railway tracks: a highway's grass verge stops there. */
+  noVerge?: (x: number, y: number) => boolean;
 }
 
 /** Ramps lie just under the highway, so where one leaves the main line it runs out from under the
@@ -68,6 +85,13 @@ const Z_CLASS: Record<RoadClass, number> = { lane: 0.38, local: 0.4, arterial: 0
 const Z_HIGHWAY_VERGE = 0.3;
 const Z_SURFACE: Record<Surface | "junction" | "mark", number> = { verge: 0, sidewalk: 0.002, median: 0.002, asphalt: 0.004, junction: 0.005, mark: 0.008 };
 const CURVE_STEPS = 6;
+/** Decks are drawn in pieces no longer than this, so they follow the road's profile, m. */
+const DECK_STEP_M = 5;
+/** Markings lie this far above the deck, m: enough not to flicker seen from a distance. */
+const DECK_MARK_M = 0.06;
+/** Depth of a bridge's edge beams below the roadway, and height of its parapet, m. */
+const BEAM_M = 1.5;
+const PARAPET_M = 1;
 
 const sub = (a: P2, b: P2): P2 => [a[0] - b[0], a[1] - b[1]];
 const add = (a: P2, b: P2): P2 => [a[0] + b[0], a[1] + b[1]];
@@ -77,8 +101,8 @@ const len = (a: P2) => Math.hypot(a[0], a[1]);
 const unit = (a: P2): P2 => mul(a, 1 / (len(a) || 1));
 const left = (d: P2): P2 => [-d[1], d[0]];
 
-export function buildRoadGeometry(net: RoadNetwork): RoadGeometry {
-  const tris = new Map<Material, number[]>();
+export function buildRoadGeometry(net: RoadNetwork, opts: RoadOptions = {}): RoadGeometry {
+  const tris = new Map<Material, number[]>(), decks = new Map<Material, number[]>();
   const emit = (m: Material, z: number, a: P2, b: P2, c: P2) => {
     let arr = tris.get(m);
     if (!arr) tris.set(m, (arr = []));
@@ -186,15 +210,26 @@ export function buildRoadGeometry(net: RoadNetwork): RoadGeometry {
   const hwOuter = ROAD_SPECS.highway.rightOfWayM / 2 - 1;
   ways.forEach((w) => {
     if (w.cls !== "highway") return;
-    const run = cut(w, 0, w.lengthM);
-    if (run.pts.length < 2) return;
-    const normals = miterNormals(run.pts);
-    const h = CROSS_SECTIONS.highway.halfOuter;
-    for (const sign of [1, -1]) {
-      for (let k = 0; k + 1 < run.pts.length; k++) {
-        if (run.bridge[k]) continue;
-        const a = run.pts[k], b = run.pts[k + 1], na = normals[k], nb = normals[k + 1];
-        quad("verge", Z_HIGHWAY_VERGE, add(a, mul(na, sign * h)), add(b, mul(nb, sign * h)), add(b, mul(nb, sign * hwOuter)), add(a, mul(na, sign * hwOuter)));
+    const whole = cut(w, 0, w.lengthM), { noVerge } = opts;
+    const pieces: { run: Run; h: number }[] = [{ run: noVerge ? densify(whole, 15) : whole, h: CROSS_SECTIONS.highway.halfOuter }];
+    // Under a bridge the grass runs right across, seen from the side.
+    for (const s of opts.spans?.(w) ?? []) pieces.push({ run: densify(cut(w, s.from, s.to), 15), h: 0 });
+    for (const { run, h } of pieces) {
+      if (run.pts.length < 2) continue;
+      const normals = miterNormals(run.pts);
+      for (const sign of [1, -1]) {
+        const far = h ? hwOuter : CROSS_SECTIONS.highway.halfOuter;
+        // The verge ends at the water's edge, or at the tracks.
+        const reach = run.pts.map((p, k) => {
+          let r = far;
+          if (noVerge) for (r = h; r < far; r += 3) { const q = add(p, mul(normals[k], sign * r)); if (noVerge(q[0], q[1])) break; }
+          return Math.min(r, far);
+        });
+        for (let k = 0; k + 1 < run.pts.length; k++) {
+          if (run.bridge[k] && !noVerge) continue;
+          const a = run.pts[k], b = run.pts[k + 1], na = normals[k], nb = normals[k + 1];
+          quad("verge", Z_HIGHWAY_VERGE, add(a, mul(na, sign * h)), add(b, mul(nb, sign * h)), add(b, mul(nb, sign * reach[k + 1])), add(a, mul(na, sign * reach[k])));
+        }
       }
     }
   });
@@ -202,35 +237,37 @@ export function buildRoadGeometry(net: RoadNetwork): RoadGeometry {
   // Ribbons for each way's bands, then lane markings.
   ways.forEach((w) => {
     const xs = CROSS_SECTIONS[w.cls];
-    const run = cut(w, w.trim[0], w.lengthM - w.trim[1]);
-    if (run.pts.length < 2) return;
-    const normals = miterNormals(run.pts);
-    for (const band of xs.bands) {
-      for (const sign of [1, -1]) {
-        const o1 = sign * band.from, o2 = sign * band.to;
-        for (let k = 0; k + 1 < run.pts.length; k++) {
-          const bridge = run.bridge[k];
-          const mat: Material = band.surface === "asphalt" ? asphaltOf(w.cls) : bridge && band.surface !== "median" ? "parapet" : band.surface;
-          const z = Z_CLASS[w.cls] + Z_SURFACE[band.surface] + (w.lift ?? 0);
-          const a = run.pts[k], b = run.pts[k + 1], na = normals[k], nb = normals[k + 1];
-          quad(mat, z, add(a, mul(na, o1)), add(b, mul(nb, o1)), add(b, mul(nb, o2)), add(a, mul(na, o2)));
+    for (const run of groundRuns(w, w.trim[0], w.lengthM - w.trim[1], opts)) {
+      const normals = miterNormals(run.pts);
+      for (const band of xs.bands) {
+        for (const sign of [1, -1]) {
+          const o1 = sign * band.from, o2 = sign * band.to;
+          for (let k = 0; k + 1 < run.pts.length; k++) {
+            const bridge = run.bridge[k];
+            const mat: Material = band.surface === "asphalt" ? asphaltOf(w.cls) : bridge && band.surface !== "median" ? "parapet" : band.surface;
+            const z = Z_CLASS[w.cls] + Z_SURFACE[band.surface] + (w.lift ?? 0);
+            const a = run.pts[k], b = run.pts[k + 1], na = normals[k], nb = normals[k + 1];
+            quad(mat, z, add(a, mul(na, o1)), add(b, mul(nb, o1)), add(b, mul(nb, o2)), add(a, mul(na, o2)));
+          }
         }
       }
     }
+    if (!xs.markings.length) return;
     // Markings stop short of crosswalks and stop bars.
-    const mRun = cut(w, w.trim[0] + 6, w.lengthM - w.trim[1] - 6);
-    if (mRun.pts.length < 2 || !xs.markings.length) return;
-    const mN = miterNormals(mRun.pts);
-    const zM = Z_CLASS[w.cls] + Z_SURFACE.mark + (w.lift ?? 0);
-    for (const line of xs.markings) {
-      const off = mRun.pts.map((p, k) => add(p, mul(mN[k], line.offset)));
-      const mat: Material = line.color === "white" ? "mark-white" : "mark-yellow";
-      strokeLine(off, line.dashed, (a, b) => {
-        const n = mul(left(unit(sub(b, a))), LINE_W / 2);
-        quad(mat, zM, add(a, n), add(b, n), sub(b, n), sub(a, n));
-      });
+    for (const run of groundRuns(w, w.trim[0] + 6, w.lengthM - w.trim[1] - 6, opts)) {
+      const mN = miterNormals(run.pts);
+      const zM = Z_CLASS[w.cls] + Z_SURFACE.mark + (w.lift ?? 0);
+      for (const line of xs.markings) {
+        const off = run.pts.map((p, k) => add(p, mul(mN[k], line.offset)));
+        const mat: Material = line.color === "white" ? "mark-white" : "mark-yellow";
+        strokeLine(off, line.dashed, (a, b) => {
+          const n = mul(left(unit(sub(b, a))), LINE_W / 2);
+          quad(mat, zM, add(a, n), add(b, n), sub(b, n), sub(a, n));
+        });
+      }
     }
   });
+  if (opts.spans && opts.deckZ) for (const w of ways) for (const s of opts.spans(w)) buildDeck(w, s, opts.deckZ, decks);
 
   // Cul-de-sac turning circles at local dead ends.
   net.nodes.forEach((p, n) => {
@@ -247,7 +284,62 @@ export function buildRoadGeometry(net: RoadNetwork): RoadGeometry {
     }
   });
 
-  return { ways, junctions, tris };
+  return { ways, junctions, tris, decks };
+}
+
+/** The parts of a way between s0 and s1 that lie on the ground. */
+function groundRuns(w: Way, s0: number, s1: number, opts: RoadOptions): Run[] {
+  const out: Run[] = [];
+  let from = s0;
+  for (const span of opts.spans?.(w) ?? []) {
+    out.push(cut(w, from, Math.min(s1, span.from)));
+    from = Math.max(from, span.to);
+  }
+  out.push(cut(w, from, s1));
+  return out.filter((r) => r.pts.length >= 2);
+}
+
+/** A bridge: the roadway's bands and markings at their true height, a parapet along each edge and
+ * a beam under it. Piers are added by whoever knows the ground (see ../structures). */
+function buildDeck(w: Way, span: Span, deckZ: NonNullable<RoadOptions["deckZ"]>, out: Map<Material, number[]>): void {
+  const xs = CROSS_SECTIONS[w.cls];
+  const run = densify(cut(w, span.from, span.to), DECK_STEP_M);
+  if (run.pts.length < 2) return;
+  const normals = miterNormals(run.pts);
+  let s = span.from;
+  const z = run.pts.map((p, k) => { if (k) s += len(sub(p, run.pts[k - 1])); return deckZ(w, s, p); });
+  const at = (m: Material) => { let l = out.get(m); if (!l) out.set(m, (l = [])); return l; };
+  type V = [number, number, number];
+  const face = (m: Material, a: V, b: V, c: V, d: V) => at(m).push(...a, ...b, ...c, ...a, ...c, ...d);
+  const v = (k: number, off: number, up: number): V => { const p = add(run.pts[k], mul(normals[k], off)); return [p[0], p[1], z[k] + up]; };
+  const ho = xs.halfOuter;
+  for (let k = 0; k + 1 < run.pts.length; k++) {
+    for (const band of xs.bands) for (const sign of [1, -1]) {
+      // Left to right, so that both sides face up.
+      const [o1, o2] = sign > 0 ? [band.from, band.to] : [-band.to, -band.from];
+      const mat: Material = band.surface === "asphalt" ? asphaltOf(w.cls) : band.surface === "median" ? "median" : "sidewalk";
+      face(mat, v(k, o1, 0), v(k + 1, o1, 0), v(k + 1, o2, 0), v(k, o2, 0));
+    }
+    for (const o of [ho, -ho]) {
+      const e = o + Math.sign(o) * 0.35;
+      face("parapet", v(k, e, -BEAM_M), v(k + 1, e, -BEAM_M), v(k + 1, e, PARAPET_M), v(k, e, PARAPET_M));
+      face("parapet", v(k, o, 0), v(k + 1, o, 0), v(k + 1, o, PARAPET_M), v(k, o, PARAPET_M));
+      face("sidewalk", v(k, o, PARAPET_M), v(k + 1, o, PARAPET_M), v(k + 1, e, PARAPET_M), v(k, e, PARAPET_M));
+    }
+  }
+  for (const line of xs.markings) {
+    const off = run.pts.map((p, k) => add(p, mul(normals[k], line.offset)));
+    const mat: Material = line.color === "white" ? "mark-white" : "mark-yellow";
+    let seg = 0;
+    strokeLine(off, line.dashed, (a, b) => {
+      const n = mul(left(unit(sub(b, a))), LINE_W / 2);
+      // Height along the piece of deck this stroke lies on.
+      while (seg + 2 < off.length && dot(sub(a, off[seg + 1]), sub(off[seg + 1], off[seg])) >= -1e-6) seg++;
+      const d = sub(off[seg + 1], off[seg]), h = (p: P2) => z[seg] + (dot(sub(p, off[seg]), d) / dot(d, d)) * (z[seg + 1] - z[seg]) + DECK_MARK_M;
+      const [p, q, r, t] = [sub(a, n), sub(b, n), add(b, n), add(a, n)];
+      face(mat, [...p, h(a)], [...q, h(b)], [...r, h(b)], [...t, h(a)]);
+    });
+  }
 }
 
 const rank = (c: RoadClass) => CLASS_RANK[c];
@@ -325,8 +417,24 @@ export function buildWays(net: RoadNetwork): Way[] {
   return ways;
 }
 
+interface Run {
+  pts: P2[];
+  /** Per segment. */
+  bridge: boolean[];
+}
+
+/** The same run with points no further apart than `step`. */
+function densify(r: Run, step: number): Run {
+  const pts: P2[] = r.pts.slice(0, 1), bridge: boolean[] = [];
+  for (let k = 0; k + 1 < r.pts.length; k++) {
+    const a = r.pts[k], b = r.pts[k + 1], n = Math.max(1, Math.ceil(len(sub(b, a)) / step));
+    for (let i = 1; i <= n; i++) { pts.push(add(a, mul(sub(b, a), i / n))); bridge.push(r.bridge[k]); }
+  }
+  return { pts, bridge };
+}
+
 /** The part of a way between arclengths s0 and s1, with its per-segment bridge flags. */
-function cut(w: Way, s0: number, s1: number): { pts: P2[]; bridge: boolean[] } {
+function cut(w: Way, s0: number, s1: number): Run {
   if (s1 - s0 < 0.01) return { pts: [], bridge: [] };
   const pts: P2[] = [], bridge: boolean[] = [];
   let s = 0;

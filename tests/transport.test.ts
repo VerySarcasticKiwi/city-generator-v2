@@ -84,7 +84,7 @@ describe("railway", () => {
         }
       }
       expect(crossed.has("local"), tag(p)).toBe(false);
-      for (const x of c.transport.rail!.crossings) expect(x.kind === "level" || x.kind === "overpass").toBe(true);
+      for (const x of c.transport.rail!.crossings) expect(["level", "overpass", "underpass"]).toContain(x.kind);
     }
   });
 

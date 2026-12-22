@@ -73,16 +73,20 @@ interface Bucket {
   seed: number[];
 }
 
-export function buildExtrusionGeometry(buildings: Building[]): { geometry: THREE.BufferGeometry; stats: ExtrusionStats } {
+/** `bases` puts each building on the ground: its floor at `z`, with the walls carried on down to
+ * `low` where the ground falls away under it. */
+export function buildExtrusionGeometry(buildings: Building[], bases?: { z: Float32Array; low: Float32Array }): { geometry: THREE.BufferGeometry; stats: ExtrusionStats } {
   const buckets = new Map<string, Bucket>(EXTRUSION_MATERIALS.map((m) => [m, { pos: [], col: [], uv: [], seed: [] }]));
   const c = new THREE.Color();
   // Per-building random number (0..1) for the night window pattern.
   let seed = 0;
+  /** Height of the ground floor of the building being drawn. */
+  let floor = 0;
   type V = { p: [number, number, number]; uv: [number, number] };
   const tri = (mat: string, a: V, b: V, d: V, color: THREE.Color) => {
     const bk = buckets.get(mat)!;
     for (const v of [a, b, d]) {
-      bk.pos.push(v.p[0], v.p[1], v.p[2]);
+      bk.pos.push(v.p[0], v.p[1], v.p[2] + floor);
       bk.col.push(color.r, color.g, color.b);
       bk.uv.push(v.uv[0], v.uv[1]);
       bk.seed.push(seed);
@@ -140,6 +144,7 @@ export function buildExtrusionGeometry(buildings: Building[]): { geometry: THREE
 
   buildings.forEach((b, i) => {
     seed = (Math.imul(i + 1, 0x9e3779b1) >>> 0) / 4294967296;
+    floor = bases ? bases.z[i] : 0;
     const facade = FACADE_OF[b.kind];
     const [fw, fh] = TILE[facade];
     const wallHex = pick(WALL[b.kind], i);
@@ -150,7 +155,7 @@ export function buildExtrusionGeometry(buildings: Building[]): { geometry: THREE
     for (let k = 0; k < ring.length; k++) perim.push(perim[k] + dist(ring[k], ring[(k + 1) % ring.length]));
     const wv = (p: P2, s: number, z: number): V => ({ p: [p[0], p[1], z], uv: [s / fw, z / fh] });
     c.setHex(wallHex, THREE.SRGBColorSpace);
-    const base = b.baseM ?? 0, ts = b.topScale ?? 1;
+    const base = b.baseM || (bases ? Math.min(0, bases.low[i] - bases.z[i] - 0.3) : 0), ts = b.topScale ?? 1;
     // Tapered walls (stacks, cooling towers) lean in towards the centroid; each face is unrolled
     // flat for its UVs, so the texture keeps its scale on the slope.
     const cen = ts === 1 ? ([0, 0] as P2) : centroidOf(ring);
@@ -258,8 +263,8 @@ export function buildExtrusionGeometry(buildings: Building[]): { geometry: THREE
 }
 
 /** The textured mesh. `material` makes the material for a texture name (see EXTRUSION_MATERIALS). */
-export function buildExtrusion(buildings: Building[], material: (name: string) => THREE.Material): { mesh: THREE.Mesh; stats: ExtrusionStats } {
-  const { geometry, stats } = buildExtrusionGeometry(buildings);
+export function buildExtrusion(buildings: Building[], material: (name: string) => THREE.Material, bases?: { z: Float32Array; low: Float32Array }): { mesh: THREE.Mesh; stats: ExtrusionStats } {
+  const { geometry, stats } = buildExtrusionGeometry(buildings, bases);
   const mesh = new THREE.Mesh(geometry, EXTRUSION_MATERIALS.map(material));
   mesh.castShadow = true;
   mesh.receiveShadow = true;

@@ -2,7 +2,7 @@
  * Click to inspect: what lies under a point of the map, and its facts for the info panel.
  *
  * In 2.5D the click is a ray from the camera: it is walked down from above the tallest building
- * to the ground, and the first building it passes through is the one hit (so a click on a tall
+ * to the ground (which has hills there), and the first building it passes through is the one hit (so a click on a tall
  * building's wall picks that building, not the ground behind it). Where the ray meets no
  * building, the ground point under it is tested against the streets (within their pavement), the
  * landmarks (schools, the hospital, the golf course, the campus...), then named parks. Plain lots,
@@ -55,6 +55,14 @@ const metres = (n: number) => `${n < 10 ? n.toFixed(1).replace(/\.0$/, "") : fmt
 const area = (m2: number) => (m2 >= 10_000 ? `${(m2 / 10_000).toFixed(1)} ha` : `${fmt(m2)} m²`);
 const length = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${fmt(m)} m`);
 
+/** The 2.5D ground as the inspector needs it. */
+export interface InspectRelief {
+  /** Where a ray from above first meets the ground. */
+  hit(origin: readonly [number, number, number], dir: readonly [number, number, number]): readonly [number, number, number];
+  /** Floor height of each building. */
+  base: Float32Array;
+}
+
 export class Inspector {
   private bCells = new Map<string, number[]>();
   private eCells = new Map<string, number[]>();
@@ -88,19 +96,29 @@ export class Inspector {
     return m.get(`${Math.floor(x / CELL)},${Math.floor(y / CELL)}`) ?? [];
   }
 
-  /** What the ray from `origin` along `dir` (world metres, z up) hits first, or null for empty ground. */
-  at(origin: [number, number, number], dir: [number, number, number]): InspectInfo | null {
+  /** What the ray from `origin` along `dir` (world metres, z up) hits first, or null for empty
+   * ground. With `relief` the ground has hills (where a ray meets it) and each building its own
+   * floor height; without, everything stands at 0. */
+  at(origin: [number, number, number], dir: [number, number, number], relief?: InspectRelief): InspectInfo | null {
     if (dir[2] >= 0) return null;
     const tGround = -origin[2] / dir[2];
-    const ground: P2 = [origin[0] + dir[0] * tGround, origin[1] + dir[1] * tGround];
-    const b = this.buildingOnRay(ground, dir);
-    if (b >= 0) return this.building(b);
+    const g = relief ? relief.hit(origin, dir) : ([origin[0] + dir[0] * tGround, origin[1] + dir[1] * tGround, 0] as const);
+    const ground: P2 = [g[0], g[1]];
+    const b = this.buildingOnRay(ground, g[2], dir, relief?.base);
+    if (b >= 0) {
+      const info = this.building(b);
+      if (relief) info.outline.z += relief.base[b];
+      return info;
+    }
     return this.groundAt(ground);
   }
 
   /** The first building along the ray, walking down from above the tallest roof, or -1. */
-  private buildingOnRay(ground: P2, dir: [number, number, number]): number {
+  private buildingOnRay(ground: P2, groundZ: number, dir: [number, number, number], base?: Float32Array): number {
     const bs = this.city.buildings;
+    const floor = (k: number) => (base ? base[k] : 0);
+    let maxTop = this.maxTop;
+    if (base) { maxTop = 0; bs.forEach((b, k) => { maxTop = Math.max(maxTop, base[k] + hitTop(b)); }); }
     // Horizontal shift of the ray per metre of height, back towards the camera (0 looking straight down).
     const sx = dir[0] / dir[2], sy = dir[1] / dir[2];
     const steep = Math.hypot(sx, sy) < 1e-6;
@@ -108,16 +126,17 @@ export class Inspector {
       // From above, the tallest building under the point.
       let best = -1;
       for (const k of this.near(this.bCells, ground[0], ground[1])) {
-        if (pointInRing(ground, bs[k].outer) && (best < 0 || top(bs[k]) > top(bs[best]))) best = k;
+        if (pointInRing(ground, bs[k].outer) && (best < 0 || floor(k) + top(bs[k]) > floor(best) + top(bs[best]))) best = k;
       }
       return best;
     }
     const step = Math.max(0.5, Math.min(2, 1 / Math.hypot(sx, sy)));
-    for (let z = this.maxTop + 1; z >= 0; z -= step) {
-      const p: P2 = [ground[0] + sx * z, ground[1] + sy * z];
+    for (let z = maxTop + 1; z >= groundZ; z -= step) {
+      const p: P2 = [ground[0] + sx * (z - groundZ), ground[1] + sy * (z - groundZ)];
       for (const k of this.near(this.bCells, p[0], p[1])) {
         const b = bs[k];
-        if (z <= hitTop(b) && z >= (b.baseM ?? 0) && pointInRing(p, b.outer)) return k;
+        const up = z - floor(k);
+        if (up <= hitTop(b) && up >= (b.baseM ?? 0) && pointInRing(p, b.outer)) return k;
       }
     }
     return -1;

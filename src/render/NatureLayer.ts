@@ -54,13 +54,11 @@ export function buildParkLayer(parks: ParkFeatures): THREE.Group {
   for (const [color, pos] of beds) group.add(mesh(pos, BED[color]));
   // Playgrounds: wood-chip surfacing with an edge, and the equipment as small coloured blocks.
   const chips: number[] = [], chipsEdge: number[] = [];
-  const kit = new THREE.Group();
   for (const pg of parks.playgrounds ?? []) {
     ribbon([...pg.ring, pg.ring[0]], 0.5, PZ.chipsEdge, chipsEdge);
     fill(pg.ring, PZ.chips, chips);
-    for (const it of pg.items) kit.add(playItem(it.kind, it.ring, it.h));
   }
-  group.add(mesh(chipsEdge, CHIPS_EDGE), mesh(chips, CHIPS), kit);
+  group.add(mesh(chipsEdge, CHIPS_EDGE), mesh(chips, CHIPS));
   const pond: number[] = [], shore: number[] = [];
   for (const ring of parks.ponds) {
     fill(ring, 0.1, pond);
@@ -68,6 +66,21 @@ export function buildParkLayer(parks: ParkFeatures): THREE.Group {
   }
   group.add(mesh(pond, POND), mesh(shore, SHORE));
   return group;
+}
+
+/** Ground height at a point; the flat map lies at 0. */
+export type Ground = (x: number, y: number) => number;
+const LEVEL: Ground = () => 0;
+
+/** The equipment of every playground. */
+export function buildPlaygroundKit(parks: ParkFeatures, ground = LEVEL): THREE.Group {
+  const kit = new THREE.Group();
+  for (const pg of parks.playgrounds ?? []) for (const it of pg.items) {
+    const o = playItem(it.kind, it.ring, it.h);
+    o.position.z = ground(o.position.x, o.position.y);
+    kit.add(o);
+  }
+  return kit;
 }
 
 /** Playground equipment, at true size, in its bright paint. */
@@ -192,7 +205,7 @@ export function treeTriangles(kind: Tree["kind"], level: TreeLod): number {
 }
 
 /** Trunks and crowns for the 2.5D view at one level of detail, in culled tiles. */
-export function buildTreeLayer3d(trees: Tree[], level: TreeLod = "near"): THREE.Group {
+export function buildTreeLayer3d(trees: Tree[], level: TreeLod = "near", ground = LEVEL): THREE.Group {
   const group = new THREE.Group();
   const s = shapes(level);
   const lambert = () => new THREE.MeshLambertMaterial();
@@ -208,7 +221,7 @@ export function buildTreeLayer3d(trees: Tree[], level: TreeLod = "near"): THREE.
       ids.forEach((id, i) => {
         const t = trees[id];
         const trunkH = t.kind === "conifer" ? t.h * 0.2 : t.h - 1.6 * t.r;
-        mat.makeScale(1, 1, Math.max(1.5, trunkH)).setPosition(t.x, t.y, 0);
+        mat.makeScale(1, 1, Math.max(1.5, trunkH)).setPosition(t.x, t.y, ground(t.x, t.y));
         trunk.setMatrixAt(i, mat);
         trunk.setColorAt(i, c.setHex(TRUNK, THREE.SRGBColorSpace));
       });
@@ -219,7 +232,7 @@ export function buildTreeLayer3d(trees: Tree[], level: TreeLod = "near"): THREE.
       const crownR = new THREE.InstancedMesh(s.round, lambert(), round.length);
       round.forEach((id, i) => {
         const t = trees[id];
-        mat.makeScale(t.r, t.r, t.r * 0.85).setPosition(t.x, t.y, t.h - t.r * 0.85);
+        mat.makeScale(t.r, t.r, t.r * 0.85).setPosition(t.x, t.y, ground(t.x, t.y) + t.h - t.r * 0.85);
         crownR.setMatrixAt(i, mat);
         crownR.setColorAt(i, c.setHex(colorOf[id], THREE.SRGBColorSpace));
       });
@@ -229,7 +242,7 @@ export function buildTreeLayer3d(trees: Tree[], level: TreeLod = "near"): THREE.
       const crownC = new THREE.InstancedMesh(s.cone, lambert(), cone.length);
       cone.forEach((id, i) => {
         const t = trees[id];
-        mat.makeScale(t.r, t.r, t.h * 0.85).setPosition(t.x, t.y, t.h * 0.15);
+        mat.makeScale(t.r, t.r, t.h * 0.85).setPosition(t.x, t.y, ground(t.x, t.y) + t.h * 0.15);
         crownC.setMatrixAt(i, mat);
         crownC.setColorAt(i, c.setHex(colorOf[id], THREE.SRGBColorSpace));
       });
@@ -512,7 +525,7 @@ export function buildCampusGround(campus: Campus | null): THREE.Group {
  * half empty, with gaps where plots are still unsold; a few stones are taller monuments. */
 const ROW_M = 3.3, PLOT_M = 1.5;
 const STONE = [0xb8b6b0, 0xa9a7a2, 0xc9c6bf, 0x8f8c88, 0xd6d2ca, 0xa39189];
-export function buildGraveStones(landmarks: Landmark[]): THREE.Group {
+export function buildGraveStones(landmarks: Landmark[], ground = LEVEL): THREE.Group {
   const group = new THREE.Group();
   const geo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0, 0.5);
   const mat = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), z = new THREE.Vector3(0, 0, 1), c = new THREE.Color();
@@ -549,7 +562,7 @@ export function buildGraveStones(landmarks: Landmark[]): THREE.Group {
     const m = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial(), stones.length);
     stones.forEach((st, k) => {
       q.setFromAxisAngle(z, st.a);
-      mat.compose(p.set(st.x, st.y, 0.05), q, s.set(st.w, st.d, st.h));
+      mat.compose(p.set(st.x, st.y, ground(st.x, st.y) + 0.05), q, s.set(st.w, st.d, st.h));
       m.setMatrixAt(k, mat);
       m.setColorAt(k, c.setHex(st.col, THREE.SRGBColorSpace));
     });
@@ -571,7 +584,7 @@ function inside(p: P2, ring: P2[]): boolean {
 
 /** Golf course ground, layered from the rough up (2.5 cm apart, as school grounds): driving
  * range, fairways, the car park, tees, collars and greens, then bunkers and ponds, cart paths on
- * top; and the flagsticks. */
+ * top. */
 const GZ = { rough: 0.03, range: 0.055, fairway: 0.08, parking: 0.08, tee: 0.105, fringe: 0.105, green: 0.13, bunker: 0.155, water: 0.155, path: 0.18 };
 const GOLF: Record<string, number> = {
   rough: 0x86ad66, range: 0xa3cf7a, fairway: 0x9dcf6f, parking: 0x8f9296, tee: 0x93cc6a, fringe: 0x8ac463, green: 0x6cbd55,
@@ -592,16 +605,22 @@ export function buildGolfGround(golf: GolfCourse | null): THREE.Group {
   for (const p of golf.paths) ribbon(p.path, p.widthM / 2, GZ.path, out(p.widthM > 4 ? "drive" : "path"));
   const colour: Record<string, number> = { ...GOLF, shore: SHORE, lip: 0xd2c391, drive: 0x8f9296 };
   for (const [k, pos] of Object.entries(layers)) group.add(mesh(pos, colour[k]));
-  // Flagsticks: a 2.2 m white pole with a small red flag.
+  return group;
+}
+
+/** Flagsticks on the greens: a 2.2 m white pole with a small red flag. */
+export function buildGolfPins(golf: GolfCourse | null, ground = LEVEL): THREE.Group {
+  const group = new THREE.Group();
+  if (!golf) return group;
   const pole: number[] = [], flag: number[] = [];
   for (const [x, y] of golf.pins) {
-    const r = 0.06;
+    const r = 0.06, g = ground(x, y);
     for (let k = 0; k < 4; k++) {
       const a0 = (k / 4) * Math.PI * 2, a1 = ((k + 1) / 4) * Math.PI * 2;
       const p0 = [x + Math.cos(a0) * r, y + Math.sin(a0) * r], p1 = [x + Math.cos(a1) * r, y + Math.sin(a1) * r];
-      pole.push(p0[0], p0[1], 0.13, p1[0], p1[1], 0.13, p1[0], p1[1], 2.2, p0[0], p0[1], 0.13, p1[0], p1[1], 2.2, p0[0], p0[1], 2.2);
+      pole.push(p0[0], p0[1], g + 0.13, p1[0], p1[1], g + 0.13, p1[0], p1[1], g + 2.2, p0[0], p0[1], g + 0.13, p1[0], p1[1], g + 2.2, p0[0], p0[1], g + 2.2);
     }
-    flag.push(x, y, 2.2, x + 0.9, y, 1.95, x, y, 1.7, x, y, 2.2, x, y, 1.7, x + 0.9, y, 1.95);
+    flag.push(x, y, g + 2.2, x + 0.9, y, g + 1.95, x, y, g + 1.7, x, y, g + 2.2, x, y, g + 1.7, x + 0.9, y, g + 1.95);
   }
   const mk = (pos: number[], color: number) => {
     const g = new THREE.BufferGeometry();

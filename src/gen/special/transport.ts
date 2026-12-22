@@ -125,7 +125,7 @@ function crossings(g: RoadGraph, rail: Rail): RoadCrossing[] {
       if (!hit) continue;
       const x = A.x + hit.t * (B.x - A.x), y = A.y + hit.t * (B.y - A.y);
       if (out.some((c) => c.edge === e && M.hypot(c.x - x, c.y - y) < 1)) continue;
-      out.push({ x, y, kind: isLimitedAccess(ed.cls) ? "overpass" : "level", edge: e });
+      out.push({ x, y, z: A.z + hit.t * (B.z - A.z), kind: isLimitedAccess(ed.cls) ? "overpass" : "level", edge: e });
     }
   }
   return out;

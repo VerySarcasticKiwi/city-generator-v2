@@ -23,6 +23,8 @@ export interface Light {
   r: number;
   /** Linear RGB at the centre of the pool. */
   color: [number, number, number];
+  /** Height, where the lamp stands on a bridge (else it lies on the flat map). */
+  z?: number;
 }
 
 /** Warm-white LED (about 3000 K), the common North American retrofit. */
@@ -209,7 +211,7 @@ export function buildLightLayer(lights: Light[]): { mesh: THREE.Mesh; setMinRadi
   g.setIndex([0, 1, 2, 0, 2, 3]);
   const centre = new Float32Array(lights.length * 3), radius = new Float32Array(lights.length), color = new Float32Array(lights.length * 3);
   lights.forEach((l, i) => {
-    centre.set([l.x, l.y, LIGHT_Z], i * 3);
+    centre.set([l.x, l.y, l.z ?? LIGHT_Z], i * 3);
     radius[i] = l.r;
     color.set(l.color, i * 3);
   });
