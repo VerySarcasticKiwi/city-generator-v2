@@ -154,7 +154,7 @@ export class MapView {
     this.labelCanvas.className = "label-layer";
     this.labelCanvas.setAttribute("aria-hidden", "true");
     this.renderer.domElement.after(this.labelCanvas);
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.scene.add(this.cityGroup, this.solid);
     // Light for the 2.5D buildings (flat map layers are unlit). Sun from the south-south-west,
     // 40° up: a mid-afternoon sun at these latitudes.
