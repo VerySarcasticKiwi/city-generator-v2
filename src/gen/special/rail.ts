@@ -7,7 +7,7 @@
  * towns grew around the depot). Local streets never cross the line; arterials cross at grade with
  * signals and highways pass over or under it. */
 
-import { insideOldTown, type OldTown } from "../oldtown";
+import { insideOldTown, nearOldTown, type OldTown } from "../oldtown";
 import type { DensityField } from "../density";
 import type { Terrain } from "../terrain";
 import type { Bounds } from "../types";
@@ -15,7 +15,7 @@ import type { Rng } from "../rng";
 import type { RoadGraph, Pt } from "../roads/graph";
 import { heightAt, isWater, waterSurfaceAt } from "../roads/field";
 import { resample, route, smooth } from "../roads/route";
-import type { P2, Ring } from "../geom";
+import { distToSegment, type P2, type Ring } from "../geom";
 import { M } from "../dmath";
 import { ROAD_SPECS } from "../roads/classes";
 import { highwayCrossings } from "../roads/primary";
@@ -64,6 +64,11 @@ export interface RoadCrossing {
   edge: number;
 }
 
+/** The railway keeps this far outside an old town's walls, clear of the ring road there, m. */
+const OLD_TOWN_CLEAR_M = 50;
+/** Longest stretch of track on a road's pavement: a skewed crossing of a highway takes 100 m. */
+const ALONG_ROAD_MAX_M = 100;
+
 export interface Rail {
   main: RailPoint[];
   sidings: P2[][];
@@ -108,16 +113,36 @@ export function buildRail(t: Terrain, d: DensityField, g: RoadGraph, bounds: Bou
   // It also keeps clear of highway-to-highway crossings, where the cloverleaf's ramps will go.
   const hubs = highwayCrossings(g);
   const nearHub = (x: number, y: number) => hubs.some((c) => M.hypot(c.x - x, c.y - y) < RAIL_HUB_CLEAR_M);
-  const avoid = ot || hubs.length ? (x: number, y: number) => inOld(x, y) || nearHub(x, y) : undefined;
-  const opts = { cellM: 40, maxGrade: RAIL_MAX_GRADE * 1.75, waterCost: 6, densityAvoid: 1.2, avoid, avoidCost: 40 };
-  const leg1 = route(t, d, best!.a, site, W, H, opts);
-  const leg2 = route(t, d, site, best!.b, W, H, opts);
-  let path = smooth(simplify([...leg1, ...leg2.slice(1)], 30), 4);
-  path = resample(path, RAIL_STEP_M);
-  // Ease every curve first, then put the station on the straightest stretch near the planned
-  // site, ease that stretch almost straight, and finally snap the platform length exactly straight
-  // (by then it is off by a metre or two, so the snap adds no kink).
-  path = easeCurves(path, site, 0);
+  // Ground beside a main road can be made to cost more, so the line crosses it squarely.
+  const besideRoads = (dear: number) => (x: number, y: number) => {
+    let c = 1;
+    for (const k of g.edgesNear(x - 70, y - 70, x + 70, y + 70)) {
+      const e = g.edges[k], a = g.nodes[e.a], b = g.nodes[e.b];
+      const dd = distToSegment([x, y], [a.x, a.y], [b.x, b.y]);
+      if (e.cls === "highway" && dd < 70) c = Math.max(c, 1 + 5 * dear);
+      else if (dd < 45) c = Math.max(c, 1 + 3 * dear);
+    }
+    return c;
+  };
+  const lay = (berth: number, cost?: (x: number, y: number) => number): Pt[] => {
+    const avoid = ot || hubs.length ? (x: number, y: number) => (!!ot && nearOldTown(ot, x, y, berth)) || nearHub(x, y) : undefined;
+    const opts = { cellM: 40, maxGrade: RAIL_MAX_GRADE * 1.75, waterCost: 6, densityAvoid: 1.2, avoid, avoidCost: 40, cost };
+    const leg1 = route(t, d, best!.a, site!, W, H, opts);
+    const leg2 = route(t, d, site!, best!.b, W, H, opts);
+    // Ease every curve first, then put the station on the straightest stretch near the planned
+    // site, ease that stretch almost straight, and finally snap the platform length exactly straight
+    // (by then it is off by a metre or two, so the snap adds no kink).
+    return easeCurves(resample(smooth(simplify([...leg1, ...leg2.slice(1)], 30), 4), RAIL_STEP_M), site!, 0);
+  };
+  // Easing the curves can pull the line under a road it follows, or in towards the walls it
+  // rounds. Then it is laid again with a wider berth, and the first line clear of both is kept.
+  const fault = (p: Pt[]) => longestAlongRoad(g, p) + (ot ? RAIL_STEP_M * p.filter((q) => nearOldTown(ot, q.x, q.y, OLD_TOWN_CLEAR_M * 0.7)).length : 0);
+  let path = lay(0), worst = fault(path);
+  for (const [berth, dear] of ot ? [[OLD_TOWN_CLEAR_M, 0.4], [130, 1], [230, 1], [350, 1]] : [[0, 0.4], [0, 1]]) {
+    if (worst <= ALONG_ROAD_MAX_M) break;
+    const again = lay(berth, besideRoads(dear)), f = fault(again);
+    if (f < worst) [path, worst] = [again, f];
+  }
   // A station clear of the roads already laid, looking farther out when the planned ring has none.
   const clash = (p: Pt, u: Pt) => stationClash(g, t, p, u, centre);
   let stop = straightestNear(path, centre, site, t, r0, r1, inOld, clash);
@@ -135,6 +160,23 @@ export function buildRail(t: Terrain, d: DensityField, g: RoadGraph, bounds: Bou
   const station = stop.score < 1000 ? buildStation(main, stop.p, centre) : null;
   const { sidings, yard } = buildYard(main, stop.p, centre, W, H, rng);
   return { main, sidings, station, yard, crossings: [] };
+}
+
+/** Longest stretch of a line that lies on the pavement of a road running the same way, m. */
+function longestAlongRoad(g: RoadGraph, path: Pt[]): number {
+  let run = 0, longest = 0;
+  for (let i = 0; i + 1 < path.length; i++) {
+    const a = path[i], b = path[i + 1], L = M.hypot(b.x - a.x, b.y - a.y) || 1;
+    const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
+    const on = g.edgesNear(x - 20, y - 20, x + 20, y + 20).some((k) => {
+      const e = g.edges[k], p = g.nodes[e.a], q = g.nodes[e.b], l = M.hypot(q.x - p.x, q.y - p.y) || 1;
+      return Math.abs((b.x - a.x) * (q.x - p.x) + (b.y - a.y) * (q.y - p.y)) / (L * l) > 0.9
+        && distToSegment([x, y], [p.x, p.y], [q.x, q.y]) < ROAD_SPECS[e.cls].pavementM / 2 + 2;
+    });
+    run = on ? run + L : 0;
+    longest = Math.max(longest, run);
+  }
+  return longest;
 }
 
 /** Where a ray from p at angle phi leaves the map (inset 1 m). */

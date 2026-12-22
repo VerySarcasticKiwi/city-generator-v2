@@ -56,7 +56,7 @@ export function buildPrimaryRoads(t: Terrain, d: DensityField, bounds: Bounds, p
   if (ot) ringOldTown(ctx, ot);
   ctx.g = dropAlongHighways(ctx.g);
   let g = dropAlongHighways(connectCentres(ctx));
-  g = keepMainComponent(dropLongBridges(g, d.centres), ctx);
+  g = keepMainComponent(dropLongBridges(g, d.centres, longBridge(params.population)), ctx);
   // Roads run on to each centre, which may be a dead end by design (centres in an old town are
   // reached by its lanes instead).
   const keep = d.centres.filter((c) => !ot || !insideOldTown(ot, c.x, c.y));
@@ -530,12 +530,13 @@ export function dropAlongHighways(g: RoadGraph): RoadGraph {
   return drop.size ? filterEdges(g, (k) => !drop.has(k)) : g;
 }
 
-/** Longest run of an arterial over water, m. A longer one follows the river instead of crossing it. */
-const LONG_BRIDGE_M = 550;
+/** Longest run of an arterial over water, m: 550 in a town of 10,000 or more, less in a smaller
+ * one, which could not pay for it. A longer run also tends to follow the river, not cross it. */
+const longBridge = (population: number): number => Math.min(550, 150 + 4 * Math.sqrt(population));
 
 /** Takes out arterials that run along a river or a shore on an endless bridge, where hardly
  * anything depends on them. */
-function dropLongBridges(g: RoadGraph, centres: Pt[]): RoadGraph {
+function dropLongBridges(g: RoadGraph, centres: Pt[], limitM: number): RoadGraph {
   const over = (k: number) => g.edges[k].bridge && g.edges[k].cls === "arterial";
   const seen = new Set<number>();
   let out = g;
@@ -556,7 +557,7 @@ function dropLongBridges(g: RoadGraph, centres: Pt[]): RoadGraph {
       length += M.hypot(g.nodes[e.a].x - g.nodes[e.b].x, g.nodes[e.a].y - g.nodes[e.b].y);
       for (const n of [e.a, e.b]) if (g.adj[n].length === 2) for (const k of g.adj[n]) if (over(k) && !seen.has(k)) { seen.add(k); run.push(k); }
     }
-    if (length <= LONG_BRIDGE_M) return;
+    if (length <= limitM) return;
     const ids = new Set(run.map((k) => `${g.nodes[g.edges[k].a].x},${g.nodes[g.edges[k].a].y},${g.nodes[g.edges[k].b].x},${g.nodes[g.edges[k].b].y}`));
     const cut = filterEdges(out, (k) => { const A = out.nodes[out.edges[k].a], B = out.nodes[out.edges[k].b]; return !ids.has(`${A.x},${A.y},${B.x},${B.y}`); });
     const a = reached(out), b = reached(cut);

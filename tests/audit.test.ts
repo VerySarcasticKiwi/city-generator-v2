@@ -1,16 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { generateCity } from "../src/gen/pipeline";
 import { DEFAULT_PARAMS, normalizeParams } from "../src/params";
-import { AUDIT_CASES, EXTREME_CASES, auditCity, auditParams, type FindingKind } from "../tools/audit";
+import { AUDIT_CASES, EXTREME_CASES, SWEEP_CASES, auditCity, auditParams, type FindingKind } from "../tools/audit";
 
 /** Layout faults found in K's 5-city review (2026-12-18), checked on those five cities and on
  * extra seeds spread over the sliders. Each kind is enforced once its fix has landed. Run
  * `SEEDS=40 npx tsx tools/audit.ts` for a wider sweep. */
 const ENFORCED: FindingKind[] = ["roadThroughStation", "buildingOnRoad", "deadEndNearMiss", "highwayOverSea", "highwayJunction", "downtownTooBig", "downtownLabelOff", "buildingInWater", "missingMall", "emptyPocket", "bareIndustry", "noHomes", "crowdedHouse", "crowdedFlat",
-  "towerTooTall", "deadCentre", "centresTooClose", "sameName", "roadUnderHighway", "beachOnRoad", "noInterchange", "looseArterials"];
+  "towerTooTall", "deadCentre", "centresTooClose", "sameName", "roadUnderHighway", "railOnRoad", "beachOnRoad", "noInterchange", "looseArterials"];
 
 const cities = [
   ...AUDIT_CASES.map((c) => ({ ...c })),
+  ...SWEEP_CASES.map((c) => ({ ...c })),
   ...Array.from({ length: 5 }, (_, i) => auditParams(100 + i)),
 ] as Record<string, unknown>[];
 

@@ -134,6 +134,7 @@ export function buildLocalStreets(
     if (r < 0.5) organicZones.push(ZONE.resLow);
     growSuburbs(ctx, organicZones, 0.12 + 0.4 * r);
   }
+  growPockets(ctx, 0.12 + 0.4 * r);
   joinDangles(ctx);
   let g = dropAlongHighways(ctx.g);
   if (limits.near) g = trimNear(g, limits.near);
@@ -347,6 +348,25 @@ function growSuburbs(ctx: Ctx, zones: number[], pConnect: number): void {
   runAgents(ctx, queue, zoneOk, drift, pConnect, budget);
   // Pockets the entrances never reached (behind commercial strips on the arterials, or deep inside
   // a large superblock) get streets grown in from the nearest street.
+  for (let round = 0; round < 4 && budget.left > 0; round++) {
+    const seeds = voidSeeds(ctx, zoneOk);
+    if (!seeds.length) break;
+    runAgents(ctx, seeds, zoneOk, drift, pConnect, budget);
+  }
+}
+
+/** Zones whose streets come close enough together that land beyond VOID_M of one was missed.
+ * (Industrial blocks are 300 × 400 m, so their middles always are.) */
+const POCKET_ZONES: number[] = [ZONE.mixed, ZONE.resHigh, ZONE.resLow, ZONE.suburban, ZONE.commercial];
+
+/** A mixed pocket behind a railway yard or a highway may have too little of any one district for
+ * its grid or its curving streets to start. Whatever of it is still far from a street gets some
+ * grown in, across all the districts there, instead of being given up as open country. */
+function growPockets(ctx: Ctx, pConnect: number): void {
+  const { t, z, rng } = ctx;
+  const drift = new Noise2D(rng);
+  const zoneOk = (p: Pt) => p.x > 0 && p.y > 0 && p.x < ctx.W && p.y < ctx.H && !ctx.inOld(p) && POCKET_ZONES.includes(z.zone[cellIndex(t, p.x, p.y)]) && !isWater(t, p.x, p.y);
+  const budget = { left: 10_000 };
   for (let round = 0; round < 4 && budget.left > 0; round++) {
     const seeds = voidSeeds(ctx, zoneOk);
     if (!seeds.length) break;

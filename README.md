@@ -134,7 +134,9 @@ The reference cities are 5 × 5 km extracts around downtown Boulder CO, Santa Ba
 - a downtown too big for the population, or its label away from the centre;
 - highways meeting without an interchange, bare industrial parks, and big towns without a mall.
 
-`tests/audit.test.ts` runs it on those five cities and five more seeds, and fails on every fault kind whose fix has landed. For a wider sweep run `SEEDS=40 npm run audit`, or `CASES=1 npm run audit` for the five review cities.
+The full review of 22 December 2026 added more: people without homes or packed into one house or flat, towers in small towns, extra centres that are empty or too close together, streets or the railway running along under another road, beaches on roads, highways with no exit, loose arterial ends, and neighbouring streets with one name.
+
+`tests/audit.test.ts` runs it on those five cities, three from a sweep of 106 random settings, five more seeds and six corners of the sliders, and fails on every fault kind whose fix has landed. For a wider sweep run `SEEDS=40 npm run audit`, or `CASES=1 npm run audit` for the five review cities.
 
 ## Units
 

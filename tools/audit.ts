@@ -37,7 +37,7 @@ export type FindingKind =
   | "emptyPocket" | "highwayOverSea" | "roadThroughStation" | "buildingOnRoad" | "buildingInWater"
   | "deadEndNearMiss" | "downtownTooBig" | "downtownLabelOff" | "highwayJunction" | "bareIndustry" | "missingMall"
   | "noHomes" | "crowdedHouse" | "crowdedFlat" | "towerTooTall" | "deadCentre" | "centresTooClose"
-  | "roadUnderHighway" | "beachOnRoad" | "noInterchange" | "looseArterials" | "sameName";
+  | "roadUnderHighway" | "railOnRoad" | "beachOnRoad" | "noInterchange" | "looseArterials" | "sameName";
 
 /** Built-up zones every part of which should be laid out in blocks. */
 const BUILT = new Set<number>([ZONE.cbd, ZONE.mixed, ZONE.resHigh, ZONE.resLow, ZONE.suburban, ZONE.commercial, ZONE.industrial]);
@@ -261,8 +261,9 @@ export function auditCity(c: City): Finding[] {
   }
 
   // --- Landmarks a big town should have ---
-  // (A town just past the mall threshold may have no block big enough; from 35,000 one is expected.)
-  if (c.params.population >= MALL_MIN_POPULATION + 10_000 && allows(c.params, "mall") && !c.landmarks.some((l) => l.kind === "mall")) {
+  // (A town just past the mall threshold may have no block big enough; from 35,000 one is expected.
+  // Where more than 10,000 people live on every km², as in Manhattan, there is no room for one.)
+  if (c.params.population >= MALL_MIN_POPULATION + 10_000 && c.params.population / c.params.areaKm2 <= 10_000 && allows(c.params, "mall") && !c.landmarks.some((l) => l.kind === "mall")) {
     const cen = c.density.centres[0];
     add("missingMall", [cen.x, cen.y], `no mall for ${c.params.population.toLocaleString("en-US")} people`);
   }
@@ -324,6 +325,22 @@ export function auditCity(c: City): Finding[] {
     }
   });
 
+  // --- Railway laid along a street (a skewed crossing of a highway is up to 100 m long) ---
+  if (c.transport.rail) {
+    const m = c.transport.rail.main;
+    let run = 0;
+    for (let i = 0; i + 1 < m.length; i++) {
+      const a: Pt = [m[i].x, m[i].y], b: Pt = [m[i + 1].x, m[i + 1].y], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const mid: Pt = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      const on = near(mid[0], mid[1]).some((k) => {
+        const p = P(E[k].a), q = P(E[k].b), l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+        return !E[k].bridge && Math.abs((b[0] - a[0]) * (q[0] - p[0]) + (b[1] - a[1]) * (q[1] - p[1])) / (L * l) > 0.9 && distToSegment(mid, p, q) < half(k) + 2;
+      });
+      run = on ? run + L : 0;
+      if (run > 120) { add("railOnRoad", mid, "the railway runs along a road"); break; }
+    }
+  }
+
   // --- Beaches under roads ---
   for (const beach of c.waterfront.beaches) {
     const r = beach.ring as Pt[];
@@ -335,7 +352,8 @@ export function auditCity(c: City): Finding[] {
   }
 
   // --- Highways with a way off, arterials that lead somewhere ---
-  if (E.some((e) => e.cls === "highway") && !c.interchanges.length) {
+  // (On a map under 1.8 km across the nearest exit may well lie beyond its edge.)
+  if (E.some((e) => e.cls === "highway") && !c.interchanges.length && Math.min(W, H) >= 1800) {
     const cen = c.density.centres[0];
     add("noInterchange", [cen.x, cen.y], "a highway through town with no exit");
   }
@@ -364,6 +382,14 @@ export const AUDIT_CASES = [
   { seed: 55, water: "none", population: 5_000, areaKm2: 4, gridRegularity: 0.95, sprawl: 0.2, maxFloors: 6, terrainRoughness: 0.05 },
   { seed: 9901, water: "river", population: 60_000, areaKm2: 30, terrainRoughness: 0.9, industrialShare: 0.2, sprawl: 0.9, style: "european", maxFloors: 20 },
   { seed: 27182, water: "coast", population: 35_000, areaKm2: 20, densityFalloff: 0.9, centres: 3, greenShare: 0.05, gridRegularity: 0.4, maxFloors: 30 },
+] as const;
+
+/** Cities a sweep of 106 random settings (22 December 2026) found faults in: extra centres among
+ * farmland and in a hillside park, and a railway under the ring road of an old town. */
+export const SWEEP_CASES = [
+  { seed: 2674683810, water: "coast", population: 16_000, areaKm2: 12, densityFalloff: 1, centres: 2, terrainRoughness: 0.3, gridRegularity: 0.05, sprawl: 0.2, greenShare: 0.15, industrialShare: 0.07, maxFloors: 26 },
+  { seed: 1590978328, water: "lake", population: 16_000, areaKm2: 7, densityFalloff: 0.3, centres: 3, terrainRoughness: 0.85, gridRegularity: 0.7, sprawl: 0.9, greenShare: 0.21, industrialShare: 0.02, maxFloors: 52 },
+  { seed: 2038909728, water: "coast", population: 61_000, areaKm2: 46, densityFalloff: 0.05, centres: 2, terrainRoughness: 0.45, gridRegularity: 0.4, sprawl: 0.25, greenShare: 0.19, industrialShare: 0.13, maxFloors: 4, style: "european" },
 ] as const;
 
 /** Corners of the sliders: far more people than fit, far more land than people, tiny towns. */

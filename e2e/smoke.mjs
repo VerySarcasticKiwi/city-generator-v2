@@ -356,7 +356,8 @@ try {
     m.setView({ ...m.view, cx: x, cy: y, mpp: 0.6 });
     m.renderer.render(m.scene, m.camera);
     const V = m.camera.position.constructor;
-    const v = new V(x, y, b.heightM - 0.5).project(m.camera);
+    // (The building stands on the ground's height there.)
+    const v = new V(x, y, m.heightAt(x, y) + b.heightM * 0.9).project(m.camera);
     const r = m.renderer.domElement.getBoundingClientRect();
     return { px: r.left + ((v.x + 1) / 2) * r.width, py: r.top + ((1 - v.y) / 2) * r.height, kind: b.kind };
   });
