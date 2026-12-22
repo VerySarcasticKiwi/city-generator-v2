@@ -12,7 +12,7 @@ import type { Polygon } from "./clip";
 import type { Rng } from "./rng";
 import type { Block } from "./blocks";
 import { ZONE } from "./zoning";
-import { clipHalfPlane, distToSegment, obb, openRing, ringArea, ringCentroid, type P2, type Ring } from "./geom";
+import { boundsOf, clipHalfPlane, distToSegment, obb, openRing, ringArea, ringCentroid, type P2, type Ring } from "./geom";
 import { M } from "./dmath";
 import { pointInRing } from "./buildings";
 
@@ -79,8 +79,7 @@ export function buildParcels(
       if (b.frontage[i]) streetEdges.push([p, b.outer[(i + 1) % b.outer.length]]);
     });
     if (!streetEdges.length) continue; // only reached from a highway: no lots
-    const frontage = (poly: Ring[]) => frontageOf(poly[0], streetEdges);
-    const emit = (poly: Ring[], parentZone: number) => {
+    const emit = (poly: Ring[], parentZone: number, sides: [P2, P2][]) => {
       const c = where(poly[0]);
       let zone = zoneAt(c[0], c[1]);
       // A lot cut by a neighbouring district's rule that is too small for its own zone keeps the
@@ -93,20 +92,23 @@ export function buildParcels(
       // real towns, rather than drawn as one giant lot.
       const rule = ruleAt(zone, c[0], c[1]);
       if (rule && areaM2 > VACANT_FACTOR * rule.maxAreaM2) return;
-      const street = streetSides(poly[0], streetEdges);
+      const street = streetSides(poly[0], sides);
       const frontageM = street.reduce((s, [p, q]) => s + M.hypot(q[0] - p[0], q[1] - p[1]), 0);
       // (Slivers left as holes by the clipper are dropped: a hole needs real area.)
       out.push({ outer: poly[0], holes: poly.slice(1).filter((h) => h.length >= 3 && Math.abs(ringArea(h)) > 1), zone, areaM2, frontageM, street, block: b.id });
     };
-    const split = (poly: Ring[], level: number, parentZone: number): void => {
+    // Each piece only looks at the street sides that touch it: a big park block has hundreds.
+    const split = (poly: Ring[], level: number, parentZone: number, sides: [P2, P2][]): void => {
       const c = where(poly[0]);
       const zone = zoneAt(c[0], c[1]);
       const rule = ruleAt(zone, c[0], c[1]);
       const area = areaOf(poly);
-      if (!rule || area <= rule.maxAreaM2 || level >= MAX_LEVEL) return emit(poly, parentZone);
+      const near = touching(poly[0], sides);
+      if (!rule || area <= rule.maxAreaM2 || level >= MAX_LEVEL) return emit(poly, parentZone, near);
+      const frontage = (piece: Ring[]) => frontageOf(piece[0], near);
       // Too deep for one row of lots: cut the back land off parallel to the street. Back pieces
       // with frontage on another street are divided in turn; the rest stays vacant.
-      const side = longestStreetEdge(poly[0], streetEdges);
+      const side = longestStreetEdge(poly[0], near);
       if (side) {
         const [a, u] = side;
         const inward: P2 = [-u[1], u[0]];
@@ -116,8 +118,8 @@ export function buildParcels(
           const o: P2 = [a[0] + inward[0] * rule.maxDepthM, a[1] + inward[1] * rule.maxDepthM];
           const front = cut(poly, o, [-inward[0], -inward[1]]), back = cut(poly, o, inward);
           if (front.length && back.length && front.every((k) => frontage(k) >= MIN_FRONTAGE_M)) {
-            for (const k of front) split(k, level + 1, zone);
-            for (const k of back) if (frontage(k) >= MIN_FRONTAGE_M) split(k, level + 1, zone);
+            for (const k of front) split(k, level + 1, zone, near);
+            for (const k of back) if (frontage(k) >= MIN_FRONTAGE_M) split(k, level + 1, zone, near);
             return;
           }
         }
@@ -136,13 +138,13 @@ export function buildParcels(
           const kids = [...cut(poly, o, dir), ...cut(poly, o, [-dir[0], -dir[1]])];
           if (kids.length < 2) continue;
           if (kids.some((k) => areaOf(k) < rule.minAreaM2 || frontage(k) < MIN_FRONTAGE_M)) continue;
-          for (const k of kids) split(k, level + 1, zone);
+          for (const k of kids) split(k, level + 1, zone, near);
           return;
         }
       }
-      emit(poly, zone);
+      emit(poly, zone, near);
     };
-    split([b.outer, ...b.holes], 0, ZONE.none);
+    split([b.outer, ...b.holes], 0, ZONE.none, streetEdges);
   }
   return out;
 }
@@ -223,6 +225,13 @@ function crossings(r: Ring, o: P2, n: P2): number {
   return c;
 }
 
+/** The street sides whose bounding boxes meet the ring's: the only ones its edges can lie on. */
+function touching(r: Ring, streetEdges: [P2, P2][]): [P2, P2][] {
+  const m = 2 * ON_EDGE_M, [x0, y0, x1, y1] = boundsOf(r);
+  return streetEdges.filter(([p, q]) =>
+    Math.max(p[0], q[0]) > x0 - m && Math.min(p[0], q[0]) < x1 + m && Math.max(p[1], q[1]) > y0 - m && Math.min(p[1], q[1]) < y1 + m);
+}
+
 /** Boundary length lying on the block's street sides. */
 export function frontageOf(r: Ring, streetEdges: [P2, P2][]): number {
   return streetSides(r, streetEdges).reduce((s, [a, b]) => s + M.hypot(b[0] - a[0], b[1] - a[1]), 0);
@@ -230,11 +239,15 @@ export function frontageOf(r: Ring, streetEdges: [P2, P2][]): number {
 
 /** The ring's edges that lie on the block's street sides. */
 export function streetSides(r: Ring, streetEdges: [P2, P2][]): [P2, P2][] {
+  const m = 2 * ON_EDGE_M;
   const out: [P2, P2][] = [];
   for (let i = 0; i < r.length; i++) {
     const a = r[i], b = r[(i + 1) % r.length];
     const mid: P2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     for (const [p, q] of streetEdges) {
+      // Off the side's box: too far (the exact test is below).
+      const x = mid[0], y = mid[1];
+      if ((x < p[0] - m && x < q[0] - m) || (x > p[0] + m && x > q[0] + m) || (y < p[1] - m && y < q[1] - m) || (y > p[1] + m && y > q[1] + m)) continue;
       if (distToSegment(mid, p, q) < ON_EDGE_M && distToSegment(a, p, q) < ON_EDGE_M && distToSegment(b, p, q) < ON_EDGE_M) {
         out.push([a, b]);
         break;

@@ -206,11 +206,9 @@ export function pow(x: number, y: number): number {
 
 /* ---------------- hypot ---------------- */
 
-export function hypot(...v: number[]): number {
-  if (v.length === 2) return Math.sqrt(v[0] * v[0] + v[1] * v[1]);
-  let s = 0;
-  for (const a of v) s += a * a;
-  return Math.sqrt(s);
+/** Two or three sides (no rest parameter: this is the generator's most called function). */
+export function hypot(a: number, b: number, c = 0): number {
+  return Math.sqrt(a * a + b * b + c * c);
 }
 
 /** Drop-in replacement for the engine-dependent parts of Math. */

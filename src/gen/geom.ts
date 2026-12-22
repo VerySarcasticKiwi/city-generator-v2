@@ -127,6 +127,61 @@ export function distToSegment(p: P2, a: P2, b: P2): number {
   return M.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
 }
 
+/** [x0, y0, x1, y1] of some points. */
+export function boundsOf(r: P2[]): [number, number, number, number] {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const p of r) {
+    if (p[0] < x0) x0 = p[0];
+    if (p[0] > x1) x1 = p[0];
+    if (p[1] < y0) y0 = p[1];
+    if (p[1] > y1) y1 = p[1];
+  }
+  return [x0, y0, x1, y1];
+}
+
+/** Squared distance from (px, py) to the segment (ax, ay)-(bx, by). */
+export function segDist2(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const dx = bx - ax, dy = by - ay;
+  const L2 = dx * dx + dy * dy;
+  let t = L2 ? ((px - ax) * dx + (py - ay) * dy) / L2 : 0;
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  const ex = px - ax - t * dx, ey = py - ay - t * dy;
+  return ex * ex + ey * ey;
+}
+
+/** Distance from a point to the nearest side of a closed ring. */
+export function distToRing(p: P2, r: Ring): number {
+  let d = Infinity;
+  const px = p[0], py = p[1];
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+    const d2 = segDist2(px, py, r[j][0], r[j][1], r[i][0], r[i][1]);
+    if (d2 < d) d = d2;
+  }
+  return Math.sqrt(d);
+}
+
+/** Whether a point lies nearer than `m` to a ring's sides (stops at the first one that does). */
+export function nearerThan(p: P2, r: Ring, m: number): boolean {
+  const px = p[0], py = p[1], m2 = m * m;
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+    const a = r[j], b = r[i];
+    if ((a[0] < px - m && b[0] < px - m) || (a[0] > px + m && b[0] > px + m) || (a[1] < py - m && b[1] < py - m) || (a[1] > py + m && b[1] > py + m)) continue;
+    if (segDist2(px, py, a[0], a[1], b[0], b[1]) < m2) return true;
+  }
+  return false;
+}
+
+/** Distance from a point to the nearest part of an open line. */
+export function distToLine(p: P2, line: P2[]): number {
+  let d = Infinity;
+  const px = p[0], py = p[1];
+  for (let i = 0; i + 1 < line.length; i++) {
+    const d2 = segDist2(px, py, line[i][0], line[i][1], line[i + 1][0], line[i + 1][1]);
+    if (d2 < d) d = d2;
+  }
+  return Math.sqrt(d);
+}
+
 /** Regular polygon approximating a circle, counter-clockwise. The vertices sit slightly outside
  * the circle so the polygon contains it. */
 export function disc(c: P2, r: number, n = 12): Ring {

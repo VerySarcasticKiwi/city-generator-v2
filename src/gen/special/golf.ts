@@ -26,7 +26,7 @@ import type { RoadGraph } from "../roads/graph";
 import { extractFaces } from "../roads/faces";
 import { cellIndex, heightAt } from "../roads/field";
 import { ROAD_SPECS } from "../roads/classes";
-import { distToSegment, obb, ringArea, ringCentroid, type P2, type Ring } from "../geom";
+import { distToLine, distToRing, distToSegment, obb, ringArea, ringCentroid, segDist2, type P2, type Ring } from "../geom";
 import { Noise2D } from "../noise";
 import type { Tree } from "./parks";
 import { HOME_ZONES, faceLand, primaryEdgeIndex, trimTo } from "./campus";
@@ -229,7 +229,7 @@ class Field {
     this.hole = new Float32Array(this.cols * this.rows).fill(1e9);
     for (let j = 0; j < this.rows; j++) for (let i = 0; i < this.cols; i++) {
       const p: P2 = [this.x0 + i * GRID_M, this.y0 + j * GRID_M];
-      this.edge[j * this.cols + i] = pointInRing(p, site) ? ringDistance(p, site) : -1;
+      this.edge[j * this.cols + i] = pointInRing(p, site) ? distToRing(p, site) : -1;
     }
   }
   private k(p: P2): number {
@@ -238,14 +238,28 @@ class Field {
   }
   edgeAt(p: P2): number { const k = this.k(p); return k < 0 ? -1 : this.edge[k]; }
   holeAt(p: P2): number { const k = this.k(p); return k < 0 ? 0 : this.hole[k]; }
+  /** Room for a green in the cell at p, or in one beside it when p is near a cell border. */
+  roomNear(p: P2, edge: number, apart: number): boolean {
+    for (const dx of [-0.01, 0.01]) for (const dy of [-0.01, 0.01]) {
+      const k = this.k([p[0] + dx, p[1] + dy]);
+      if (k >= 0 && this.edge[k] >= edge && this.hole[k] >= apart) return true;
+    }
+    return false;
+  }
   addLine(line: P2[], into = this.hole): void {
     const pad = 70;
     const xs = line.map((p) => p[0]), ys = line.map((p) => p[1]);
     const i0 = Math.max(0, Math.floor((Math.min(...xs) - pad - this.x0) / GRID_M)), i1 = Math.min(this.cols - 1, Math.ceil((Math.max(...xs) + pad - this.x0) / GRID_M));
     const j0 = Math.max(0, Math.floor((Math.min(...ys) - pad - this.y0) / GRID_M)), j1 = Math.min(this.rows - 1, Math.ceil((Math.max(...ys) + pad - this.y0) / GRID_M));
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-      const d = lineDistance([this.x0 + i * GRID_M, this.y0 + j * GRID_M], line);
-      const k = j * this.cols + i;
+      const px = this.x0 + i * GRID_M, py = this.y0 + j * GRID_M, k = j * this.cols + i;
+      if (this.edge[k] < 0) continue; // outside the site: never read
+      let d2 = Infinity;
+      for (let q = 0; q + 1 < line.length; q++) {
+        const e = segDist2(px, py, line[q][0], line[q][1], line[q + 1][0], line[q + 1][1]);
+        if (e < d2) d2 = e;
+      }
+      const d = Math.sqrt(d2);
       if (d < into[k]) into[k] = d;
     }
   }
@@ -356,6 +370,7 @@ function routeNine(field: Field, K: P2, start: Float32Array, card: (3 | 4 | 5)[]
   const wrap = (a: number) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
   interface State { out: Routed[]; hole: Float32Array; rank: number; phi: number }
   let beam: State[] = [{ out: [], hole: start.slice(), rank: 0, phi: theta0 }];
+  const cells = usableCells(field, K, side);
   const BEAM = 10, CHILDREN = 5;
   for (let h = 0; h < 9; h++) {
     const home = h === 8;
@@ -385,7 +400,10 @@ function routeNine(field: Field, K: P2, start: Float32Array, card: (3 | 4 | 5)[]
           for (const f of [0.1, 0.5, 0.9]) {
             const L = lo + (hi - lo) * f;
             for (const bend of par === 3 ? [-0.06, 0.06] : [-0.55, -0.3, 0, 0.3, 0.55]) {
-              const line = holeLine(T, heading, L, bend + rng.range(-0.05, 0.05));
+              const turned = bend + rng.range(-0.05, 0.05);
+              // The green first: most candidates fail there, which saves drawing the whole hole.
+              if (!clearOf(field, holeEnd(T, heading, L, turned), K, side)) continue;
+              const line = holeLine(T, heading, L, turned);
               const tight = fits(field, line, K, L, side);
               if (tight < 0) continue;
               const G = line[line.length - 1];
@@ -415,7 +433,7 @@ function routeNine(field: Field, K: P2, start: Float32Array, card: (3 | 4 | 5)[]
         const hole = st.hole.slice();
         field.addLine(c.r.line, hole);
         const out = [...st.out, c.r];
-        next.push({ out, hole, phi: c.phi, rank: freeArea(field, hole, K, side) + 70 * out.reduce((s, r) => s + r.len, 0) - 20_000 * (home ? 0 : c.off) + rng.range(0, 500) });
+        next.push({ out, hole, phi: c.phi, rank: freeArea(hole, cells) + 70 * out.reduce((s, r) => s + r.len, 0) - 20_000 * (home ? 0 : c.off) + rng.range(0, 500) });
       }
     }
     if (!next.length) return beam[0].out;
@@ -431,17 +449,24 @@ function parsToTry(par: 3 | 4 | 5, home: boolean): (3 | 4 | 5)[] {
   return home ? [...down, ...([5, 4, 3] as const).filter((p) => p > par)] : [...down];
 }
 
-/** Open land a further hole could use: cells clear of the edge, the holes and the clubhouse, m². */
-function freeArea(field: Field, hole: Float32Array, K: P2, side: (p: P2) => number): number {
+/** Open land a further hole could use: usable cells clear of the holes so far, m². */
+function freeArea(hole: Float32Array, cells: Int32Array): number {
   let n = 0;
+  for (const k of cells) if (hole[k] >= APART_M) n++;
+  return n * GRID_M * GRID_M;
+}
+
+/** The cells a nine may use at all: clear of the site edge and the clubhouse, on its own half. */
+function usableCells(field: Field, K: P2, side: (p: P2) => number): Int32Array {
+  const out: number[] = [];
   for (let j = 0; j < field.rows; j++) for (let i = 0; i < field.cols; i++) {
     const k = j * field.cols + i;
-    if (field.edge[k] < EDGE_M || hole[k] < APART_M) continue;
+    if (field.edge[k] < EDGE_M) continue;
     const x = field.x0 + i * GRID_M - K[0], y = field.y0 + j * GRID_M - K[1];
     if (x * x + y * y < CLUB_CLEAR_M * CLUB_CLEAR_M || side([x + K[0], y + K[1]]) < 0) continue;
-    n++;
+    out.push(k);
   }
-  return n * GRID_M * GRID_M;
+  return Int32Array.from(out);
 }
 
 /** A hole's centreline: a quadratic curve from the tee bending through `bend` (radians) at 58% of
@@ -455,6 +480,19 @@ function holeLine(T: P2, heading: number, L: number, bend: number): P2[] {
     const t = k / n, u = 1 - t;
     return [u * u * T[0] + 2 * u * t * B[0] + t * t * G[0], u * u * T[1] + 2 * u * t * B[1] + t * t * G[1]] as P2;
   });
+}
+
+/** The last point of holeLine: the middle of the green. */
+function holeEnd(T: P2, heading: number, L: number, bend: number): P2 {
+  const a = 0.58 * L;
+  return [T[0] + M.cos(heading) * a + M.cos(heading + bend) * (L - a), T[1] + M.sin(heading) * a + M.sin(heading + bend) * (L - a)];
+}
+
+/** Whether a green at p has room (a quick test, slightly loose; `fits` decides). */
+function clearOf(field: Field, p: P2, K: P2, side: (p: P2) => number): boolean {
+  const kx = p[0] - K[0], ky = p[1] - K[1];
+  return kx * kx + ky * ky > (CLUB_CLEAR_M - 1) * (CLUB_CLEAR_M - 1) && side(p) > -1
+    && field.roomNear(p, EDGE_END_M, APART_M);
 }
 
 /** Whether a hole's centreline keeps its clearances; if so, how much room it leaves on average
@@ -489,7 +527,7 @@ export function layOutGolf(site: Ring, holes: 18 | 9, centre: P2, onRoad: (p: P2
   const lines = routed.map((r) => r.line);
   const otherDist = (p: P2, own: number) => {
     let d = Infinity;
-    lines.forEach((l, k) => { if (k !== own) d = Math.min(d, lineDistance(p, l)); });
+    lines.forEach((l, k) => { if (k !== own) d = Math.min(d, distToLine(p, l)); });
     return d;
   };
   // Hole geometry.
@@ -532,14 +570,14 @@ export function layOutGolf(site: Ring, holes: 18 | 9, centre: P2, onRoad: (p: P2
         rot = M.atan2(d[1], d[0]); ownClear = 16;
       }
       const ring = blob(c, ra, rb, rot, 0.12, rng);
-      const ok = ring.every((q) => field.edgeAt(q) >= 10 && otherDist(q, k) >= 28 && (ownClear < 0 || lineDistance(q, r.line) >= ownClear) && M.hypot(q[0] - club.K[0], q[1] - club.K[1]) > 90)
+      const ok = ring.every((q) => field.edgeAt(q) >= 10 && otherDist(q, k) >= 28 && (ownClear < 0 || distToLine(q, r.line) >= ownClear) && M.hypot(q[0] - club.K[0], q[1] - club.K[1]) > 90)
         && ponds.every((o) => M.hypot(o.c[0] - c[0], o.c[1] - c[1]) > o.r + Math.max(ra, rb) + 12);
       if (!ok) continue;
       ponds.push({ c, r: Math.max(ra, rb), ring });
       break;
     }
   }
-  const inPond = (p: P2, clear: number) => ponds.some((o) => M.hypot(p[0] - o.c[0], p[1] - o.c[1]) < o.r * 1.2 + clear && (pointInRing(p, o.ring) || ringDistance(p, o.ring) < clear));
+  const inPond = (p: P2, clear: number) => ponds.some((o) => M.hypot(p[0] - o.c[0], p[1] - o.c[1]) < o.r * 1.2 + clear && (pointInRing(p, o.ring) || distToRing(p, o.ring) < clear));
   const bunkers: Ring[] = [];
   routed.forEach((r, k) => {
     const sh = shapes[k];
@@ -653,10 +691,10 @@ export function layOutGolf(site: Ring, holes: 18 | 9, centre: P2, onRoad: (p: P2
       const keep = 0.55 + 0.45 * noise.fbm(p[0] / 140, p[1] / 140, 2);
       if (rng.next() > keep) continue;
       if (field.edgeAt(p) < 4 || field.holeAt(p) < 31 || inPond(p, 6)) continue;
-      if (M.hypot(p[0] - K[0], p[1] - K[1]) < 60 || built.some((r) => pointInRing(p, r) || ringDistance(p, r) < 6)) continue;
-      if (range && (pointInRing(p, range) || ringDistance(p, range) < 4)) continue;
-      if (paths.some((q) => lineDistance(p, q.path) < q.widthM / 2 + 3.5)) continue;
-      if (bunkers.some((b) => ringDistance(p, b) < 5 || pointInRing(p, b))) continue;
+      if (M.hypot(p[0] - K[0], p[1] - K[1]) < 60 || built.some((r) => pointInRing(p, r) || distToRing(p, r) < 6)) continue;
+      if (range && (pointInRing(p, range) || distToRing(p, range) < 4)) continue;
+      if (paths.some((q) => distToLine(p, q.path) < q.widthM / 2 + 3.5)) continue;
+      if (bunkers.some((b) => distToRing(p, b) < 5 || pointInRing(p, b))) continue;
       const conifer = rng.next() < 0.3;
       trees.push(conifer
         ? { x: p[0], y: p[1], r: rng.range(2.5, 3.8), h: rng.range(12, 20), kind: "conifer" }
@@ -727,24 +765,6 @@ const sub = (a: P2, b: P2): P2 => [a[0] - b[0], a[1] - b[1]];
 function unit(v: P2): P2 {
   const L = M.hypot(v[0], v[1]) || 1;
   return [v[0] / L, v[1] / L];
-}
-
-function ringDistance(p: P2, r: Ring): number {
-  let d = Infinity;
-  for (let i = 0; i < r.length; i++) d = Math.min(d, distToSegment(p, r[i], r[(i + 1) % r.length]));
-  return d;
-}
-
-function lineDistance(p: P2, line: P2[]): number {
-  let d2 = Infinity;
-  for (let i = 0; i + 1 < line.length; i++) {
-    const a = line[i], b = line[i + 1];
-    const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy;
-    const t = L2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2)) : 0;
-    const ex = p[0] - a[0] - t * dx, ey = p[1] - a[1] - t * dy;
-    d2 = Math.min(d2, ex * ex + ey * ey);
-  }
-  return Math.sqrt(d2);
 }
 
 /** The site's edges, as barriers the local streets do not cross. */

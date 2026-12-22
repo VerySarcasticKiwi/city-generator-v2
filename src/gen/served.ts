@@ -8,13 +8,22 @@ import { WATER } from "./terrain";
 import { ZONE, type Zoning } from "./zoning";
 import type { RoadGraph } from "./roads/graph";
 import { ROAD_SPECS } from "./roads/classes";
-import { pointInRing } from "./buildings";
 import { distToSegment, type P2, type Ring } from "./geom";
 
 /** Zones that only make sense with streets and lots. */
 const BUILT = new Set<number>([ZONE.cbd, ZONE.mixed, ZONE.resHigh, ZONE.resLow, ZONE.suburban, ZONE.commercial, ZONE.industrial]);
 /** Unserved patches smaller than this stay as zoned (gaps round junctions and bulbs), m². */
 export const UNSERVED_MIN_M2 = 10_000;
+
+/** Where a ring crosses the horizontal line at y. */
+function crossingsAt(r: Ring, y: number): number[] {
+  const out: number[] = [];
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+    const a = r[i], b = r[j];
+    if (a[1] > y !== b[1] > y) out.push(((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]);
+  }
+  return out;
+}
 
 /** Turns built-up zoning outside every block and held site, and off every road's right-of-way,
  * into rural land, in patches of a hectare or more. Returns the area changed, m². */
@@ -24,13 +33,20 @@ export function retireUnserved(t: Terrain, z: Zoning, blocks: { outer: Ring; hol
   const fill = (ring: Ring, holes: Ring[] = []) => {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const [x, y] of ring) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
-    for (let j = Math.max(0, Math.floor(y0 / cellM)); j <= Math.min(rows - 1, Math.floor(y1 / cellM)); j++)
-      for (let i = Math.max(0, Math.floor(x0 / cellM)); i <= Math.min(cols - 1, Math.floor(x1 / cellM)); i++) {
-        const k = j * cols + i;
-        if (covered[k]) continue;
-        const p: P2 = [(i + 0.5) * cellM, (j + 0.5) * cellM];
-        if (pointInRing(p, ring) && !holes.some((h) => pointInRing(p, h))) covered[k] = 1;
+    // Row by row: where the row's middle crosses the outline, everything between pairs is inside.
+    const i0 = Math.max(0, Math.floor(x0 / cellM)), i1 = Math.min(cols - 1, Math.floor(x1 / cellM));
+    for (let j = Math.max(0, Math.floor(y0 / cellM)); j <= Math.min(rows - 1, Math.floor(y1 / cellM)); j++) {
+      const y = (j + 0.5) * cellM;
+      const xs = crossingsAt(ring, y);
+      for (const h of holes) xs.push(...crossingsAt(h, y));
+      xs.sort((a, b) => a - b);
+      let inside = false, q = 0;
+      for (let i = i0; i <= i1; i++) {
+        const x = (i + 0.5) * cellM;
+        while (q < xs.length && xs[q] <= x) { inside = !inside; q++; }
+        if (inside) covered[j * cols + i] = 1;
       }
+    }
   };
   for (const b of blocks) fill(b.outer, b.holes);
   for (const r of held) fill(r);
