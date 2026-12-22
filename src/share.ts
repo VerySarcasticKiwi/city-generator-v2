@@ -4,8 +4,10 @@
 
 import { normalizeParams, type CityParams, type LandmarkId } from "./params";
 
-/** Bump if the generator changes in a way that alters cities for the same parameters. */
-export const SHARE_VERSION = 1;
+/** Bump if the generator changes in a way that alters cities for the same parameters. Links carry
+ * it, so a visitor with an older link is told why the city is not the one that was shared.
+ * 1: up to December 2026. 2: town sizes, downtowns, roads, hills and rivers reworked. */
+export const SHARE_VERSION = 2;
 
 const KEYS: [keyof CityParams, string][] = [
   ["seed", "seed"],
@@ -55,7 +57,7 @@ export function encodeShare(p: CityParams, view?: SharedView): string {
 
 /** Parameters from a query string, or null when it carries no city. Values are normalised, so a
  * hand-edited link can never produce out-of-range input. */
-export function decodeShare(search: string): { params: CityParams; view?: SharedView } | null {
+export function decodeShare(search: string): { params: CityParams; view?: SharedView; version: number } | null {
   const q = new URLSearchParams(search);
   if (!q.has("seed")) return null;
   const raw: Record<string, unknown> = {};
@@ -67,6 +69,7 @@ export function decodeShare(search: string): { params: CityParams; view?: Shared
   const no = q.get("no");
   if (no) raw.skip = no.split(",") as LandmarkId[];
   const params = normalizeParams(raw as Partial<CityParams>);
+  const version = Number(q.get("v")) || SHARE_VERSION; // (hand-written links carry none)
   const mode = q.get("view");
   const at = q.get("at")?.split(",").map(Number);
   const mpp = Number(q.get("mpp"));
@@ -74,6 +77,7 @@ export function decodeShare(search: string): { params: CityParams; view?: Shared
     const [tilt, bearing] = (q.get("tb") ?? "").split(",").map(Number);
     return {
       params,
+      version,
       view: {
         mode, cx: at[0], cy: at[1], mpp,
         tilt: mode === "3d" && Number.isFinite(tilt) ? tilt : 0,
@@ -82,5 +86,5 @@ export function decodeShare(search: string): { params: CityParams; view?: Shared
       },
     };
   }
-  return { params };
+  return { params, version };
 }

@@ -21,7 +21,7 @@
         </div>
       </header>
 
-      <div class="scroll">
+      <div class="scroll" id="settings-sheet">
         <form id="params"></form>
 
         <details class="section" id="sec-map" open>
@@ -69,6 +69,7 @@
       <footer class="run">
         <p id="derived" aria-live="polite"></p>
         <div class="actions">
+          <button id="settings" type="button" class="btn" aria-expanded="false" aria-controls="settings-sheet">Settings</button>
           <button id="generate" type="button" class="btn primary">Generate city</button>
           <button id="cancel" type="button" class="btn" disabled>Cancel</button>
         </div>
@@ -96,9 +97,21 @@
           <button id="tilt-more" type="button" aria-label="Tilt more" title="Tilt more">◢</button>
           <button id="tilt-less" type="button" aria-label="Tilt less" title="Tilt less">◣</button>
         </div>
+        <div class="seg stack">
+          <button id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in (+)">+</button>
+          <button id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out (−)">−</button>
+          <button id="zoom-fit" type="button" aria-label="Show the whole city" title="Show the whole city (0)">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
         <p class="hint" hidden>Shift-drag or right-drag to turn and tilt</p>
       </div>
       <div id="scale-bar" aria-hidden="true"><div class="bar"></div><span class="label"></span></div>
+      <div id="old-link" role="status" hidden>
+        <p>This link was made with an earlier version of the generator, which built this city differently. The settings are the same; the streets are not.</p>
+        <button type="button" class="btn small">OK</button>
+      </div>
+      <div id="map-message" role="alert" hidden><h2></h2><p></p></div>
       <div id="legend" hidden>
         <div class="title"></div>
         <div class="ramp"></div>

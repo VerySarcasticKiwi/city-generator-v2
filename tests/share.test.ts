@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PARAMS, NUMERIC_PARAMS, normalizeParams, type CityParams } from "../src/params";
-import { decodeShare, encodeShare } from "../src/share";
+import { SHARE_VERSION, decodeShare, encodeShare } from "../src/share";
 import { generateCity } from "../src/gen/pipeline";
 import { Rng } from "../src/gen/rng";
 
@@ -38,6 +38,12 @@ describe("share links", () => {
     expect(p.areaKm2).toBe(5);
     expect(p.water).toBe(DEFAULT_PARAMS.water);
     expect(p.maxFloors).toBe(DEFAULT_PARAMS.maxFloors);
+  });
+
+  it("knows a link from an earlier version of the generator", () => {
+    expect(decodeShare("?v=1&seed=5")!.version).toBe(1);
+    expect(decodeShare(encodeShare(DEFAULT_PARAMS))!.version).toBe(SHARE_VERSION);
+    expect(SHARE_VERSION).toBeGreaterThan(1);
   });
 
   it("rebuilds the identical city from a link", () => {

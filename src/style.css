@@ -140,12 +140,13 @@ details.landmarks .item.missing .hint { color: #b45309; }
 /* ---------- Map ---------- */
 #map { position: relative; overflow: hidden; cursor: grab; touch-action: none; }
 #map canvas { display: block; }
+#map canvas:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
 #map canvas.label-layer { position: absolute; left: 0; top: 0; pointer-events: none; }
 .centre-marker { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; border: 2px solid #fff; background: var(--ink); box-shadow: 0 0 0 1px var(--ink); pointer-events: auto; }
 .centre-marker.sub { width: 10px; height: 10px; margin: -5px 0 0 -5px; background: #5b6472; }
 
 /* Floating cards over the map share one look. */
-#view-controls .seg, #view-controls .orbit, #scale-bar, #legend, #inspect, #view-controls .hint {
+#view-controls .seg, #view-controls .orbit, #scale-bar, #legend, #inspect, #old-link, #view-controls .hint {
   background: rgba(255, 255, 255, .94); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
   border: 1px solid rgba(16, 24, 40, .08); box-shadow: var(--shadow-float);
 }
@@ -159,6 +160,8 @@ details.landmarks .item.missing .hint { color: #b45309; }
 #view-controls button svg { width: 15px; height: 15px; }
 #view-controls button:hover { background: rgba(16, 24, 40, .06); }
 #view-controls button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+#view-controls .seg.stack { flex-direction: column; }
+#view-controls .seg.stack button { min-width: 34px; padding: 0; font-size: 18px; }
 #view-controls .orbit button { min-width: 34px; padding: 0 8px; font-size: 15px; }
 #view-controls .hint { margin: 0; font-size: 12px; padding: 4px 9px; border-radius: 8px; color: var(--ink-2); }
 
@@ -179,6 +182,15 @@ details.landmarks .item.missing .hint { color: #b45309; }
 #legend .cats .txt { display: flex; flex-direction: column; line-height: 1.2; }
 #legend .cats .txt small { color: var(--ink-2); font-size: 10.5px; }
 
+/* Messages over the map */
+#old-link { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); width: min(440px, calc(100% - 32px)); display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; font-size: 13px; line-height: 1.4; z-index: 4; }
+#old-link p { margin: 0; }
+#old-link[hidden], #map-message[hidden] { display: none; }
+#map-message { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 24px; background: rgba(227, 231, 236, .92); z-index: 5; }
+#map-message h2 { margin: 0 0 8px; font-size: 18px; }
+#map-message p { margin: 0; max-width: 46ch; line-height: 1.5; color: var(--ink-2); }
+body.no-map #scale-bar, body.no-map #view-controls { display: none; }
+
 /* Click to inspect */
 #inspect { position: absolute; left: 16px; top: 16px; width: 300px; max-height: calc(100% - 90px); overflow-y: auto; border-radius: 12px; font-size: 13px; padding: 12px 14px; z-index: 3; }
 #inspect header { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
@@ -191,9 +203,36 @@ details.landmarks .item.missing .hint { color: #b45309; }
 #inspect td { padding: 3px 0; color: var(--ink); font-variant-numeric: tabular-nums; }
 #inspect tr + tr th, #inspect tr + tr td { border-top: 1px solid #f0f2f5; }
 
+#settings { display: none; }
+
+/* ---------- Phones: the map fills the screen, the settings slide up over it ---------- */
+@media (max-width: 720px) {
+  body { height: 100dvh; grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; }
+  #map { grid-row: 1; }
+  #panel { grid-row: 2; position: relative; border-right: 0; z-index: 6; }
+  .brand { display: none; }
+  #panel .scroll { display: none; position: absolute; left: 0; right: 0; bottom: 100%; max-height: 62dvh; background: var(--panel); border-top: 1px solid var(--line-2); border-radius: 14px 14px 0 0; box-shadow: 0 -8px 24px rgba(16, 24, 40, .18); }
+  body.sheet-open #panel .scroll { display: block; }
+  #settings { display: inline-flex; }
+  .run { padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); }
+  #derived { margin-bottom: 8px; }
+  .run .actions .btn, .btn, select, input[type="number"] { min-height: 42px; }
+  select, input[type="number"] { font-size: 16px; } /* smaller text makes iOS zoom the page */
+  .btn.small { min-height: 34px; }
+  input[type="range"] { height: 30px; }
+  details.landmarks .item { padding: 8px 4px; }
+  #view-controls { top: 10px; right: 10px; }
+  #view-controls button { height: 38px; }
+  #view-controls .seg.stack button, #view-controls .orbit button { min-width: 40px; }
+  #view-controls .hint { display: none; }
+  #scale-bar { left: 10px; bottom: 10px; }
+  #legend { right: 10px; bottom: 10px; width: 180px; max-height: 45%; overflow-y: auto; }
+  #inspect { left: 10px; right: 10px; top: auto; bottom: 10px; width: auto; max-height: 45%; }
+}
+
 /* Night view: the floating controls go dark too. */
 body.night #map { background: #0d1117; }
-body.night #view-controls .seg, body.night #view-controls .orbit, body.night #scale-bar, body.night #legend, body.night #view-controls .hint {
+body.night #view-controls .seg, body.night #view-controls .orbit, body.night #scale-bar, body.night #legend, body.night #old-link, body.night #view-controls .hint {
   background: rgba(22, 27, 34, .9); border-color: rgba(255, 255, 255, .08); color: #d8dee6;
 }
 body.night #view-controls button { color: #d8dee6; }
