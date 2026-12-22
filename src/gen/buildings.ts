@@ -14,7 +14,7 @@ import type { Rng } from "./rng";
 import type { Terrain } from "./terrain";
 import { ZONE } from "./zoning";
 import { cellIndex } from "./roads/field";
-import { distToSegment, ringArea, ringCentroid, type P2, type Ring } from "./geom";
+import { nearerThan, ringArea, ringCentroid, type P2, type Ring } from "./geom";
 import { M } from "./dmath";
 
 export type BuildingKind =
@@ -317,10 +317,8 @@ function frontEdges(lot: Parcel): [P2, P2][] {
 /** True when every corner of `inner` is inside `outer` at least `margin` from its edges and no
  * edges cross. */
 export function insideWithMargin(inner: Ring, outer: Ring, margin: number): boolean {
-  for (const p of inner) {
-    if (!pointInRing(p, outer)) return false;
-    for (let i = 0; i < outer.length; i++) if (distToSegment(p, outer[i], outer[(i + 1) % outer.length]) < margin) return false;
-  }
+  for (const p of inner) if (!pointInRing(p, outer)) return false;
+  for (const p of inner) if (nearerThan(p, outer, margin)) return false;
   for (let i = 0; i < inner.length; i++) {
     const a = inner[i], b = inner[(i + 1) % inner.length];
     for (let j = 0; j < outer.length; j++) if (segmentsCross(a, b, outer[j], outer[(j + 1) % outer.length])) return false;

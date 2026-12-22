@@ -19,7 +19,7 @@ import type { RoadNetwork } from "../types";
 import { Noise2D } from "../noise";
 import { ZONE } from "../zoning";
 import { ROAD_SPECS } from "../roads/classes";
-import { distToSegment, type P2, type Ring } from "../geom";
+import { boundsOf, distToLine, distToRing, distToSegment, nearerThan, type P2, type Ring } from "../geom";
 import { pointInRing } from "../buildings";
 import { M } from "../dmath";
 
@@ -177,7 +177,7 @@ function choosePondParks(parcels: Parcel[], skip: Set<number>, rng: Rng): Set<nu
 
 function layOutPark(lot: Parcel, salt: number, rng: Rng, noise: Noise2D, out: Required<ParkFeatures> & { trees: Tree[] }, opts: ParkOptions): void {
   const ring = lot.outer;
-  const inside = (p: P2, margin: number) => pointInRing(p, ring) && edgeDistance(p, ring) >= margin;
+  const inside = (p: P2, margin: number) => pointInRing(p, ring) && !nearerThan(p, ring, margin);
   const pole = interiorPoint(ring);
   const lotPaths: P2[][] = [];
   const beds: FlowerBed[] = [];
@@ -272,7 +272,11 @@ function layOutPark(lot: Parcel, salt: number, rng: Rng, noise: Noise2D, out: Re
   }
   if (opts.shore) lotPaths.push(...bankPaths(lot, opts.shore, inside, pond, hubR ? pole.p : null, lotPaths));
   out.paths.push(...lotPaths);
-  const nearPath = (p: P2, clear: number) => lotPaths.some((path) => polylineDistance(p, path) < PATH_WIDTH_M / 2 + clear);
+  const pathBoxes = lotPaths.map(boundsOf);
+  const nearPath = (p: P2, clear: number) => lotPaths.some((path, k) => {
+    const m = PATH_WIDTH_M / 2 + clear, b = pathBoxes[k];
+    return p[0] > b[0] - m && p[1] > b[1] - m && p[0] < b[2] + m && p[1] < b[3] + m && polylineDistance(p, path) < m;
+  });
   const ringClear = (r: Ring, clear: number) => r.every((v) => !nearPath(v, clear)) && !lotPaths.some((path) => path.some((v) => pointInRing(v, r)));
   const goodBeds = opts.beds ? beds.filter((b) => ringClear(b.ring, 0.3)) : [];
   out.beds.push(...goodBeds);
@@ -328,7 +332,7 @@ function layOutPark(lot: Parcel, salt: number, rng: Rng, noise: Noise2D, out: Re
     (pond && (pointInRing(p, pond) || edgeDistance(p, pond) < 5)) ||
     (plaza && (pointInRing(p, plaza) || edgeDistance(p, plaza) < clear)) ||
     (play && (pointInRing(p, play.ring) || edgeDistance(p, play.ring) < clear + 1)) ||
-    goodBeds.some((b) => pointInRing(p, b.ring) || edgeDistance(p, b.ring) < 1.5);
+    goodBeds.some((b) => pointInRing(p, b.ring) || nearerThan(p, b.ring, 1.5));
   for (let y = Math.min(...ys); y < Math.max(...ys); y += GROVE_SPACING_M) {
     for (let x = Math.min(...xs); x < Math.max(...xs); x += GROVE_SPACING_M) {
       const p: P2 = [x + rng.range(-3, 3), y + rng.range(-3, 3)];
@@ -340,6 +344,21 @@ function layOutPark(lot: Parcel, salt: number, rng: Rng, noise: Noise2D, out: Re
       out.trees.push(speciesTree(p, species, rng));
     }
   }
+  // Trees so far by 8 m cell, so a specimen tree is only compared with its neighbours.
+  const cells = new Map<number, Tree[]>();
+  const cellOf = (x: number, y: number) => Math.floor(x / 8) * 100_003 + Math.floor(y / 8);
+  let filed = t0;
+  const crowded = (p: P2): boolean => {
+    for (; filed < out.trees.length; filed++) {
+      const t = out.trees[filed], k = cellOf(t.x, t.y);
+      const list = cells.get(k);
+      if (list) list.push(t); else cells.set(k, [t]);
+    }
+    for (let i = -8; i <= 8; i += 8) for (let j = -8; j <= 8; j += 8) {
+      if (cells.get(cellOf(p[0] + i, p[1] + j))?.some((t) => M.hypot(t.x - p[0], t.y - p[1]) < 4)) return true;
+    }
+    return false;
+  };
   // Specimen trees along the paths: flowering cherries and redbuds, copper beeches, golden locusts.
   const specimens = [SPECIMENS[salt % SPECIMENS.length], SPECIMENS[(salt + 1 + (salt >> 2)) % SPECIMENS.length]];
   lotPaths.forEach((path, pi) => {
@@ -354,7 +373,7 @@ function layOutPark(lot: Parcel, salt: number, rng: Rng, noise: Noise2D, out: Re
           const off = PATH_WIDTH_M / 2 + 4;
           const p: P2 = [a[0] + ((b[0] - a[0]) / L) * s - ((b[1] - a[1]) / L) * off * side, a[1] + ((b[1] - a[1]) / L) * s + ((b[0] - a[0]) / L) * off * side];
           if (!inside(p, 3) || keepOut(p, 3) || nearPath(p, 2.5)) continue;
-          if (out.trees.slice(t0).some((t) => M.hypot(t.x - p[0], t.y - p[1]) < 4)) continue;
+          if (crowded(p)) continue;
           out.trees.push(speciesTree(p, species, rng));
         }
       }
@@ -441,15 +460,11 @@ function tree(p: P2, rng: Rng): Tree {
 }
 
 export function edgeDistance(p: P2, r: Ring): number {
-  let d = Infinity;
-  for (let i = 0; i < r.length; i++) d = Math.min(d, distToSegment(p, r[i], r[(i + 1) % r.length]));
-  return d;
+  return distToRing(p, r);
 }
 
 export function polylineDistance(p: P2, line: P2[]): number {
-  let d = Infinity;
-  for (let i = 0; i + 1 < line.length; i++) d = Math.min(d, distToSegment(p, line[i], line[i + 1]));
-  return d;
+  return distToLine(p, line);
 }
 
 /** Footpath along the bank, 8 m in from the water, where a park meets a river, lake or the sea

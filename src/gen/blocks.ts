@@ -18,7 +18,7 @@ import type { MultiPolygon, Polygon } from "./clip";
 import { extractFaces } from "./roads/faces";
 import { CUL_DE_SAC_PAVED_RADIUS_M, ROAD_SPECS } from "./roads/classes";
 import type { RoadGraph } from "./roads/graph";
-import { disc, distToSegment, openRing, ringArea, strip, type P2, type Ring } from "./geom";
+import { disc, distToSegment, segDist2, openRing, ringArea, strip, type P2, type Ring } from "./geom";
 import { M } from "./dmath";
 
 export interface Block {
@@ -258,7 +258,11 @@ function edgeBlocks(
         const mid: P2 = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
         if (heldHere.some((h) => nearRing(mid, h, 0.5))) return false;
         if (onShore(p, q, shore)) return false;
-        return roads.some((k) => distToSegment(mid, P(g.edges[k].a), P(g.edges[k].b)) < hw(k) + 1.5);
+        return roads.some((k) => {
+          const A = g.nodes[g.edges[k].a], B = g.nodes[g.edges[k].b], m = hw(k) + 1.5, x = mid[0], y = mid[1];
+          if (Math.min(A.x, B.x) > x + m || Math.max(A.x, B.x) < x - m || Math.min(A.y, B.y) > y + m || Math.max(A.y, B.y) < y - m) return false;
+          return segDist2(x, y, A.x, A.y, B.x, B.y) < m * m;
+        });
       });
       if (!frontage.some(Boolean)) continue;
       out.push({ id: firstId + out.length, outer, holes: poly.slice(1).map((h) => openRing(h as Ring)), areaM2, frontage, edge: true });
