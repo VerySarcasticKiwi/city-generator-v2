@@ -31,51 +31,59 @@ export function waterPolygons(t: Terrain, maxW = t.cols * t.cellM, maxH = t.rows
     return false;
   };
   for (const kind of [WATER.sea, WATER.lake, WATER.river]) {
-    const is = (i: number, j: number) => i >= 0 && j >= 0 && i < cols && j < rows && t.water[j * cols + i] === kind;
-    // Directed boundary edges with water on the left, keyed by start corner.
-    const next = new Map<number, number[]>();
-    const key = (i: number, j: number) => j * (cols + 1) + i;
-    const addEdge = (a: number, b: number) => { const l = next.get(a); if (l) l.push(b); else next.set(a, [b]); };
-    let any = false;
-    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
-      if (!is(i, j)) continue;
-      any = true;
-      if (!is(i, j - 1)) addEdge(key(i, j), key(i + 1, j)); // bottom, heading east
-      if (!is(i + 1, j)) addEdge(key(i + 1, j), key(i + 1, j + 1)); // right, heading north
-      if (!is(i, j + 1)) addEdge(key(i + 1, j + 1), key(i, j + 1)); // top, heading west
-      if (!is(i - 1, j)) addEdge(key(i, j + 1), key(i, j)); // left, heading south
-    }
-    if (!any) continue;
-    const loops: Ring[] = [];
-    for (const [start] of next) {
-      while ((next.get(start)?.length ?? 0) > 0) {
-        const ring: P2[] = [];
-        const fixed: boolean[] = [];
-        let cur = start, guard = 0;
-        do {
-          const list = next.get(cur)!;
-          const nx = list.pop()!;
-          if (!list.length) next.delete(cur);
-          const i = cur % (cols + 1), j = Math.floor(cur / (cols + 1));
-          ring.push([Math.min(maxW, i * cellM), Math.min(maxH, j * cellM)]);
-          // Corners on the map edge, or where this water meets another kind (a river entering a
-          // lake or the sea), stay put so neighbouring outlines still meet without a gap.
-          fixed.push(i === 0 || j === 0 || i >= cols || j >= rows || other(i, j, kind));
-          cur = nx;
-        } while (cur !== start && next.has(cur) && ++guard < 4_000_000);
-        if (ring.length >= 4) loops.push(smooth(ring, fixed, cellM));
-      }
-    }
-    // Counter-clockwise loops are water outlines; clockwise ones are islands inside them.
-    const outers = loops.filter((r) => area(r) > 0), holes = loops.filter((r) => area(r) < 0);
-    const polys = outers.map((r) => ({ kind: KIND[kind], rings: [r] as Ring[] }));
-    for (const h of holes) {
-      const host = polys.find((p) => pointInRing(h[0], p.rings[0]));
-      if (host) host.rings.push(h);
-    }
-    out.push(...polys.filter((p) => Math.abs(area(p.rings[0])) >= cellM * cellM * 2));
+    const is = (k: number) => t.water[k] === kind;
+    // Corners where this water meets another kind (a river entering a lake or the sea) stay put
+    // so neighbouring outlines still meet without a gap.
+    for (const rings of traceCells(is, cols, rows, cellM, maxW, maxH, (i, j) => other(i, j, kind))) out.push({ kind: KIND[kind], rings });
   }
   return out;
+}
+
+/** Outlines of a set of grid cells as smooth polygons (outer ring counter-clockwise, then holes),
+ * leaving out specks of less than two cells. Corners on the map edge stay exactly in place, as do
+ * those that `pinned` names. */
+export function traceCells(
+  is: (k: number) => boolean, cols: number, rows: number, cellM: number, maxW: number, maxH: number,
+  pinned: (i: number, j: number) => boolean = () => false,
+): Ring[][] {
+  const inside = (i: number, j: number) => i >= 0 && j >= 0 && i < cols && j < rows && is(j * cols + i);
+  // Directed boundary edges with the cells on the left, keyed by start corner.
+  const next = new Map<number, number[]>();
+  const key = (i: number, j: number) => j * (cols + 1) + i;
+  const addEdge = (a: number, b: number) => { const l = next.get(a); if (l) l.push(b); else next.set(a, [b]); };
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    if (!is(j * cols + i)) continue;
+    if (!inside(i, j - 1)) addEdge(key(i, j), key(i + 1, j)); // bottom, heading east
+    if (!inside(i + 1, j)) addEdge(key(i + 1, j), key(i + 1, j + 1)); // right, heading north
+    if (!inside(i, j + 1)) addEdge(key(i + 1, j + 1), key(i, j + 1)); // top, heading west
+    if (!inside(i - 1, j)) addEdge(key(i, j + 1), key(i, j)); // left, heading south
+  }
+  const loops: Ring[] = [];
+  for (const [start] of next) {
+    while ((next.get(start)?.length ?? 0) > 0) {
+      const ring: P2[] = [];
+      const fixed: boolean[] = [];
+      let cur = start, guard = 0;
+      do {
+        const list = next.get(cur)!;
+        const nx = list.pop()!;
+        if (!list.length) next.delete(cur);
+        const i = cur % (cols + 1), j = Math.floor(cur / (cols + 1));
+        ring.push([Math.min(maxW, i * cellM), Math.min(maxH, j * cellM)]);
+        fixed.push(i === 0 || j === 0 || i >= cols || j >= rows || pinned(i, j));
+        cur = nx;
+      } while (cur !== start && next.has(cur) && ++guard < 4_000_000);
+      if (ring.length >= 4) loops.push(smooth(ring, fixed, cellM));
+    }
+  }
+  // Counter-clockwise loops are outlines; clockwise ones are holes inside them.
+  const outers = loops.filter((r) => area(r) > 0), holes = loops.filter((r) => area(r) < 0);
+  const polys = outers.map((r) => [r]);
+  for (const h of holes) {
+    const host = polys.find((p) => pointInRing(h[0], p[0]));
+    if (host) host.push(h);
+  }
+  return polys.filter((p) => Math.abs(area(p[0])) >= cellM * cellM * 2);
 }
 
 function area(r: Ring): number {

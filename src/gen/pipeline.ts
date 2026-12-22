@@ -9,7 +9,7 @@ import type { Bounds, City, GenerateOptions, ProgressEvent } from "./types";
 import { baseHeights, gridFor } from "./terrain";
 import { shapeWater } from "./water";
 import { buildDensity } from "./density";
-import { buildPrimaryRoads } from "./roads/primary";
+import { buildPrimaryRoads, runArterialsOut } from "./roads/primary";
 import { buildZoning } from "./zoning";
 import { buildLocalStreets } from "./roads/local";
 import { separateLevels } from "./roads/elevation";
@@ -33,6 +33,7 @@ import { ROAD_SPECS } from "./roads/classes";
 import { barrierTest, buildTransport, clearanceLines, nearLinesTest } from "./special/transport";
 import { frontageLines } from "./special/rail";
 import { nameCity } from "./names";
+import { FOREST_CELL_M, growForest, markPolygon } from "./special/forest";
 import { insideOldTown, placeChurch, planOldTown } from "./oldtown";
 import { transportBuildings } from "./special/structures";
 import { campusBarriers, campusTrees, connectDrive, grownSite, layOutCampus, siteCampus, treesClearOfStreets } from "./special/campus";
@@ -261,6 +262,16 @@ export const STAGES: readonly Stage[] = [
       c.parcels = buildParcels(c.blocks, zoneAt, ctx.rng("parcels"), ruleAt, (x, y) => t.water[cellIndex(t, x, y)] !== WATER.land).filter((p) => !(c.blocks![p.block].edge && outside.has(p.zone)));
       // The middles of old-town blocks are shared gardens.
       if (ot) c.parcels.push(...courtyards(c.blocks, c.parcels, (b) => { const p = ringCentroid(b.outer); return insideOldTown(ot, p[0], p[1]); }));
+      // Arterials that stop just inside the map run on across its edge, over free ground.
+      const inUse = heldTest([...held, ...c.blocks!.map((b) => b.outer)]);
+      runArterialsOut(ctx.scratch.streets!, t, c.bounds!.widthM, c.bounds!.heightM, (a, b) => {
+        const side = strip([a.x, a.y], [b.x, b.y], ROAD_SPECS.arterial.rightOfWayM / 2);
+        const n = Math.ceil(M.hypot(b.x - a.x, b.y - a.y) / 5);
+        for (let k = 1; k <= n; k++) for (const [p, q] of [[side[0], side[1]], [side[3], side[2]], [[a.x, a.y], [b.x, b.y]]]) {
+          if (inUse(p[0] + ((q[0] - p[0]) * k) / n, p[1] + ((q[1] - p[1]) * k) / n)) return false;
+        }
+        return true;
+      });
       // Landmarks that take a whole block replace its lots before buildings and residents are placed.
       const centre = c.density!.centres[0];
       // Power plants want cooling water (a river, lake or the sea within 350 m) or the railway.
@@ -391,6 +402,31 @@ export const STAGES: readonly Stage[] = [
     },
   },
   {
+    id: "forest",
+    label: "Growing forests on the open land",
+    weight: 1,
+    run: (ctx) => {
+      const c = ctx.city;
+      const { widthM: w, heightM: h } = c.bounds!;
+      const cols = Math.ceil(w / FOREST_CELL_M), rows = Math.ceil(h / FOREST_CELL_M);
+      const taken = new Uint8Array(cols * rows);
+      const mark = (...rings: Ring[]) => markPolygon(taken, rings, cols, rows);
+      for (const p of c.parcels!) mark(p.outer);
+      for (const r of c.transport!.reserved) mark(r);
+      for (const r of roadStrips(ctx.scratch.streets!, true)) mark(r);
+      for (const ic of c.interchanges ?? []) for (const r of ic.infields) mark(r);
+      for (const site of [c.campus?.site, c.golf?.site]) if (site) mark(grownSite(site, 4));
+      // The ground in front of old walls was always kept open.
+      if (c.oldTown) mark(grownSite(c.oldTown.outline, 30));
+      for (const p of c.waterfront!.promenades) mark(p.ring);
+      for (const b of c.waterfront!.beaches) mark(b.ring);
+      for (const b of c.buildings!) mark(b.outer);
+      for (const p of c.parks!.paths) for (let k = 0; k + 1 < p.length; k++) mark(strip(p[k], p[k + 1], 5));
+      for (const wp of ctx.scratch.water ?? []) mark(...wp.rings);
+      c.forest = growForest(taken, cols, rows, w, h, ctx.rng("forest"));
+    },
+  },
+  {
     id: "names",
     label: "Naming streets and neighbourhoods",
     weight: 1,
@@ -426,14 +462,14 @@ function heldTest(rings: Ring[]): (x: number, y: number) => boolean {
   return (x, y) => boxes.some((b) => x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1 && pointInRing([x, y], b.r));
 }
 
-/** Runs every stage in order. Pure apart from progress callbacks: same params give the same city. */
-/** The ground each road takes with its verges: a strip per piece and a disc at every joint. */
-function roadStrips(g: RoadGraph): Ring[] {
+/** The ground each road takes with its verges: a strip per piece and a disc at every joint. The
+ * ground under bridges is left out unless asked for. */
+function roadStrips(g: RoadGraph, bridges = false): Ring[] {
   const at = (n: number): P2 => [g.nodes[n].x, g.nodes[n].y];
   const r = new Float64Array(g.nodes.length);
   const out: Ring[] = [];
   for (const e of g.edges) {
-    if (e.bridge) continue;
+    if (e.bridge && !bridges) continue;
     const hw = ROAD_SPECS[e.cls].rightOfWayM / 2;
     out.push(strip(at(e.a), at(e.b), hw));
     for (const n of [e.a, e.b]) r[n] = Math.max(r[n], hw);
@@ -442,6 +478,7 @@ function roadStrips(g: RoadGraph): Ring[] {
   return out;
 }
 
+/** Runs every stage in order. Pure apart from progress callbacks: same params give the same city. */
 export function generateCity(
   input: CityParams,
   options: GenerateOptions = {},

@@ -83,7 +83,15 @@ describe("click to inspect", () => {
     const info = down(c);
     if (info) expect(info.kind).not.toBe("building");
     expect(info === null || info.kind === "park").toBe(true);
-    // Outside the town entirely.
-    expect(down([5, 5])).toBe(null);
+  });
+
+  it("names the forest outside town and leaves its clearings out", () => {
+    const woods = city.forest.patches[0];
+    const t = city.forest.trees;
+    // A tree well inside the biggest wood.
+    const k = t.x.findIndex((x, i) => pointInRing([x, t.y[i]], woods.rings[0]) && !woods.rings.slice(1).some((h) => pointInRing([x, t.y[i]], h)));
+    const info = down([t.x[k], t.y[k]]);
+    expect(info?.title).toBe("Forest");
+    expect(info?.outline.holes?.length ?? 0).toBe(woods.rings.length - 1);
   });
 });

@@ -1,5 +1,5 @@
 /** SVG export: the whole city as a vector map, 1 unit = 1 metre, so it can be zoomed without
- * limit or opened in Illustrator or Inkscape. Layers (groups with ids): land, water, lots,
+ * limit or opened in Illustrator or Inkscape. Layers (groups with ids): land, water, forest, lots,
  * grounds (parks, beaches, playing fields, golf), roads (to scale, with kerbs), railway,
  * buildings, trees, bus stops and labels. */
 
@@ -33,6 +33,11 @@ const ROAD: Record<RoadClass, { fill: string; casing: string }> = {
   local: { fill: "#ffffff", casing: "#b9b2a6" },
   lane: { fill: "#efe6d6", casing: "#b3a58e" },
 };
+/** Crowns in a 40 m tile of woodland (none crosses its edge): centre, radius and colour. */
+const CROWNS: [number, number, number, string][] = [
+  [6, 7, 5.2, "#4b7334"], [17, 5, 4.4, "#2c5338"], [28, 7, 5.6, "#5a8a3c"], [36, 14, 3.6, "#34603c"], [8, 18, 4.8, "#34603c"], [19, 16, 5.4, "#5a8a3c"], [29, 19, 4.6, "#2c5338"],
+  [5, 30, 4.4, "#5a8a3c"], [15, 28, 5, "#4b7334"], [25, 30, 5.2, "#34603c"], [35, 27, 4.8, "#4b7334"], [12, 36, 3.4, "#2c5338"], [34, 36, 3.6, "#6d9a46"],
+];
 const ORDER: RoadClass[] = ["lane", "local", "arterial", "ramp", "highway"];
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -54,6 +59,13 @@ export function citySVG(city: City, opts: { labels?: boolean } = {}): string {
   );
 
   g("water", waterPolygons(city.terrain, W, H).map((w) => `<path d="${w.rings.map((r) => d(r)).join("")}" fill="#a9cbe6" fill-rule="evenodd"/>`));
+
+  // Woods are drawn as areas filled with a repeating pattern of crowns: hundreds of thousands of
+  // single trees would make the file too big to open.
+  if (city.forest?.patches.length) {
+    out.push(`<defs><pattern id="woods" width="40" height="40" patternUnits="userSpaceOnUse"><rect width="40" height="40" fill="#5b7a42"/>${CROWNS.map(([x, y, r, c]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"/>`).join("")}</pattern></defs>`);
+    g("forest", city.forest.patches.map((p) => `<path d="${p.rings.map((r) => d(r)).join("")}" fill="url(#woods)" fill-rule="evenodd"/>`));
+  }
 
   const lots: string[] = [];
   for (const p of city.parcels) {
