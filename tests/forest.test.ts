@@ -14,6 +14,9 @@ import { cityGeoJSON } from "../src/export/geojson";
 import { ZONE } from "../src/gen/zoning";
 import type { City } from "../src/gen/types";
 
+/** Growing a city takes a few seconds here and several times that on a busy CI machine. */
+const BUILD_MS = 120_000;
+
 /** Looks up which of many rings hold a point, through a coarse grid. */
 function finder(rings: Ring[]): (x: number, y: number) => boolean {
   const cell = 100, grid = new Map<string, Ring[]>();
@@ -61,7 +64,7 @@ describe.each([
       ...city.waterfront.beaches.map((b) => b.ring), ...city.waterfront.promenades.map((p) => p.ring), ...city.buildings.map((b) => b.outer),
     ]);
     gap = roadGap(city);
-  });
+  }, BUILD_MS);
 
   it("covers the land that nothing else uses", () => {
     const { widthM: W, heightM: H } = city.bounds;
@@ -109,7 +112,7 @@ describe.each([
 
 describe("a tiny town on the largest map", () => {
   let city: City;
-  beforeAll(() => { city = generateCity(normalizeParams({ seed: 5, population: 1_000, areaKm2: 70 })); });
+  beforeAll(() => { city = generateCity(normalizeParams({ seed: 5, population: 1_000, areaKm2: 70 })); }, BUILD_MS);
 
   it("is mostly forest, within the tree limit", () => {
     expect(city.forest.areaM2 / 1e6).toBeGreaterThan(50);
