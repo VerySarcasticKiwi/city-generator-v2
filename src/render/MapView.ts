@@ -1,7 +1,7 @@
 /** The city view: Three.js with an orthographic camera, world units in metres. In 2D it looks
- * straight down; in 2.5D it tilts and turns around the view centre, buildings rise to their true
- * height and the sun casts shadows. Panning and zooming keep the ground point under the pointer
- * fixed in both modes. */
+ * straight down; in 2.5D it tilts and turns around the view centre, the map lies over hills and
+ * valleys at their true height (see ./relief), buildings, trees and bridges stand on it and the sun
+ * casts shadows. Panning and zooming keep the ground point under the pointer fixed in both modes. */
 
 import * as THREE from "three";
 import type { City } from "../gen/types";
@@ -9,25 +9,29 @@ import { shadeTerrain } from "./terrainShading";
 import { buildWaterLayer } from "./WaterLayer";
 import { buildWaterfrontLayer } from "./WaterfrontLayer";
 import { waterPolygons } from "../gen/waterOutline";
-import { buildRoadMesh, MARKINGS_MAX_MPP } from "./roads/RoadMesh";
+import { buildRoadMesh, CONCRETE, MARKINGS_MAX_MPP } from "./roads/RoadMesh";
+import { buildRailDecks, railOffGround, RoadLevels } from "./structures";
+import { buildingBases, buildSurface, type Surface } from "./surface";
+import { MAX_EXPORT_PIXELS, Relief, SUN } from "./relief";
+import { isWater } from "../gen/roads/field";
 import { buildParkingMarks, parkingAreas } from "./parking";
 
 import { buildParcelLayer, LOT_LINES_MAX_MPP } from "./ParcelLayer";
 import { buildBuildingLayer } from "./BuildingLayer";
 import { buildExtrusion } from "./Extrusion";
 import { Inspector, type InspectInfo } from "./inspect";
-import { buildCampusGround, buildGolfGround, buildGraveStones, buildInfieldLayer, buildLandmarkGround, buildParkLayer, buildTreeLayer2d, buildTreeLayer3d, treeLodFor, type TreeLod } from "./NatureLayer";
+import { buildCampusGround, buildGolfGround, buildGolfPins, buildGraveStones, buildPlaygroundKit, buildInfieldLayer, buildLandmarkGround, buildParkLayer, buildTreeLayer2d, buildTreeLayer3d, treeLodFor, type TreeLod } from "./NatureLayer";
 import { buildTransportLayer, RAIL_DETAIL_MAX_MPP } from "./TransportLayer";
 import { buildPortLayer, buildPortLayer3d } from "./PortLayer";
 import { tileGroup } from "./tiles";
 import { texture, TILE, windowMask } from "./textures";
-import { buildLightLayer, litWindows, nightLights, type WindowUniforms } from "./night";
+import { buildLightLayer, litWindows, nightLights, type Light, type WindowUniforms } from "./night";
 import { overlayImage, type OverlayImage, type OverlayKind } from "./overlays";
 import { buildRoadOverlay, overlayClassesIn, type RoadOverlay } from "./roadOverlay";
 import { buildBusOverlay, routeColor, type BusOverlay } from "./busOverlay";
-import { buildBusLayer, BUS_STOPS_MAX_MPP } from "./BusLayer";
+import { buildBusLayer, buildBusStops3d, BUS_STOPS_MAX_MPP } from "./BusLayer";
 import { canvasMeasure, drawLabels, layoutLabels } from "./labels";
-import { ringCentroid, type P2 } from "../gen/geom";
+import { distToSegment, ringCentroid, type P2 } from "../gen/geom";
 import { insideOldTown } from "../gen/oldtown";
 
 /** Parking stalls (2.75 m apart) show below this many metres per pixel. */
@@ -66,7 +70,22 @@ export class MapView {
   readonly renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 2 * CAMERA_DISTANCE);
+  /** The flat map: everything drawn on the ground (and, in 2D, all there is). */
   private cityGroup = new THREE.Group();
+  /** What stands up in 2.5D, at its true height: ground, buildings, trees, bridges. */
+  private solid = new THREE.Group();
+  /** The 2.5D ground, built on the first switch to it. */
+  private relief: Relief | null = null;
+  private bases: { z: Float32Array; low: Float32Array } | null = null;
+  /** Roads and tracks as the 2D map shows them, and without the stretches 2.5D has bridges for. */
+  private lines2d: THREE.Object3D[] = [];
+  private lines3d: THREE.Object3D[] = [];
+  private bridges: THREE.Object3D[] = [];
+  private bridgeDetail: THREE.Object3D[] = [];
+  private bridgeMarkings: THREE.Object3D | null = null;
+  /** Small upright things (headstones, playground kit, flagsticks) seen from above. */
+  private upright2d: THREE.Object3D[] = [];
+  private overlayKind: OverlayKind = "none";
   private overlayMesh: THREE.Mesh | null = null;
   private roadOverlay: RoadOverlay | null = null;
   private busOverlay: BusOverlay | null = null;
@@ -76,27 +95,30 @@ export class MapView {
   private lotLines: THREE.LineSegments | null = null;
   private buildingLines: THREE.LineSegments | null = null;
   private buildings2d: THREE.Group | null = null;
-  private roadMarkings: THREE.Group | null = null;
+  private roadMarkings: THREE.Group[] = [];
   private parkingMarks: THREE.Group | null = null;
-  private railDetail: THREE.Group | null = null;
-  private railFar: THREE.Group | null = null;
+  private railDetail: THREE.Group[] = [];
+  private railFar: THREE.Group[] = [];
   private port2d: THREE.Group | null = null;
   private port3d: THREE.Group | null = null;
   private trees2d: THREE.Object3D | null = null;
   /** 2.5D trees per level of detail, built the first time each level is needed. */
   private trees3d = new Map<TreeLod, THREE.Object3D>();
-  private buildings3d: THREE.Object3D | null = null;
-  private shadowPlane: THREE.Mesh | null = null;
   private sun = new THREE.DirectionalLight(0xffffff, 2.2);
   private sky = new THREE.HemisphereLight(0xf4f6ff, 0x9c9483, 1.6);
   /** Night view: dimmed map, street lights and lit windows. */
   private nightOn = false;
   private lights: ReturnType<typeof buildLightLayer> | null = null;
+  /** The same lights in 2.5D: those on the ground, and those on bridges. */
+  private lights3d: ReturnType<typeof buildLightLayer>[] = [];
+  private levels: RoadLevels | null = null;
   private windows: WindowUniforms = { uNight: { value: 0 } };
   private sunArea = { w: 0, h: 0 };
   private mode: ViewMode = "2d";
   private raycaster = new THREE.Raycaster();
   private ground = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+  /** Height of the ground in the middle of the view, which the camera looks at. */
+  private centreZ = 0;
   private markers: HTMLElement[] = [];
   private state: ViewState = { cx: 0, cy: 0, mpp: 10, tilt: 0, bearing: 0 };
   private city: City | null = null;
@@ -133,7 +155,7 @@ export class MapView {
     this.labelCanvas.setAttribute("aria-hidden", "true");
     this.renderer.domElement.after(this.labelCanvas);
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.scene.add(this.cityGroup);
+    this.scene.add(this.cityGroup, this.solid);
     // Light for the 2.5D buildings (flat map layers are unlit). Sun from the south-south-west,
     // 40° up: a mid-afternoon sun at these latitudes.
     this.scene.add(this.sky);
@@ -158,7 +180,8 @@ export class MapView {
     this.raycaster.setFromCamera(new THREE.Vector2((px / vw) * 2 - 1, 1 - (py / vh) * 2), this.camera);
     const { origin: o, direction: d } = this.raycaster.ray;
     this.inspector ??= new Inspector(this.city);
-    const info = this.inspector.at([o.x, o.y, o.z], [d.x, d.y, d.z]);
+    const relief = this.mode === "3d" ? this.relief : null;
+    const info = this.inspector.at([o.x, o.y, o.z], [d.x, d.y, d.z], relief && this.bases ? { hit: relief.surface.hit, base: this.bases.z } : undefined);
     this.showHighlight(info);
     for (const fn of this.inspectListeners) fn(info);
     return info;
@@ -174,14 +197,15 @@ export class MapView {
   private showHighlight(info: InspectInfo | null): void {
     this.inspected = info;
     if (this.highlight) {
-      this.scene.remove(this.highlight);
+      this.highlight.removeFromParent();
       disposeGroup(this.highlight);
       this.highlight = null;
     }
     if (info) {
-      const z = this.mode === "3d" ? info.outline.z : 0.9;
-      this.highlight = buildHighlight(info, z);
-      this.scene.add(this.highlight);
+      // A building's outline sits on its roof in 2.5D; any other lies on the ground.
+      const roof = this.mode === "3d" && info.kind === "building";
+      this.highlight = buildHighlight(info, roof ? info.outline.z : 0.9);
+      (roof ? this.solid : this.cityGroup).add(this.highlight);
     }
     this.requestRender();
   }
@@ -209,6 +233,14 @@ export class MapView {
     this.inspector = null;
     this.clearInspect();
     disposeGroup(this.cityGroup);
+    disposeGroup(this.solid);
+    this.relief?.dispose();
+    this.relief = null;
+    this.bases = null;
+    this.lines3d = [];
+    this.bridges = [];
+    this.bridgeDetail = [];
+    this.bridgeMarkings = null;
     const { widthM: w, heightM: h } = city.bounds;
 
     const t = city.terrain;
@@ -247,14 +279,15 @@ export class MapView {
     this.cityGroup.add(buildLandmarkGround(city.landmarks ?? []));
     this.cityGroup.add(buildCampusGround(city.campus ?? null));
     this.cityGroup.add(buildGolfGround(city.golf ?? null));
-    this.cityGroup.add(buildGraveStones(city.landmarks ?? []));
+    this.upright2d = [buildGraveStones(city.landmarks ?? []), buildPlaygroundKit(city.parks), buildGolfPins(city.golf ?? null)];
+    this.cityGroup.add(...this.upright2d);
     this.parkingMarks = new THREE.Group();
     this.parkingMarks.add(buildParkingMarks(parkingAreas(city.parcels, city.buildings, city.landmarks ?? [], city.campus ?? null, city.golf ?? null)));
     this.cityGroup.add(this.parkingMarks);
     if (city.oldTown) this.cityGroup.add(pavedSquare(city.oldTown.square, this.tex("setts"), TILE.setts[0]));
     const transport = buildTransportLayer(city.transport);
-    this.railDetail = transport.detail;
-    this.railFar = transport.far;
+    this.railDetail = [transport.detail];
+    this.railFar = [transport.far];
     this.cityGroup.add(transport.group);
     this.port2d = null;
     this.port3d = null;
@@ -266,19 +299,20 @@ export class MapView {
     const bus = buildBusLayer(city.buses?.stops ?? []);
     this.busStops = bus.group;
     this.busStops2d = bus.flat2d;
-    this.busStops3d = bus.solid3d;
+    this.busStops3d = null;
     this.cityGroup.add(bus.group);
     const bl = buildBuildingLayer(city.buildings);
     this.buildingLines = bl.outlines;
     this.buildings2d = bl.group;
     this.cityGroup.add(bl.group);
-    this.buildings3d = null; // built on first switch to 2.5D
     this.lights = null; // built on first switch to night
-    this.shadowPlane = null;
+    this.lights3d = [];
+    this.levels = null;
     this.setupSun(w, h);
-    const roads = buildRoadMesh(city.roads, (n) => this.tex(n), (n) => TILE[n]);
-    this.roadMarkings = roads.markings;
+    const roads = buildRoadMesh(city.roads, (n) => this.tex(n), (n) => TILE[n], { noVerge: noVerge(city) });
+    this.roadMarkings = [roads.markings];
     this.cityGroup.add(roads.group);
+    this.lines2d = [roads.group, transport.group];
     this.cityGroup.add(buildParkLayer(city.parks));
     // Big merged meshes become 1 km tiles so zoomed-in views only draw what is on screen.
     for (const layer of [lots.group, transport.group, bl.group, roads.group, this.parkingMarks]) tileGroup(layer);
@@ -315,42 +349,97 @@ export class MapView {
     this.setView({ ...this.state, bearing: (((this.state.bearing + dBearing) % 360) + 360) % 360, tilt });
   }
 
+  /** Height of the 2.5D ground (0 on the flat map). */
+  private heightAt = (x: number, y: number): number => (this.mode === "3d" && this.relief ? this.relief.surface.at(x, y) : 0);
+
+  /** Builds the 2.5D ground and all that stands on it, once per city. */
+  private buildSolid(city: City): void {
+    const surface: Surface = buildSurface(city);
+    const at = surface.at;
+    this.relief = new Relief(surface);
+    this.bases = buildingBases(city, surface);
+    this.solid.add(this.relief.group, this.relief.shadows);
+
+    const extrusion = new THREE.Group();
+    extrusion.add(buildExtrusion(city.buildings, (name) => {
+      const m = new THREE.MeshLambertMaterial({ vertexColors: true, map: this.tex(name) });
+      const mask = windowMask(name);
+      if (mask) litWindows(m, name, mask, this.windows);
+      return m;
+    }, this.bases).mesh);
+    tileGroup(extrusion);
+    this.solid.add(extrusion);
+
+    // Roads and tracks: on the ground where they lie on it, and as bridges where they do not.
+    const wet = (x: number, y: number) => isWater(city.terrain, x, y);
+    const levels = new RoadLevels(city.roads, surface, wet);
+    this.levels = levels;
+    const roads = buildRoadMesh(city.roads, (n) => this.tex(n), (n) => TILE[n], { ...levels.options, noVerge: noVerge(city) });
+    this.roadMarkings.push(roads.markings);
+    this.bridgeMarkings = roads.deckMarkings;
+    this.lines3d = [roads.group];
+    this.bridges = [roads.decks];
+    const rail = city.transport.rail;
+    const concrete: number[] = [];
+    levels.piers(roads.ways, rail, concrete);
+    const off = rail ? railOffGround(rail, surface) : [];
+    const transport = buildTransportLayer(city.transport, off);
+    this.railDetail.push(transport.detail);
+    this.railFar.push(transport.far);
+    this.lines3d.push(transport.group);
+    if (rail) {
+      const decks = buildRailDecks(rail, off, surface);
+      concrete.push(...decks.concrete);
+      this.bridgeDetail = decks.track.children.filter((o) => o.name === "sleeper");
+      this.bridges.push(decks.track);
+    }
+    if (concrete.length) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.Float32BufferAttribute(concrete, 3));
+      g.computeVertexNormals();
+      const piers = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: CONCRETE, side: THREE.DoubleSide }));
+      piers.castShadow = true;
+      this.bridges.push(piers);
+    }
+    for (const g of this.lines3d) tileGroup(g);
+    this.cityGroup.add(...this.lines3d);
+    this.solid.add(...this.bridges);
+
+    this.solid.add(buildGraveStones(city.landmarks ?? [], at), buildPlaygroundKit(city.parks, at), buildGolfPins(city.golf ?? null, at));
+    this.busStops3d = buildBusStops3d(city.buses?.stops ?? [], at);
+    this.solid.add(this.busStops3d);
+    const port = city.transport.port;
+    if (port) {
+      this.port3d = buildPortLayer3d(port);
+      this.port3d.position.z = at(...ringCentroid(port.wharf));
+      this.solid.add(this.port3d);
+    }
+  }
+
+  /** Whether roads are drawn whole on the ground: in 2D, and under the road and bus overlays, which
+   * colour whole routes, bridges included. */
+  private wholeRoads(): boolean {
+    return this.mode !== "3d" || this.overlayKind === "roads" || this.overlayKind === "buses";
+  }
+
   private applyMode(): void {
     const is3d = this.mode === "3d";
-    if (is3d && this.city && !this.buildings3d) {
-      const extrusion = new THREE.Group();
-      extrusion.add(buildExtrusion(this.city.buildings, (name) => {
-        const m = new THREE.MeshLambertMaterial({ vertexColors: true, map: this.tex(name) });
-        const mask = windowMask(name);
-        if (mask) litWindows(m, name, mask, this.windows);
-        return m;
-      }).mesh);
-      tileGroup(extrusion);
-      this.buildings3d = extrusion;
-      this.cityGroup.add(this.buildings3d);
-      const { widthM: w, heightM: h } = this.city.bounds;
-      this.shadowPlane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.ShadowMaterial({ opacity: 0.28 }));
-      this.shadowPlane.position.set(w / 2, h / 2, 0.7);
-      this.shadowPlane.receiveShadow = true;
-      // No depth writes: the lot fills are transparent too, and a depth-writing plane drawn before
-      // them hid whole tiles of lots (and the park grass) in 2.5D. Drawn after the ground layers.
-      (this.shadowPlane.material as THREE.Material).depthWrite = false;
-      this.shadowPlane.renderOrder = 0.5;
-      this.cityGroup.add(this.shadowPlane);
-    }
+    if (is3d && this.city && !this.relief) this.buildSolid(this.city);
+    if (!is3d) this.relief?.release();
     this.updateTreeLod();
-    if (is3d && this.city?.transport.port && !this.port3d) {
-      this.port3d = buildPortLayer3d(this.city.transport.port);
-      this.cityGroup.add(this.port3d);
-    }
-    if (this.port3d) this.port3d.visible = is3d;
     if (this.busStops2d) this.busStops2d.visible = !is3d;
-    if (this.busStops3d) this.busStops3d.visible = is3d;
     if (this.port2d) this.port2d.visible = !is3d;
     if (this.trees2d) this.trees2d.visible = !is3d;
-    if (this.buildings3d) this.buildings3d.visible = is3d;
-    if (this.shadowPlane) this.shadowPlane.visible = is3d && !this.nightOn;
+    if (this.relief) this.relief.shadows.visible = !this.nightOn;
     if (this.buildings2d) this.buildings2d.visible = !is3d;
+    for (const o of this.upright2d) o.visible = !is3d;
+    const whole = this.wholeRoads();
+    for (const o of this.lines2d) o.visible = whole;
+    for (const o of this.lines3d) o.visible = !whole;
+    for (const o of this.bridges) o.visible = !whole;
+    this.solid.visible = is3d;
+    this.cityGroup.visible = true;
+    this.aim();
     this.renderer.shadowMap.enabled = is3d && !this.nightOn;
     // A building's highlight sits on its roof in 2.5D and on the ground in 2D.
     if (this.inspected) this.showHighlight(this.inspected);
@@ -378,7 +467,21 @@ export class MapView {
       this.cityGroup.add(this.lights.mesh);
       this.applyDetail(this.state.mpp);
     }
-    if (this.lights) this.lights.mesh.visible = on;
+    const { levels } = this;
+    if (on && this.city && levels && this.mode === "3d" && !this.lights3d.length) {
+      const ground: Light[] = [], bridge: Light[] = [];
+      for (const l of nightLights(this.city)) {
+        const deck = levels.deckAt(l.x, l.y);
+        if (deck) bridge.push({ ...l, z: deck.z + 0.4, r: Math.min(l.r, deck.half * 1.2) });
+        else ground.push(l);
+      }
+      this.lights3d = [buildLightLayer(ground), buildLightLayer(bridge)];
+      this.cityGroup.add(this.lights3d[0].mesh);
+      this.solid.add(this.lights3d[1].mesh);
+      this.applyDetail(this.state.mpp);
+    }
+    if (this.lights) this.lights.mesh.visible = on && this.wholeRoads();
+    for (const l of this.lights3d) l.mesh.visible = on && !this.wholeRoads();
     this.windows.uNight.value = on ? 1 : 0;
     this.renderer.setClearColor(on ? 0x0b0f1a : 0xdfe3e7);
     this.sun.intensity = on ? 0.35 : 2.2;
@@ -386,7 +489,7 @@ export class MapView {
     this.sky.intensity = on ? 0.5 : 1.6;
     this.sky.color.setHex(on ? 0x7f90c0 : 0xf4f6ff);
     this.sky.groundColor.setHex(on ? 0x1c2030 : 0x9c9483);
-    this.cityGroup.traverse((o) => {
+    for (const root of [this.cityGroup, this.solid]) root.traverse((o) => {
       if (o.userData.noNight) return;
       const mats = (o as THREE.Mesh).material;
       if (!mats) return;
@@ -418,7 +521,7 @@ export class MapView {
     // short so a small bias works (a long range made the bias metres deep and erased house shadows).
     // Afternoon sun from the west-southwest, so shadows fall across the default view rather than
     // hiding behind buildings.
-    const az = (250 * Math.PI) / 180, el = (40 * Math.PI) / 180, d = 1500;
+    const d = 1500;
     const vw = this.container.clientWidth || 1, vh = this.container.clientHeight || 1;
     const halfW = (vw / 2) * this.state.mpp, halfH = (vh / 2) * this.state.mpp / Math.max(0.3, Math.cos((this.state.tilt * Math.PI) / 180));
     const whole = Math.hypot(w, h) / 2 + 50;
@@ -427,8 +530,8 @@ export class MapView {
     const zoomed = r < whole;
     const cx = zoomed ? Math.round(this.state.cx / texel) * texel : w / 2;
     const cy = zoomed ? Math.round(this.state.cy / texel) * texel : h / 2;
-    this.sun.position.set(cx + Math.sin(az) * Math.cos(el) * d, cy + Math.cos(az) * Math.cos(el) * d, Math.sin(el) * d);
-    this.sun.target.position.set(cx, cy, 0);
+    this.sun.position.set(cx + SUN[0] * d, cy + SUN[1] * d, this.centreZ + SUN[2] * d);
+    this.sun.target.position.set(cx, cy, this.centreZ);
     this.sun.target.updateMatrixWorld();
     const cam = this.sun.shadow.camera;
     cam.left = -r; cam.right = r; cam.top = r; cam.bottom = -r;
@@ -442,6 +545,13 @@ export class MapView {
 
   /** Shows a data overlay above the terrain. Returns legend info, or null for none. */
   setOverlay(kind: OverlayKind): OverlayImage | null {
+    const legend = this.buildOverlay(kind);
+    this.overlayKind = kind;
+    this.applyMode();
+    return legend;
+  }
+
+  private buildOverlay(kind: OverlayKind): OverlayImage | null {
     if (this.overlayMesh) {
       this.cityGroup.remove(this.overlayMesh);
       this.overlayMesh.geometry.dispose();
@@ -530,7 +640,7 @@ export class MapView {
     this.city.density.centres.forEach((c, n) => {
       const el = this.markers[n];
       if (!el) return;
-      v.set(c.x, c.y, 0).project(this.camera);
+      v.set(c.x, c.y, this.heightAt(c.x, c.y)).project(this.camera);
       el.style.left = `${((v.x + 1) / 2) * vw}px`;
       el.style.top = `${((1 - v.y) / 2) * vh}px`;
     });
@@ -552,7 +662,7 @@ export class MapView {
     const { clientWidth: vw, clientHeight: vh } = this.container;
     const v = new THREE.Vector3();
     const project = (x: number, y: number): P2 | null => {
-      v.set(x, y, 0).project(this.camera);
+      v.set(x, y, this.heightAt(x, y)).project(this.camera);
       if (v.z < -1 || v.z > 1) return null;
       return [((v.x + 1) / 2) * vw * k, ((1 - v.y) / 2) * vh * k];
     };
@@ -594,13 +704,24 @@ export class MapView {
     for (const fn of this.listeners) fn(this.view);
   }
 
+  /** Moves the picture so that ground point `p` comes under a screen point, then looks at whatever
+   * ground is now in the middle (the picture itself stays put). */
+  private bringUnder(p: THREE.Vector3, px: number, py: number): void {
+    const q = this.pointAt(px, py, p.z);
+    if (!q) return;
+    this.state.cx += p.x - q.x;
+    this.state.cy += p.y - q.y;
+    this.aim(this.centreZ);
+    const c = this.groundAt(this.container.clientWidth / 2, this.container.clientHeight / 2);
+    this.setView(c ? { ...this.state, cx: c.x, cy: c.y } : this.state);
+  }
+
   /** Zooms by a factor while keeping the ground point under the screen point fixed. */
   zoomAt(factor: number, px: number, py: number): void {
     const before = this.groundAt(px, py);
     this.state.mpp = Math.min(MAX_MPP, Math.max(MIN_MPP, this.state.mpp * factor));
-    this.updateCamera();
-    const after = this.groundAt(px, py);
-    if (before && after) this.setView({ ...this.state, cx: this.state.cx + before.x - after.x, cy: this.state.cy + before.y - after.y });
+    this.aim(this.centreZ);
+    if (before) this.bringUnder(before, px, py);
     else this.setView(this.state);
   }
 
@@ -611,16 +732,28 @@ export class MapView {
 
   /** Moves the view so the ground point under (ax, ay) ends up under (bx, by). */
   panBy(ax: number, ay: number, bx: number, by: number): void {
-    const a = this.groundAt(ax, ay), b = this.groundAt(bx, by);
-    if (!a || !b) return;
-    this.setView({ ...this.state, cx: this.state.cx + a.x - b.x, cy: this.state.cy + a.y - b.y });
+    const a = this.groundAt(ax, ay);
+    if (a) this.bringUnder(a, bx, by);
   }
 
-  /** Ground point (z = 0) under a screen point in CSS pixels relative to the view. */
+  /** Ground point under a screen point in CSS pixels relative to the view. */
   groundAt(px: number, py: number): THREE.Vector3 | null {
+    if (this.mode !== "3d" || !this.relief) return this.pointAt(px, py, 0);
+    this.castFrom(px, py);
+    const { origin: o, direction: d } = this.raycaster.ray;
+    return new THREE.Vector3(...this.relief.surface.hit([o.x, o.y, o.z], [d.x, d.y, d.z]));
+  }
+
+  /** The point at height z under a screen point. */
+  private pointAt(px: number, py: number, z: number): THREE.Vector3 | null {
+    this.castFrom(px, py);
+    this.ground.constant = -z;
+    return this.raycaster.ray.intersectPlane(this.ground, new THREE.Vector3());
+  }
+
+  private castFrom(px: number, py: number): void {
     const { clientWidth: vw, clientHeight: vh } = this.container;
     this.raycaster.setFromCamera(new THREE.Vector2((px / vw) * 2 - 1, 1 - (py / vh) * 2), this.camera);
-    return this.raycaster.ray.intersectPlane(this.ground, new THREE.Vector3());
   }
 
   private resize(): void {
@@ -631,7 +764,9 @@ export class MapView {
     for (const fn of this.listeners) fn(this.view);
   }
 
-  private updateCamera(): void {
+  /** Points the camera at the middle of the view, on the ground there (or at height `z`). */
+  private aim(z = this.heightAt(this.state.cx, this.state.cy)): void {
+    this.centreZ = z;
     const { clientWidth: vw, clientHeight: vh } = this.container;
     const halfW = (vw / 2) * this.state.mpp;
     const halfH = (vh / 2) * this.state.mpp;
@@ -644,12 +779,16 @@ export class MapView {
     this.camera.position.set(
       this.state.cx - fx * Math.sin(tilt) * CAMERA_DISTANCE,
       this.state.cy - fy * Math.sin(tilt) * CAMERA_DISTANCE,
-      Math.cos(tilt) * CAMERA_DISTANCE,
+      z + Math.cos(tilt) * CAMERA_DISTANCE,
     );
     this.camera.up.set(fx * Math.cos(tilt), fy * Math.cos(tilt), Math.sin(tilt));
-    this.camera.lookAt(this.state.cx, this.state.cy, 0);
+    this.camera.lookAt(this.state.cx, this.state.cy, z);
     this.camera.updateProjectionMatrix();
     this.camera.updateMatrixWorld();
+  }
+
+  private updateCamera(): void {
+    this.aim();
     this.applyDetail(this.state.mpp);
     if (this.mode === "3d") this.fitSun();
     this.placeMarkers();
@@ -665,13 +804,16 @@ export class MapView {
     if (this.busStops) this.busStops.visible = mpp <= BUS_STOPS_MAX_MPP;
     if (this.lotLines) this.lotLines.visible = mpp <= LOT_LINES_MAX_MPP;
     if (this.buildingLines) this.buildingLines.visible = mpp <= LOT_LINES_MAX_MPP;
-    if (this.roadMarkings) this.roadMarkings.visible = mpp <= MARKINGS_MAX_MPP;
+    for (const m of this.roadMarkings) m.visible = mpp <= MARKINGS_MAX_MPP;
+    if (this.bridgeMarkings) this.bridgeMarkings.visible = mpp <= MARKINGS_MAX_MPP;
+    if (this.busStops3d) this.busStops3d.visible = mpp <= BUS_STOPS_MAX_MPP;
+    this.relief?.setDetail(mpp);
     if (this.parkingMarks) this.parkingMarks.visible = mpp <= PARKING_MARKS_MAX_MPP;
-    if (this.railDetail) this.railDetail.visible = mpp <= RAIL_DETAIL_MAX_MPP;
-    if (this.railFar) this.railFar.visible = mpp > RAIL_DETAIL_MAX_MPP;
+    for (const o of [...this.railDetail, ...this.bridgeDetail]) o.visible = mpp <= RAIL_DETAIL_MAX_MPP;
+    for (const o of this.railFar) o.visible = mpp > RAIL_DETAIL_MAX_MPP;
     this.updateTreeLod(mpp);
     // Light pools stay at least 3 px across, dimming to match.
-    this.lights?.setMinRadius(1.6 * mpp);
+    for (const l of [this.lights, ...this.lights3d]) l?.setMinRadius(1.6 * mpp);
   }
 
   /** Renders the current view at `scale` times the on-screen size (capped by the GPU's largest
@@ -683,8 +825,8 @@ export class MapView {
     const w = Math.round(vw * k), h = Math.round(vh * k);
     const rt = new THREE.WebGLRenderTarget(w, h, { samples: 4, colorSpace: THREE.SRGBColorSpace });
     this.applyDetail(this.state.mpp / k);
+    this.draw(rt, this.state.mpp / k, MAX_EXPORT_PIXELS);
     this.renderer.setRenderTarget(rt);
-    this.renderer.render(this.scene, this.camera);
     const px = new Uint8Array(w * h * 4);
     this.renderer.readRenderTargetPixels(rt, 0, 0, w, h, px);
     this.renderer.setRenderTarget(null);
@@ -710,18 +852,36 @@ export class MapView {
     const is3d = this.mode === "3d";
     const want = treeLodFor(mpp);
     if (is3d && this.city && !this.trees3d.has(want)) {
-      const layer = buildTreeLayer3d(this.city.trees, want);
+      const layer = buildTreeLayer3d(this.city.trees, want, this.heightAt);
       this.trees3d.set(want, layer);
-      this.cityGroup.add(layer);
+      this.solid.add(layer);
     }
     for (const [level, layer] of this.trees3d) layer.visible = is3d && level === want;
+  }
+
+  /** Draws a frame: the flat map alone in 2D; in 2.5D the flat map into the ground's picture first,
+   * then the solid scene with that picture laid over the hills. */
+  private draw(target: THREE.WebGLRenderTarget | null, pixelM: number, maxPixels?: number): void {
+    const r = this.renderer;
+    if (this.mode === "3d" && this.relief) {
+      this.solid.visible = false;
+      this.cityGroup.visible = true;
+      r.shadowMap.autoUpdate = false;
+      this.relief.drape(r, this.scene, this.camera, this.state.bearing, pixelM, maxPixels);
+      r.shadowMap.autoUpdate = true;
+      this.solid.visible = true;
+      this.cityGroup.visible = false;
+    }
+    r.setRenderTarget(target);
+    r.render(this.scene, this.camera);
+    r.setRenderTarget(null);
   }
 
   private requestRender(): void {
     if (this.frame) return;
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
-      this.renderer.render(this.scene, this.camera);
+      this.draw(null, this.state.mpp / this.renderer.getPixelRatio());
       this.drawLabelLayer();
     });
   }
@@ -804,6 +964,20 @@ export class MapView {
     el.addEventListener("dblclick", () => this.fit());
     el.addEventListener("contextmenu", (e) => e.preventDefault());
   }
+}
+
+/** Where a highway's grass verge must not be drawn: over open water and over the tracks. */
+function noVerge(city: City): (x: number, y: number) => boolean {
+  const C = 20, near = new Set<string>();
+  for (const p of city.transport.rail?.main ?? []) {
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) near.add(`${Math.floor(p.x / C) + i},${Math.floor(p.y / C) + j}`);
+  }
+  const main = city.transport.rail?.main ?? [];
+  return (x, y) => {
+    if (isWater(city.terrain, x, y)) return true;
+    if (!near.has(`${Math.floor(x / C)},${Math.floor(y / C)}`)) return false;
+    return main.some((p, k) => k > 0 && distToSegment([x, y], [main[k - 1].x, main[k - 1].y], [p.x, p.y]) < 6);
+  };
 }
 
 /** An old town's market square, paved in setts (drawn under the lanes round it). */

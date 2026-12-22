@@ -56,7 +56,7 @@ export function buildPrimaryRoads(t: Terrain, d: DensityField, bounds: Bounds, p
   if (ot) ringOldTown(ctx, ot);
   ctx.g = dropAlongHighways(ctx.g);
   let g = dropAlongHighways(connectCentres(ctx));
-  g = keepMainComponent(g, ctx);
+  g = keepMainComponent(dropLongBridges(g, d.centres), ctx);
   // Roads run on to each centre, which may be a dead end by design (centres in an old town are
   // reached by its lanes instead).
   const keep = d.centres.filter((c) => !ot || !insideOldTown(ot, c.x, c.y));
@@ -528,6 +528,41 @@ export function dropAlongHighways(g: RoadGraph): RoadGraph {
   const drop = new Set<number>();
   g.edges.forEach((e, k) => { if (!isLimitedAccess(e.cls) && runsAlongHighway(g, g.nodes[e.a], g.nodes[e.b], e.cls)) drop.add(k); });
   return drop.size ? filterEdges(g, (k) => !drop.has(k)) : g;
+}
+
+/** Longest run of an arterial over water, m. A longer one follows the river instead of crossing it. */
+const LONG_BRIDGE_M = 550;
+
+/** Takes out arterials that run along a river or a shore on an endless bridge, where hardly
+ * anything depends on them. */
+function dropLongBridges(g: RoadGraph, centres: Pt[]): RoadGraph {
+  const over = (k: number) => g.edges[k].bridge && g.edges[k].cls === "arterial";
+  const seen = new Set<number>();
+  let out = g;
+  const reached = (h: RoadGraph) => {
+    const { comp } = components(h);
+    let at = -1, bd = Infinity;
+    h.nodes.forEach((n, i) => { const q = M.hypot(n.x - centres[0].x, n.y - centres[0].y); if (comp[i] >= 0 && q < bd) { bd = q; at = comp[i]; } });
+    const near = (c: Pt) => h.nodes.some((n, i) => comp[i] === at && M.hypot(n.x - c.x, n.y - c.y) < 15);
+    return { nodes: comp.filter((c) => c === at).length, centres: centres.filter(near).length };
+  };
+  g.edges.forEach((_, k0) => {
+    if (!over(k0) || seen.has(k0)) return;
+    const run = [k0];
+    seen.add(k0);
+    let length = 0;
+    for (let i = 0; i < run.length; i++) {
+      const e = g.edges[run[i]];
+      length += M.hypot(g.nodes[e.a].x - g.nodes[e.b].x, g.nodes[e.a].y - g.nodes[e.b].y);
+      for (const n of [e.a, e.b]) if (g.adj[n].length === 2) for (const k of g.adj[n]) if (over(k) && !seen.has(k)) { seen.add(k); run.push(k); }
+    }
+    if (length <= LONG_BRIDGE_M) return;
+    const ids = new Set(run.map((k) => `${g.nodes[g.edges[k].a].x},${g.nodes[g.edges[k].a].y},${g.nodes[g.edges[k].b].x},${g.nodes[g.edges[k].b].y}`));
+    const cut = filterEdges(out, (k) => { const A = out.nodes[out.edges[k].a], B = out.nodes[out.edges[k].b]; return !ids.has(`${A.x},${A.y},${B.x},${B.y}`); });
+    const a = reached(out), b = reached(cut);
+    if (b.centres === a.centres && b.nodes >= a.nodes * 0.95 - run.length) out = cut;
+  });
+  return out;
 }
 
 /** Drops stray fragments that never joined the main network. */

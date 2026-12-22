@@ -55,8 +55,11 @@ export interface RailPoint {
 export interface RoadCrossing {
   x: number;
   y: number;
-  /** Arterials cross at grade (signals and gates); highways are grade-separated. */
-  kind: "level" | "overpass";
+  /** Top of rail elevation there, metres. */
+  z: number;
+  /** Streets cross at grade (signals and gates) where the ground lets them; highways never do.
+   * overpass = the road runs over the tracks, underpass = under them. */
+  kind: "level" | "overpass" | "underpass";
   /** Road edge id in the primary graph. */
   edge: number;
 }

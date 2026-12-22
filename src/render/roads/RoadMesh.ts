@@ -3,7 +3,7 @@
 
 import * as THREE from "three";
 import type { RoadNetwork } from "../../gen/types";
-import { buildRoadGeometry, type Material } from "./geometry";
+import { buildRoadGeometry, type Material, type RoadOptions, type Way } from "./geometry";
 
 export const ROAD_COLORS: Record<Material, number> = {
   "asphalt-local": 0x7b7f84,
@@ -18,6 +18,8 @@ export const ROAD_COLORS: Record<Material, number> = {
   "mark-white": 0xf5f5f0,
   "mark-yellow": 0xe9b32a,
 };
+/** Bridge parapets, beams and piers. */
+export const CONCRETE = new THREE.Color().setHex(0xc4c0b6, THREE.SRGBColorSpace);
 /** Markings show below this many metres per screen pixel (a 0.15 m line is then a fifth of a
  * pixel or more and reads as a line). */
 export const MARKINGS_MAX_MPP = 0.6;
@@ -34,15 +36,18 @@ const SURFACE_TEXTURE: Partial<Record<Material, string>> = {
   median: "grass",
 };
 
-/** `texture` (browser only) supplies surface textures; UVs are world metres over the tile size. */
+/** `texture` (browser only) supplies surface textures; UVs are world metres over the tile size.
+ * With `opts.spans` the bridges come back apart from the flat map: `decks` at their true height
+ * (their lane markings in `deckMarkings`, inside it). */
 export function buildRoadMesh(
   net: RoadNetwork,
   texture?: (name: string) => THREE.Texture,
   tileSize?: (name: string) => [number, number],
-): { group: THREE.Group; markings: THREE.Group } {
-  const geo = buildRoadGeometry(net);
-  const group = new THREE.Group(), markings = new THREE.Group();
-  for (const [mat, pos] of geo.tris) {
+  opts: RoadOptions = {},
+): { group: THREE.Group; markings: THREE.Group; decks: THREE.Group; deckMarkings: THREE.Group; ways: Way[] } {
+  const geo = buildRoadGeometry(net, opts);
+  const group = new THREE.Group(), markings = new THREE.Group(), decks = new THREE.Group(), deckMarkings = new THREE.Group();
+  const add = (mat: Material, pos: number[], deck: boolean) => {
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
     const color = new THREE.Color().setHex(ROAD_COLORS[mat], THREE.SRGBColorSpace);
@@ -58,10 +63,18 @@ export function buildRoadMesh(
       g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
       map = texture(texName);
     }
-    const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, map }));
+    const mark = mat.startsWith("mark");
+    // Parapets and beams stand upright: they are lit, like the buildings.
+    const solid = deck && mat === "parapet";
+    if (solid) g.computeVertexNormals();
+    const mesh = new THREE.Mesh(g, solid ? new THREE.MeshLambertMaterial({ color: CONCRETE, side: THREE.DoubleSide }) : new THREE.MeshBasicMaterial({ color, map }));
     mesh.receiveShadow = true;
-    (mat.startsWith("mark") ? markings : group).add(mesh);
-  }
+    mesh.castShadow = deck && !mark;
+    (mark ? (deck ? deckMarkings : markings) : deck ? decks : group).add(mesh);
+  };
+  for (const [mat, pos] of geo.tris) add(mat, pos, false);
+  for (const [mat, pos] of geo.decks) add(mat, pos, true);
   group.add(markings);
-  return { group, markings };
+  decks.add(deckMarkings);
+  return { group, markings, decks, deckMarkings, ways: geo.ways };
 }

@@ -12,6 +12,7 @@ import { buildDensity } from "./density";
 import { buildPrimaryRoads } from "./roads/primary";
 import { buildZoning } from "./zoning";
 import { buildLocalStreets } from "./roads/local";
+import { separateLevels } from "./roads/elevation";
 import type { RoadGraph } from "./roads/graph";
 import { EDGE_LOT_DEPTH_M, buildBlocks } from "./blocks";
 import { waterPolygons, type WaterPolygon } from "./waterOutline";
@@ -207,6 +208,7 @@ export const STAGES: readonly Stage[] = [
         const a = g.nodes[g.edges[k].a], b = g.nodes[g.edges[k].b];
         return distToSegment([x.x, x.y], [a.x, a.y], [b.x, b.y]) < 1;
       }));
+      separateLevels(g, rail?.crossings);
     },
   },
   {

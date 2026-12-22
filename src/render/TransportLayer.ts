@@ -34,8 +34,9 @@ const C = {
 
 const Z = { row: 0.07, airfield: 0.07, yard: 0.1, ballast: 0.12, plaza: 0.1, apron: 0.12, platform: 0.15, pave: 0.14, mark: 0.16, sleeper: 0.17, rail: 0.19, crossingRail: 0.47 };
 
-/** `detail` (rails, sleepers, taxiway lines) shows zoomed in; `far` (a single dark track line) out. */
-export function buildTransportLayer(tr: Transport): { group: THREE.Group; detail: THREE.Group; far: THREE.Group } {
+/** `detail` (rails, sleepers, taxiway lines) shows zoomed in; `far` (a single dark track line) out.
+ * `off` marks the steps of the main line to leave out because the 2.5D view draws them as bridges. */
+export function buildTransportLayer(tr: Transport, off: boolean[] = []): { group: THREE.Group; detail: THREE.Group; far: THREE.Group } {
   const group = new THREE.Group(), detail = new THREE.Group(), far = new THREE.Group();
   const buf = new Map<string, { color: number; pos: number[]; detail: boolean | "far" }>();
   const out = (key: string, color: number, isDetail: boolean | "far" = false) => {
@@ -48,6 +49,7 @@ export function buildTransportLayer(tr: Transport): { group: THREE.Group; detail
     const r = tr.rail;
     const main: P2[] = r.main.map((p) => [p.x, p.y]);
     ribbon(main, 12, Z.row, out("row", C.row));
+    const onGround = stretches(main, off);
     const bridgeRuns: P2[][] = [];
     let run: P2[] | null = null;
     r.main.forEach((p, k) => {
@@ -57,28 +59,31 @@ export function buildTransportLayer(tr: Transport): { group: THREE.Group; detail
         run.push([q.x, q.y]);
       } else run = null;
     });
-    ribbon(main, 2.6, Z.ballast, out("ballast", C.ballast));
-    for (const b of bridgeRuns) ribbon(b, 3.2, Z.ballast + 0.005, out("bridge", C.bridge));
+    for (const l of onGround) ribbon(l, 2.6, Z.ballast, out("ballast", C.ballast));
+    if (!off.length) for (const b of bridgeRuns) ribbon(b, 3.2, Z.ballast + 0.005, out("bridge", C.bridge));
     if (r.yard) polygon(r.yard, Z.yard, out("yard", C.ballast));
     for (const s of r.sidings) ribbon(s, 2.2, Z.ballast, out("ballast", C.ballast));
     if (r.station) {
       polygon(r.station.plaza, Z.plaza, out("plaza", C.plaza));
       polygon(r.station.platform, Z.platform, out("platform", C.platform));
     }
-    for (const line of [main, ...r.sidings]) {
+    for (const line of [...onGround, ...r.sidings]) {
       ribbon(line, 0.9, Z.rail - 0.01, out("railFar", C.railFar, "far"));
       sleepers(line, out("sleeper", C.sleeper, true));
       const g = RAIL_GAUGE_M / 2 + 0.036;
       for (const side of [g, -g]) ribbon(offset(line, side), 0.036, Z.rail, out("rail", C.rail, true));
     }
-    // Level crossings: rails over the road surface for 30 m either side of the crossing point.
+    // Level crossings and bridges over a road: rails over the road surface for 30 m either side of
+    // the crossing point.
     for (const c of r.crossings) {
-      if (c.kind !== "level") continue;
+      if (c.kind === "overpass" || (off.length && c.kind === "underpass")) continue;
       const near = main.filter((p) => Math.hypot(p[0] - c.x, p[1] - c.y) < 30);
       if (near.length < 2) continue;
       const g = RAIL_GAUGE_M / 2 + 0.036;
       for (const side of [g, -g]) ribbon(offset(near, side), 0.036, Z.crossingRail, out("rail", C.rail, true));
-      ribbon(near, 1.4, Z.crossingRail - 0.005, out("crossingPanel", C.ballast, true));
+      // Panels between the rails at a level crossing; the whole deck where the line bridges the road.
+      if (c.kind === "level") ribbon(near, 1.4, Z.crossingRail - 0.005, out("crossingPanel", C.ballast, true));
+      else ribbon(near, 3.2, Z.crossingRail - 0.005, out("bridge", C.bridge));
     }
   }
   if (tr.airport) airportMarks(tr.airport, out);
@@ -93,6 +98,16 @@ export function buildTransportLayer(tr: Transport): { group: THREE.Group; detail
   }
   group.add(detail, far);
   return { group, detail, far };
+}
+
+/** The pieces of a line left when the steps marked in `off` are taken out. */
+function stretches(line: P2[], off: boolean[]): P2[][] {
+  const out: P2[][] = [[]];
+  line.forEach((p, k) => {
+    out[out.length - 1].push(p);
+    if (off[k] && k + 1 < line.length) out.push([]);
+  });
+  return out.filter((l) => l.length > 1);
 }
 
 function airportMarks(a: Airport, out: (key: string, color: number, isDetail?: boolean | "far") => number[]): void {
