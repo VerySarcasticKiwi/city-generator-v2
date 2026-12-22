@@ -28,7 +28,7 @@ import { RoadGraph, filterEdges, keepComponentNear, projT, segIntersect, type Pt
 import { dominantAngle, extractFaces, ringCrossings } from "./faces";
 import { assignElevations } from "./elevation";
 import { isInfield, isLimitedAccess } from "./interchanges";
-import { LATTICE_M } from "./primary";
+import { LATTICE_M, dropAlongHighways, trimLooseArterials } from "./primary";
 import { oldTownLanes, type OldTown } from "../oldtown";
 import { pointInRing } from "../buildings";
 import { M } from "../dmath";
@@ -87,6 +87,8 @@ export interface StreetLimits {
   near?: (p: Pt, r: number) => boolean;
   /** Candidate centrelines for streets alongside the tracks. */
   frontage?: Pt[][];
+  /** Arterial ends that lead to a gate (airport, port): never trimmed. */
+  gates?: Pt[];
   /** An old town: laid out in its own lanes, and no ordinary street goes inside its walls. */
   oldTown?: OldTown | null;
   /** Streets of the town's own, added once the layout is done and before elevations (the
@@ -133,12 +135,13 @@ export function buildLocalStreets(
     growSuburbs(ctx, organicZones, 0.12 + 0.4 * r);
   }
   joinDangles(ctx);
-  let g = ctx.g;
+  let g = dropAlongHighways(ctx.g);
   if (limits.near) g = trimNear(g, limits.near);
   g = keepComponentNear(pruneOpenCountry(pruneStubs(g, ctx.W, ctx.H), ctx), ctx.origin);
   ctx.g = g;
-  g = settleNearMisses(ctx);
+  g = dropAlongHighways(settleNearMisses(ctx));
   if (limits.near) g = trimNear(g, limits.near);
+  g = trimLooseArterials(g, ctx.W, ctx.H, [...d.centres, ...(limits.gates ?? [])]);
   limits.finish?.(g);
   assignElevations(g, t);
   return g;

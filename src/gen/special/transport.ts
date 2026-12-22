@@ -7,6 +7,8 @@ import { M } from "../dmath";
 /** Ramps keep this far from the railway's centreline and the station, yard, airfield and port:
  * half the rail right-of-way plus half a ramp's. */
 const RAMP_CLEARANCE_M = 15 + 10 + 3;
+/** The least of it, for the only exit of a small town: the railway's strip plus half a ramp. */
+const RAMP_CLEARANCE_MIN_M = 15 + 5;
 import type { OldTown } from "../oldtown";
 import type { DensityField } from "../density";
 import type { Terrain } from "../terrain";
@@ -28,17 +30,34 @@ export interface Transport {
   reserved: Ring[];
   /** Lines local streets may not cross (track centrelines and the airfield fence). */
   barriers: [Pt, Pt][];
+  /** Where the airport's and the port's access roads end. */
+  gates: Pt[];
 }
 
-export const NO_TRANSPORT: Transport = { rail: null, airport: null, port: null, reserved: [], barriers: [] };
+export const NO_TRANSPORT: Transport = { rail: null, airport: null, port: null, reserved: [], barriers: [], gates: [] };
+
+type Built = { transport: Transport; roads: RoadGraph; interchanges: Interchange[] };
 
 export function buildTransport(
   t: Terrain, d: DensityField, primary: RoadGraph, bounds: Bounds, population: number, rng: (name: string) => Rng,
   ot: OldTown | null = null,
   /** Whether the user left the airport and the port in. */
   allow: (what: "airport" | "port") => boolean = () => true,
-): { transport: Transport; roads: RoadGraph; interchanges: Interchange[] } {
-  const rail = buildRail(t, d, primary, bounds, rng("rail"), ot);
+): Built {
+  const first = layTransport(t, d, primary, bounds, population, rng, ot, allow, true);
+  if (first.interchanges.length || !first.transport.rail || !primary.edges.some((e) => e.cls === "highway")) return first;
+  // On a small map the railway can leave no room for a single highway exit. The exit matters more.
+  const second = layTransport(t, d, primary, bounds, population, rng, ot, allow, false);
+  return second.interchanges.length ? second : first;
+}
+
+function layTransport(
+  t: Terrain, d: DensityField, primary0: RoadGraph, bounds: Bounds, population: number, rng: (name: string) => Rng,
+  ot: OldTown | null, allow: (what: "airport" | "port") => boolean, withRail: boolean,
+): Built {
+  // Ramps split the roads they join, so each attempt works on its own copy.
+  const primary = filterEdges(primary0, () => true);
+  const rail = withRail ? buildRail(t, d, primary, bounds, rng("rail"), ot) : null;
   const ap = !allow("airport") ? null : buildAirport(t, d, primary, bounds, population, rail?.main ?? [], rng("airport"));
   let g = primary;
   let changed = false;
@@ -53,11 +72,11 @@ export function buildTransport(
     if (pr.access) g.addSegment(pr.access[0], pr.access[1], "arterial");
     changed = true;
   }
+  const gates = [ap?.access, pr?.access].flatMap((a) => (a ? [a[0], a[1]] : []));
   if (changed) {
     // Arterials cut by the airfield or the port are trimmed or linked onward like any other loose end.
     const fences = [ap?.airport.site, pr?.port.site].filter((r): r is Ring => !!r);
     const fenceLines: [Pt, Pt][] = fences.flatMap((r) => r.map((p, k): [Pt, Pt] => [pt(p), pt(r[(k + 1) % r.length])]));
-    const gates = [ap?.access, pr?.access].flatMap((a) => (a ? [a[0], a[1]] : []));
     g = tidyArterialEnds(g, t, bounds.widthM, bounds.heightM, barrierTest(fenceLines), [...gates, ...d.centres]);
     assignElevations(g, t);
   }
@@ -70,7 +89,9 @@ export function buildTransport(
   }
   for (const site of [ap?.airport.site, pr?.port.site]) if (site) for (let k = 0; k < site.length; k++) keepOut.push([pt(site[k]), pt(site[(k + 1) % site.length])]);
   const near = nearLinesTest(keepOut);
-  const interchanges = addInterchanges(g, t, d, bounds.widthM, bounds.heightM, rng("interchanges"), (p) => near(p, RAMP_CLEARANCE_M));
+  const closed: number[] = [];
+  const interchanges = addInterchanges(g, t, d, bounds.widthM, bounds.heightM, rng("interchanges"), (p) => near(p, RAMP_CLEARANCE_M), (p) => near(p, RAMP_CLEARANCE_MIN_M), closed);
+  if (closed.length) g = filterEdges(g, (k) => !closed.includes(k));
   if (interchanges.length) assignElevations(g, t);
   if (rail) rail.crossings = crossings(g, rail);
 
@@ -87,7 +108,7 @@ export function buildTransport(
     reserved.push(site);
     for (let k = 0; k < site.length; k++) barriers.push([pt(site[k]), pt(site[(k + 1) % site.length])]);
   }
-  return { transport: { rail, airport: ap?.airport ?? null, port: pr?.port ?? null, reserved, barriers }, roads: g, interchanges };
+  return { transport: { rail, airport: ap?.airport ?? null, port: pr?.port ?? null, reserved, barriers, gates }, roads: g, interchanges };
 }
 
 const pt = (p: P2): Pt => ({ x: p[0], y: p[1] });

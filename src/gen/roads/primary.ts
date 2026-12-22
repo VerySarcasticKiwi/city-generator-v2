@@ -19,7 +19,9 @@ import { WATER } from "../terrain";
 import { RoadGraph, components, filterEdges, keepComponentNear, segIntersect, type Pt } from "./graph";
 import { resample, route, smooth } from "./route";
 import { assignElevations } from "./elevation";
+import { isLimitedAccess } from "./interchanges";
 import { insideOldTown, type OldTown } from "../oldtown";
+import { distToSegment } from "../geom";
 import { M } from "../dmath";
 
 /** Step between road nodes when growing, metres. */
@@ -52,7 +54,8 @@ export function buildPrimaryRoads(t: Terrain, d: DensityField, bounds: Bounds, p
   if (params.gridRegularity >= 0.35) addLattice(ctx, params);
   else addRadial(ctx, params);
   if (ot) ringOldTown(ctx, ot);
-  let g = connectCentres(ctx);
+  ctx.g = dropAlongHighways(ctx.g);
+  let g = dropAlongHighways(connectCentres(ctx));
   g = keepMainComponent(g, ctx);
   // Roads run on to each centre, which may be a dead end by design (centres in an old town are
   // reached by its lanes instead).
@@ -84,11 +87,28 @@ function addHighways(ctx: Ctx, params: CityParams): void {
     let via: Pt = main;
     // An old town is bypassed farther out, clear of its walls.
     const r0 = ctx.ot ? ctx.ot.radiusM + 450 : 500;
-    for (let off = rng.range(r0, r0 + 700); off > 0; off -= 150) {
-      const c = { x: main.x - dir.y * off * side, y: main.y + dir.x * off * side };
-      if (c.x > 0 && c.y > 0 && c.x < W && c.y < H && !isWater(ctx.t, c.x, c.y)) { via = c; break; }
+    const off0 = rng.range(r0, r0 + 700);
+    // On a small map or a narrow shore: the other side of town, then closer in, but never through
+    // the centre itself, and with room on the map for the exits.
+    search: for (const [least, inset] of [[r0 - 150, EXIT_ROOM_M], [200, EXIT_ROOM_M], [200, 0]]) for (const sd of [side, -side]) for (let off = off0; off > least; off -= 150) {
+      const c = { x: main.x - dir.y * off * sd, y: main.y + dir.x * off * sd };
+      if (Math.min(c.x, c.y, W - c.x, H - c.y) > inset && !isWater(ctx.t, c.x, c.y)) { via = c; break search; }
     }
     let line = alignHighway(ctx, from, to, via);
+    // Easing the curves on a small map can pull the road back over the centre: then its ends move
+    // along the map edge too, until it passes to one side.
+    const passes = (l: Pt[]) => l.slice(1).reduce((s, q, k) => Math.min(s, distToSegment([main.x, main.y], [l[k].x, l[k].y], [q.x, q.y])), Infinity);
+    let near = passes(line);
+    for (const sh of [0, 400, 700]) for (const sd of [side, -side]) {
+      if (near >= HIGHWAY_CENTRE_CLEAR_M) break;
+      const out = (p: Pt) => (p.y * dir.x - p.x * dir.y) * sd; // how far p lies to that side
+      const move = (p: Pt) => [sh, -sh].map((m) => clampToEdge(slideAlongEdge(p, m, W), W, H)).reduce((a, b) => (out(b) > out(a) ? b : a));
+      const c = { x: main.x - dir.y * 450 * sd, y: main.y + dir.x * 450 * sd };
+      if (c.x <= 0 || c.y <= 0 || c.x >= W || c.y >= H || isWater(ctx.t, c.x, c.y)) continue;
+      const f1 = landEnd(ctx.t, move(from), move(to), W, H);
+      const alt = alignHighway(ctx, f1, landEnd(ctx.t, move(to), f1, W, H), c);
+      if (passes(alt) > near) { near = passes(alt); line = alt; }
+    }
     // Two highways must cross steeply enough for a cloverleaf (its quadrants need 40° to 140°):
     // a shallow crossing reads as one highway merging into the other with no interchange.
     if (h > 0 && crossingAngle(ctx.g, line) < MIN_CROSSING_DEG) {
@@ -105,6 +125,11 @@ function addHighways(ctx: Ctx, params: CityParams): void {
     addPolyline(ctx, line, "highway");
   }
 }
+
+/** A highway passes the middle of town at this distance or more, m. */
+const HIGHWAY_CENTRE_CLEAR_M = 250;
+/** Where it passes the town it stays this far inside the map if it can, so an interchange fits. */
+const EXIT_ROOM_M = 450;
 
 /** Arterials keep this far from a highway-to-highway crossing, so the cloverleaf's loops and
  * outer ramps have room (they reach about 400 m along each highway). */
@@ -457,6 +482,36 @@ function connectCentres(ctx: Ctx): RoadGraph {
   return g;
 }
 
+/** A road nearer than this to a highway's centreline while running its way would lie in the
+ * highway's lanes or on its verge, m. */
+const alongHighwayM = (cls: RoadClass) => (ROAD_SPECS.highway.pavementM + ROAD_SPECS[cls].pavementM) / 2 + 4;
+/** Within about 25° counts as running its way: too shallow to cross on a bridge. */
+const ALONG_COS = 0.905;
+
+/** True if a road of class `cls` from p to q runs along a highway instead of crossing it. */
+function runsAlongHighway(g: RoadGraph, p: Pt, q: Pt, cls: RoadClass): boolean {
+  const L = M.hypot(q.x - p.x, q.y - p.y) || 1, R = alongHighwayM(cls);
+  const n = Math.max(1, Math.round(L / 50));
+  for (let i = 0; i < n; i++) {
+    const u = (i + 0.5) / n, m = { x: p.x + (q.x - p.x) * u, y: p.y + (q.y - p.y) * u };
+    for (const k of g.edgesNear(m.x - R, m.y - R, m.x + R, m.y + R)) {
+      const e = g.edges[k];
+      if (e.cls !== "highway") continue;
+      const A = g.nodes[e.a], B = g.nodes[e.b], M1 = M.hypot(B.x - A.x, B.y - A.y) || 1;
+      if (Math.abs((q.x - p.x) * (B.x - A.x) + (q.y - p.y) * (B.y - A.y)) / (L * M1) < ALONG_COS) continue;
+      if (distToSegment([m.x, m.y], [A.x, A.y], [B.x, B.y]) < R) return true;
+    }
+  }
+  return false;
+}
+
+/** Takes out the stretches where a road runs along inside a highway's right-of-way. */
+export function dropAlongHighways(g: RoadGraph): RoadGraph {
+  const drop = new Set<number>();
+  g.edges.forEach((e, k) => { if (!isLimitedAccess(e.cls) && runsAlongHighway(g, g.nodes[e.a], g.nodes[e.b], e.cls)) drop.add(k); });
+  return drop.size ? filterEdges(g, (k) => !drop.has(k)) : g;
+}
+
 /** Drops stray fragments that never joined the main network. */
 function keepMainComponent(g: RoadGraph, ctx: Ctx): RoadGraph {
   return keepComponentNear(g, ctx.d.centres[0]);
@@ -561,10 +616,36 @@ export function tidyArterialEnds(
   return g;
 }
 
+/** Once the local streets are in: an arterial that still stops short in open land is taken back to
+ * its last side street, where the town ends. Ends at the map edge run on beyond it; `keep` lists
+ * ends with something at them (an airport or port gate, a city centre). */
+export function trimLooseArterials(g: RoadGraph, W: number, H: number, keep: Pt[], tees = true): RoadGraph {
+  const margin = 100;
+  const drop = new Set<number>();
+  g.nodes.forEach((n, v) => {
+    const arms = g.adj[v].filter((k) => !isLimitedAccess(g.edges[k].cls));
+    // A dead end, or a street that stops at a highway it neither crosses nor joins.
+    if (arms.length !== 1 || (!tees && g.adj[v].length > 1) || g.edges[arms[0]].cls !== "arterial" || g.adj[v].some((k) => g.edges[k].cls === "ramp")) return;
+    if (n.x < margin || n.y < margin || n.x > W - margin || n.y > H - margin) return;
+    if (keep.some((k) => M.hypot(k.x - n.x, k.y - n.y) < 12)) return;
+    for (let at = v, k = arms[0]; g.edges[k].cls === "arterial"; ) {
+      drop.add(k);
+      const e = g.edges[k];
+      at = e.a === at ? e.b : e.a;
+      if (g.adj[at].length !== 2 || keep.some((q) => M.hypot(q.x - g.nodes[at].x, q.y - g.nodes[at].y) < 12)) break;
+      k = g.adj[at][0] === k ? g.adj[at][1] : g.adj[at][0];
+    }
+  });
+  if (!drop.size) return g;
+  const out = filterEdges(g, (k) => !drop.has(k));
+  // A street end can be all that ties the highway to the rest: then it stays.
+  return tees && components(out).sizes.length > components(g).sizes.length ? trimLooseArterials(g, W, H, keep, false) : out;
+}
+
 /** A straight arterial link from p to q: dry, within the grade limit every 50 m, crossing no
  * highway and no fence. */
 function linkOk(g: RoadGraph, t: Terrain, p: Pt, q: Pt, max: number, blocked: (a: Pt, b: Pt) => boolean): boolean {
-  if (segmentWet(t, p, q) || blocked(p, q)) return false;
+  if (segmentWet(t, p, q) || blocked(p, q) || runsAlongHighway(g, p, q, "arterial")) return false;
   const pts = resample([p, q], 20);
   for (let k = 1; k < pts.length; k++) {
     const a = pts[k - 1], b = pts[k];

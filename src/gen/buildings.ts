@@ -170,7 +170,7 @@ export function buildBuildings(
     } else if (b.kind === "apartment" || b.kind === "mixed") {
       const homeFloors = (b.residents * APARTMENT_M2_PER_PERSON) / b.footprintM2;
       floors = Math.round(homeFloors / (RESIDENTIAL_SHARE[b.zone] ?? 1) + rng.range(-0.4, 0.4));
-      const core = b.kind === "mixed" ? coreFloors(parcels[b.parcel]) : 0;
+      const core = coreFloors(parcels[b.parcel]) * (b.kind === "mixed" ? 1 : 0.75);
       if (core) {
         floors = Math.max(floors, Math.round(core * rng.range(0.75, 1.1)));
         maxF = Math.min(params.maxFloors, Math.max(maxF, subMax));

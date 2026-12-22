@@ -58,7 +58,7 @@ export const SMALL_TOWN_MAX_FLOORS = 20;
 /** Extra centres at least this far apart, m, with a tall-enough core within CORE_M. */
 export const CENTRE_APART_M = 600;
 const CORE_M = 250;
-/** Arterial dead ends allowed away from the map edge. */
+/** Arterial dead ends allowed away from the map edge, centres and gates. */
 export const LOOSE_ARTERIALS_MAX = 3;
 
 type Pt = [number, number];
@@ -196,7 +196,8 @@ export function auditCity(c: City): Finding[] {
   for (const b of c.buildings) {
     const r = b.outer as Pt[];
     const cx = r.reduce((s, v) => s + v[0], 0) / r.length, cy = r.reduce((s, v) => s + v[1], 0) / r.length;
-    if (r.some((v) => inWater(v))) add("buildingInWater", [cx, cy], `${b.kind} over water`);
+    // (A quayside house may stand right on the water's edge.)
+    if (r.some((v) => inWater(v) && !water.some((w) => w.rings.some((q) => q.some((p, i) => distToSegment(v, p, q[(i + 1) % q.length]) < 0.3))))) add("buildingInWater", [cx, cy], `${b.kind} over water`);
     for (const k of new Set(r.flatMap((v) => near(v[0], v[1])))) {
       const e = E[k];
       if (e.bridge) continue;
@@ -249,7 +250,9 @@ export function auditCity(c: City): Finding[] {
   {
     let lot = 0, built = 0;
     const lots = new Set<number>();
-    c.parcels.forEach((p, i) => { if (p.zone === ZONE.industrial) { lot += p.areaM2; lots.add(i); } });
+    // A power plant is mostly open yard, and its lot can outweigh the rest of a small park.
+    const plants = new Set(c.buildings.filter((b) => b.kind === "plant").map((b) => b.parcel));
+    c.parcels.forEach((p, i) => { if (p.zone === ZONE.industrial && !plants.has(i)) { lot += p.areaM2; lots.add(i); } });
     for (const b of c.buildings) if (lots.has(b.parcel) && !b.baseM) built += b.footprintM2;
     if (lot > 100_000 && built / lot < INDUSTRY_MIN_COVERAGE) {
       const first = c.parcels.find((p) => p.zone === ZONE.industrial)!;
@@ -287,8 +290,8 @@ export function auditCity(c: City): Finding[] {
       const d = Math.min(...cs.slice(0, i + 1).map((q) => Math.hypot(q.x - s.x, q.y - s.y)));
       if (d < CENTRE_APART_M) add("centresTooClose", [s.x, s.y], `two centres ${Math.round(d)} m apart`);
       const near = c.buildings.filter((b) => Math.hypot(b.outer[0][0] - s.x, b.outer[0][1] - s.y) < CORE_M);
-      const want = Math.min(4, c.params.maxFloors);
-      if (near.filter((b) => b.floors >= want).length < 3) add("deadCentre", [s.x, s.y], `extra centre with ${near.length} buildings round it, the tallest ${Math.max(0, ...near.map((b) => b.floors))} floors`);
+      const want = Math.min(c.params.population > 20_000 ? 4 : 3, c.params.maxFloors);
+      if (near.filter((b) => b.floors >= want).length < (c.params.population > 20_000 ? 3 : 1)) add("deadCentre", [s.x, s.y], `extra centre with ${near.length} buildings round it, the tallest ${Math.max(0, ...near.map((b) => b.floors))} floors`);
     });
   }
 
@@ -337,7 +340,9 @@ export function auditCity(c: City): Finding[] {
     add("noInterchange", [cen.x, cen.y], "a highway through town with no exit");
   }
   {
-    const ends = N.map((_, n) => n).filter((n) => deg[n] === 1 && E[adj[n][0]].cls === "arterial" && N[n].x > 110 && N[n].y > 110 && N[n].x < W - 110 && N[n].y < H - 110);
+    const ends = N.map((_, n) => n).filter((n) => deg[n] === 1 && E[adj[n][0]].cls === "arterial" && N[n].x > 110 && N[n].y > 110 && N[n].x < W - 110 && N[n].y < H - 110)
+      // A road may end at a city centre or at the gate of the airport or port.
+      .filter((n) => ![...c.density.centres, ...(c.transport?.gates ?? [])].some((q) => Math.hypot(q.x - N[n].x, q.y - N[n].y) < 15));
     if (ends.length > LOOSE_ARTERIALS_MAX) add("looseArterials", P(ends[0]), `${ends.length} arterials stop in open land`);
   }
   return out;

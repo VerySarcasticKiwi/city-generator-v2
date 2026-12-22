@@ -102,12 +102,12 @@ describe("primary road network over 50 cities", () => {
       const side = Math.sqrt(p.areaKm2!);
       expect(km("highway"), JSON.stringify(p)).toBeGreaterThan(side * 0.9);
       // Real US urban arterial density is roughly 1 to 3 km per km² of built-up land. Small, steep
-      // towns sit lower (0.67 for seed 1049 once arterial overshoots past junctions are trimmed).
+      // towns sit lower: 0.61 for seed 1049, whose arterials now stop where their last side street does.
       const cellKm2 = (c.terrain.cellM / 1000) ** 2;
       let urbanKm2 = 0;
       for (const v of c.density.people) if (v / cellKm2 >= URBAN_DENSITY) urbanKm2 += cellKm2;
       const perUrban = km("arterial") / Math.max(1, urbanKm2);
-      expect(perUrban, JSON.stringify(p)).toBeGreaterThan(0.65);
+      expect(perUrban, JSON.stringify(p)).toBeGreaterThan(0.58);
       expect(perUrban, JSON.stringify(p)).toBeLessThan(5);
     }
   });

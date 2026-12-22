@@ -116,7 +116,7 @@ export function buildRail(t: Terrain, d: DensityField, g: RoadGraph, bounds: Bou
   // (by then it is off by a metre or two, so the snap adds no kink).
   path = easeCurves(path, site, 0);
   // A station clear of the roads already laid, looking farther out when the planned ring has none.
-  const clash = (p: Pt, u: Pt) => stationClash(g, p, u, centre);
+  const clash = (p: Pt, u: Pt) => stationClash(g, t, p, u, centre);
   let stop = straightestNear(path, centre, site, t, r0, r1, inOld, clash);
   for (const [a, b] of [[r0, r1 + 400], [Math.max(150, r0 - 150), r1 + 1000]]) {
     if (stop.score < 1000) break;
@@ -248,11 +248,12 @@ function straightestNear(
  * run through the station: the platform, depot and forecourt on the downtown side, with a margin
  * for the easing that still moves the line a little. Arterials cross the tracks either side of
  * the station instead, as level crossings at the ends of the platform. */
-function stationClash(g: RoadGraph, o: Pt, u: Pt, centre: Pt): boolean {
+function stationClash(g: RoadGraph, t: Terrain, o: Pt, u: Pt, centre: Pt): boolean {
   let v = { x: -u.y, y: u.x };
   if ((centre.x - o.x) * v.x + (centre.y - o.y) * v.y < 0) v = { x: -v.x, y: -v.y };
   const S = 125, T0 = -12, T1 = STATION_PLAZA_DEPTH_M + 10;
   const r = S + T1;
+  for (let s = -S; s <= S; s += 25) for (const tt of [T0, T1 / 2, T1]) if (isWater(t, o.x + u.x * s + v.x * tt, o.y + u.y * s + v.y * tt)) return true;
   for (const k of g.edgesNear(o.x - r, o.y - r, o.x + r, o.y + r)) {
     const e = g.edges[k];
     const A = g.nodes[e.a], B = g.nodes[e.b];

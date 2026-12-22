@@ -17,7 +17,7 @@ export function shapeWater(grid: Grid, bounds: Bounds, base: Float32Array, param
   const heights = base.slice();
   const water = new Uint8Array(heights.length);
   const t: Terrain = { ...grid, heights, water, seaLevel: 0, rivers: [] };
-  const relief = reliefFor(params.terrainRoughness);
+  const relief = reliefFor(params.terrainRoughness, Math.max(t.cols, t.rows) * t.cellM);
   switch (params.water) {
     case "coast":
       makeCoast(t, bounds, relief, rng);
@@ -335,6 +335,9 @@ export function chaikin(p: { x: number; y: number }[]): { x: number; y: number }
   return out;
 }
 
+/** A river valley's sides run this many metres back for every metre they climb. */
+const VALLEY_RUN = 15;
+
 /** Sets the water surface along the river as the running minimum of the ground, then lowers
  * the channel and grades the banks down to it. Returns surface elevations per point. */
 function carveChannel(t: Terrain, pts: { x: number; y: number }[], widthM: number, relief: number): number[] {
@@ -352,8 +355,7 @@ function carveChannel(t: Terrain, pts: { x: number; y: number }[], widthM: numbe
   }
 
   const half = widthM / 2;
-  const bank = Math.max(60, relief * 1.5);
-  const reach = half + bank;
+  const reach = half + Math.max(60, relief * VALLEY_RUN);
   const best = new Float32Array(heights.length).fill(Infinity);
   const surf = new Float32Array(heights.length);
   for (let s = 0; s < pts.length - 1; s++) {
@@ -385,8 +387,10 @@ function carveChannel(t: Terrain, pts: { x: number; y: number }[], widthM: numbe
       water[k] = WATER.river;
       heights[k] = e - 2 - 2 * (1 - d / half); // 2 to 4 m deep
     } else {
-      // Bank rises smoothly from just above the water to the original ground.
-      const s = (d - half) / bank;
+      // Bank rises smoothly from just above the water to the original ground: the higher the
+      // ground, the wider the valley, so a river through hills never runs in a gorge.
+      const s = (d - half) / Math.max(60, (heights[k] - e) * VALLEY_RUN);
+      if (s >= 1) continue;
       const target = e + 0.8 + (heights[k] - e) * s * s * (3 - 2 * s);
       heights[k] = Math.min(heights[k], Math.max(target, e + 0.8));
     }
