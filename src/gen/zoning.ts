@@ -66,6 +66,10 @@ export interface Zoning {
 /** Least size of the shops-and-flats core of an extra centre, km² (about 250 m across). */
 const SUB_CORE_KM2 = 0.06;
 
+/** Within this distance of an extra centre parks are held back, and within 70% of it industry is
+ * left out, m. */
+const SUB_REACH_M = 400;
+
 /** People housed on a km² of land zoned for homes, at most. */
 const HOMES_PER_KM2 = 38_000;
 
@@ -126,6 +130,14 @@ export function buildZoning(
   }
   const track = rasterizeSegments(transport.barriers, cols, rows, cellM);
   const dRail = distanceTransform((k) => track[k] === 1, cols, rows, cellM);
+  const sample = (f: (k: number, x: number, y: number) => number) => {
+    const out = new Float32Array(n);
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+      const k = j * cols + i;
+      out[k] = f(k, (i + 0.5) * cellM, (j + 0.5) * cellM);
+    }
+    return out;
+  };
   const free = (k: number) => urban(k) && zone[k] === 0;
   const cellAt = (x: number, y: number) => Math.min(rows - 1, Math.max(0, Math.floor(y / cellM))) * cols + Math.min(cols - 1, Math.max(0, Math.floor(x / cellM)));
 
@@ -146,19 +158,18 @@ export function buildZoning(
   for (const c of d.centres.slice(1)) floodClaim(cellAt(c.x, c.y), Math.max(Math.round(cbdCells * 0.3), Math.round(SUB_CORE_KM2 / cellKm2)), ZONE.mixed,
     (k) => M.hypot(((k % cols) + 0.5) * cellM - c.x, (((k / cols) | 0) + 0.5) * cellM - c.y));
 
+  // Homes and shops gather round an extra centre: the big parks and the works keep their distance.
+  const nearSub = sample((_, x, y) => {
+    let s = 0;
+    for (const c of d.centres.slice(1)) s = Math.max(s, 1 - M.hypot(x - c.x, y - c.y) / SUB_REACH_M);
+    return s;
+  });
+
   // 3 to 5: forced parks on unbuildable slopes, then industry, parks, commercial by score and quota.
   let forcedParks = 0;
   for (let k = 0; k < n; k++) if (free(k) && slope[k] > 0.25) { zone[k] = ZONE.park; forcedParks++; }
 
   const noise = new Noise2D(rng);
-  const sample = (f: (k: number, x: number, y: number) => number) => {
-    const out = new Float32Array(n);
-    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
-      const k = j * cols + i;
-      out[k] = f(k, (i + 0.5) * cellM, (j + 0.5) * cellM);
-    }
-    return out;
-  };
   const workingWater = params.water === "river" || params.water === "coast";
   // Industry never sits within 500 m of downtown (hard rule); the rest is preference.
   const indRaw = boxBlur(sample((k, x, y) =>
@@ -169,7 +180,7 @@ export function buildZoning(
     (transport.barriers.length ? 1.2 * M.exp(-dRail[k] / 400) : 0) -
     (dCbd[k] < 700 ? 2 : 0) +
     0.7 * noise.fbm(x / 1500, y / 1500, 2)), cols, rows, Math.max(1, Math.round(200 / cellM)));
-  const indScore = indRaw.map((v, k) => (dCbd[k] < 500 ? -Infinity : v));
+  const indScore = indRaw.map((v, k) => (dCbd[k] < 500 || nearSub[k] > 0.3 ? -Infinity : v));
   claimTop(Math.round(params.industrialShare * give * urbanCells), ZONE.industrial, indScore);
 
   // Slope relative to this city's own terrain (its steepest 10%), so flat towns still put parks
@@ -185,7 +196,7 @@ export function buildZoning(
     1.0 * Math.max(0, 1 - (t.heights[k] - hLo) / Math.max(1, hHi - hLo)) +
     1.5 * M.exp(-toWater[k] / 120) +
     1.2 * Math.max(0, noise.fbm(x / 500 + 50, y / 500 - 30, 3)) -
-    (zone[k] === ZONE.cbd ? 1 : 0)), cols, rows, Math.max(1, Math.round(60 / cellM)));
+    4 * nearSub[k] - (zone[k] === ZONE.cbd ? 1 : 0)), cols, rows, Math.max(1, Math.round(60 / cellM)));
   claimTop(Math.max(0, Math.round(params.greenShare * give * urbanCells) - forcedParks), ZONE.park, parkScore);
 
   // Commercial is a frontage use: only the first 90 m off an arterial (one lot deep). Within that

@@ -28,7 +28,7 @@ import { disc, distToSegment, ringCentroid, strip, type P2, type Ring } from "./
 import { buildCityTrees, buildParks } from "./special/parks";
 import { WATER } from "./terrain";
 import { ZONE } from "./zoning";
-import { cellIndex, heightAt } from "./roads/field";
+import { cellIndex, heightAt, isWater } from "./roads/field";
 import { ROAD_SPECS } from "./roads/classes";
 import { barrierTest, buildTransport, clearanceLines, nearLinesTest } from "./special/transport";
 import { frontageLines } from "./special/rail";
@@ -334,7 +334,9 @@ export const STAGES: readonly Stage[] = [
         ...cemeteryTrees(c.landmarks ?? [], c.buildings!, ctx.rng("cemetery-trees")), ...treesClearOfStreets(c.golf?.trees ?? [], ctx.scratch.streets!),
         ...treesClearOfStreets(promenadeTrees(c.waterfront?.promenades ?? []), ctx.scratch.streets!)];
       const held = heldTest(c.transport!.reserved);
-      c.trees = all.filter((tr) => !held(tr.x, tr.y));
+      const churches = c.buildings!.filter((b) => b.kind === "church");
+      const inChurch = (x: number, y: number) => churches.some((b) => Math.abs(b.outer[0][0] - x) < 60 && Math.abs(b.outer[0][1] - y) < 60 && pointInRing([x, y], b.outer));
+      c.trees = all.filter((tr) => !held(tr.x, tr.y) && !isWater(t, tr.x, tr.y) && !inChurch(tr.x, tr.y));
     },
   },
   {

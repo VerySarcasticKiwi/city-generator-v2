@@ -7,7 +7,7 @@
  * towns grew around the depot). Local streets never cross the line; arterials cross at grade with
  * signals and highways pass over or under it. */
 
-import { insideOldTown, type OldTown } from "../oldtown";
+import { insideOldTown, nearOldTown, type OldTown } from "../oldtown";
 import type { DensityField } from "../density";
 import type { Terrain } from "../terrain";
 import type { Bounds } from "../types";
@@ -15,7 +15,7 @@ import type { Rng } from "../rng";
 import type { RoadGraph, Pt } from "../roads/graph";
 import { heightAt, isWater, waterSurfaceAt } from "../roads/field";
 import { resample, route, smooth } from "../roads/route";
-import type { P2, Ring } from "../geom";
+import { distToSegment, type P2, type Ring } from "../geom";
 import { M } from "../dmath";
 import { ROAD_SPECS } from "../roads/classes";
 import { highwayCrossings } from "../roads/primary";
@@ -72,6 +72,9 @@ export interface Rail {
   crossings: RoadCrossing[];
 }
 
+/** The railway keeps this far outside an old town's walls, clear of the ring road there, m. */
+const OLD_TOWN_CLEAR_M = 50;
+
 export function buildRail(t: Terrain, d: DensityField, g: RoadGraph, bounds: Bounds, rng: Rng, ot: OldTown | null = null): Rail | null {
   const W = bounds.widthM, H = bounds.heightM;
   if (Math.min(W, H) < 1500) return null; // a village: the line would pass by, not through
@@ -108,16 +111,33 @@ export function buildRail(t: Terrain, d: DensityField, g: RoadGraph, bounds: Bou
   // It also keeps clear of highway-to-highway crossings, where the cloverleaf's ramps will go.
   const hubs = highwayCrossings(g);
   const nearHub = (x: number, y: number) => hubs.some((c) => M.hypot(c.x - x, c.y - y) < RAIL_HUB_CLEAR_M);
-  const avoid = ot || hubs.length ? (x: number, y: number) => inOld(x, y) || nearHub(x, y) : undefined;
-  const opts = { cellM: 40, maxGrade: RAIL_MAX_GRADE * 1.75, waterCost: 6, densityAvoid: 1.2, avoid, avoidCost: 40 };
-  const leg1 = route(t, d, best!.a, site, W, H, opts);
-  const leg2 = route(t, d, site, best!.b, W, H, opts);
-  let path = smooth(simplify([...leg1, ...leg2.slice(1)], 30), 4);
-  path = resample(path, RAIL_STEP_M);
-  // Ease every curve first, then put the station on the straightest stretch near the planned
-  // site, ease that stretch almost straight, and finally snap the platform length exactly straight
-  // (by then it is off by a metre or two, so the snap adds no kink).
-  path = easeCurves(path, site, 0);
+  // Ground beside a main road costs more, so the line crosses roads squarely instead of running
+  // along under one.
+  const cost = (x: number, y: number) => {
+    let c = 1;
+    for (const k of g.edgesNear(x - 70, y - 70, x + 70, y + 70)) {
+      const e = g.edges[k], a = g.nodes[e.a], b = g.nodes[e.b];
+      const d = distToSegment([x, y], [a.x, a.y], [b.x, b.y]);
+      if (e.cls === "highway" && d < 70) c = Math.max(c, 6);
+      else if (d < 45) c = Math.max(c, 4);
+    }
+    return c;
+  };
+  // Easing the curves pulls the line in towards the old town it rounds, so the routing keeps a
+  // wider berth until the eased line clears the ring road round the walls.
+  let path: Pt[] = [];
+  for (const berth of ot ? [OLD_TOWN_CLEAR_M, 130, 230, 350] : [0]) {
+    const avoid = ot || hubs.length ? (x: number, y: number) => (!!ot && nearOldTown(ot, x, y, berth)) || nearHub(x, y) : undefined;
+    const opts = { cellM: 40, maxGrade: RAIL_MAX_GRADE * 1.75, waterCost: 6, densityAvoid: 1.2, avoid, avoidCost: 40, cost };
+    const leg1 = route(t, d, best!.a, site, W, H, opts);
+    const leg2 = route(t, d, site, best!.b, W, H, opts);
+    path = resample(smooth(simplify([...leg1, ...leg2.slice(1)], 30), 4), RAIL_STEP_M);
+    // Ease every curve first, then put the station on the straightest stretch near the planned
+    // site, ease that stretch almost straight, and finally snap the platform length exactly straight
+    // (by then it is off by a metre or two, so the snap adds no kink).
+    path = easeCurves(path, site, 0);
+    if (!ot || !path.some((p) => nearOldTown(ot, p.x, p.y, OLD_TOWN_CLEAR_M * 0.7))) break;
+  }
   // A station clear of the roads already laid, looking farther out when the planned ring has none.
   const clash = (p: Pt, u: Pt) => stationClash(g, t, p, u, centre);
   let stop = straightestNear(path, centre, site, t, r0, r1, inOld, clash);
