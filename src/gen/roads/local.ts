@@ -357,7 +357,7 @@ function growSuburbs(ctx: Ctx, zones: number[], pConnect: number): void {
 
 /** Zones whose streets come close enough together that land beyond VOID_M of one was missed.
  * (Industrial blocks are 300 × 400 m, so their middles always are.) */
-const POCKET_ZONES: number[] = [ZONE.cbd, ZONE.mixed, ZONE.resHigh, ZONE.resLow, ZONE.suburban, ZONE.commercial];
+const POCKET_ZONES: number[] = [ZONE.mixed, ZONE.resHigh, ZONE.resLow, ZONE.suburban, ZONE.commercial];
 
 /** A mixed pocket behind a railway yard or a highway may have too little of any one district for
  * its grid or its curving streets to start. Whatever of it is still far from a street gets some

@@ -332,11 +332,14 @@ export const STAGES: readonly Stage[] = [
       const zoneAt = (x: number, y: number) => z.zone[cellIndex(t, x, y)];
       const all = [...trees, ...buildCityTrees(c.roads!, c.parcels!, c.buildings!, zoneAt, ctx.rng("trees")), ...plazaTrees(c.landmarks ?? [], c.buildings!, ctx.rng("plaza-trees")), ...campusTrees(c.campus ?? null, ctx.scratch.streets!),
         ...cemeteryTrees(c.landmarks ?? [], c.buildings!, ctx.rng("cemetery-trees")), ...treesClearOfStreets(c.golf?.trees ?? [], ctx.scratch.streets!),
-        ...treesClearOfStreets(promenadeTrees(c.waterfront?.promenades ?? []), ctx.scratch.streets!)];
+      ].filter((tr) => !isWater(t, tr.x, tr.y));
+      // (A promenade follows the smooth shore, so its trees may stand on a cell of the terrain
+      // that counts as water.)
+      all.push(...treesClearOfStreets(promenadeTrees(c.waterfront?.promenades ?? []), ctx.scratch.streets!));
       const held = heldTest(c.transport!.reserved);
       const churches = c.buildings!.filter((b) => b.kind === "church");
       const inChurch = (x: number, y: number) => churches.some((b) => Math.abs(b.outer[0][0] - x) < 60 && Math.abs(b.outer[0][1] - y) < 60 && pointInRing([x, y], b.outer));
-      c.trees = all.filter((tr) => !held(tr.x, tr.y) && !isWater(t, tr.x, tr.y) && !inChurch(tr.x, tr.y));
+      c.trees = all.filter((tr) => !held(tr.x, tr.y) && !inChurch(tr.x, tr.y));
     },
   },
   {
