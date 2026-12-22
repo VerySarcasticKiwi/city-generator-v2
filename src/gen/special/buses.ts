@@ -211,8 +211,8 @@ export function planBuses(city: City, rng: Rng): Buses {
   }
 
   // Stops.
-  const deg = new Uint16Array(nodes.length);
-  roads.edges.forEach((e) => { deg[e.a]++; deg[e.b]++; });
+  const deg = new Uint16Array(nodes.length), atBridge = new Uint8Array(nodes.length);
+  roads.edges.forEach((e) => { deg[e.a]++; deg[e.b]++; if (e.bridge) atBridge[e.a] = atBridge[e.b] = 1; });
   const stops: BusStop[] = [];
   const stopGrid = new Grid<number>(150);
   const routes: BusRoute[] = routesNodes.map((rn, r) => {
@@ -242,7 +242,8 @@ export function planBuses(city: City, rng: Rng): Buses {
       if (edgeOf[k].bridge) { next = Math.max(next, run + len + 25); run += len; continue; }
       while (next <= run + len) {
         let t = (next - run) / len;
-        const junctionA = deg[rn[k]] >= 3 && t * len < 25, junctionB = deg[rn[k + 1]] >= 3 && (1 - t) * len < 25;
+        // (A bridge end counts as a junction: the stop goes on solid ground.)
+        const junctionA = (deg[rn[k]] >= 3 || atBridge[rn[k]]) && t * len < 25, junctionB = (deg[rn[k + 1]] >= 3 || atBridge[rn[k + 1]]) && (1 - t) * len < 25;
         if ((junctionA || junctionB) && len < 60) { next = run + len + 25; break; }
         if (junctionA) t = 25 / len;
         if (junctionB) t = 1 - 25 / len;

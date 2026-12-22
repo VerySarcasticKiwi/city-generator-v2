@@ -15,7 +15,7 @@
 import type { Terrain } from "../terrain";
 import type { DensityField } from "../density";
 import type { Rng } from "../rng";
-import type { P2 } from "../geom";
+import { distToSegment, type P2 } from "../geom";
 import { densityAt, segmentWet } from "./field";
 import { segIntersect, zFor, type Pt, type RoadGraph } from "./graph";
 import { extractFaces } from "./faces";
@@ -295,6 +295,19 @@ function nodeAt(g: RoadGraph, w: Walked): number {
   return g.splitEdge(w.edge, w.p);
 }
 
+/** Where the highway bends towards a ramp, the ramp's first leg can run over the highway's next
+ * node. The ramp then leaves from that node instead. */
+function goreOnBend(g: RoadGraph, gore: number, next: Pt): number {
+  const G = g.nodes[gore], L2 = (next.x - G.x) ** 2 + (next.y - G.y) ** 2;
+  for (const k of g.adj[gore]) {
+    const e = g.edges[k], n = e.a === gore ? e.b : e.a, P = g.nodes[n];
+    if (e.cls !== "highway" || g.adj[n].some((q) => !isLimitedAccess(g.edges[q].cls))) continue;
+    const u = ((P.x - G.x) * (next.x - G.x) + (P.y - G.y) * (next.y - G.y)) / L2;
+    if (u > 0 && u < 1 && distToSegment([P.x, P.y], [G.x, G.y], [next.x, next.y]) < 1.5) return n;
+  }
+  return gore;
+}
+
 /** Splits the highway and the cross street where the ramps join, then lays the ramps. */
 function build(g: RoadGraph, t: Terrain, plan: Plan, use: Plan["ramps"]): Interchange | null {
   const goreIds: number[] = [], termIds: number[] = [];
@@ -309,7 +322,7 @@ function build(g: RoadGraph, t: Terrain, plan: Plan, use: Plan["ramps"]): Interc
   const ramps: P2[][] = [];
   const gores: P2[] = [];
   for (const r of use) {
-    const ids = [goreIds[r.gore], ...r.path.slice(1, -1).map((q) => g.addNode(q)), termIds[r.term]];
+    const ids = [goreOnBend(g, goreIds[r.gore], r.path[1]), ...r.path.slice(1, -1).map((q) => g.addNode(q)), termIds[r.term]];
     for (let k = 0; k + 1 < ids.length; k++) g.addEdge(ids[k], ids[k + 1], "ramp", false);
     const pts = ids.map((n): P2 => [g.nodes[n].x, g.nodes[n].y]);
     ramps.push(pts);
@@ -469,7 +482,8 @@ function buildCloverleaf(g: RoadGraph, x: number, plan: { arms: Pt[]; ramps: Clo
   for (const r of plan.ramps) {
     const na = nodeFor.get(`${r.a}:${Math.round(r.da)}`), nb = nodeFor.get(`${r.b}:${Math.round(r.db)}`);
     if (na === undefined || nb === undefined) continue;
-    const ids = [na, ...r.path.slice(1, -1).map((q) => g.addNode(q)), nb];
+    const last = r.path.length - 1;
+    const ids = [goreOnBend(g, na, r.path[1]), ...r.path.slice(1, -1).map((q) => g.addNode(q)), goreOnBend(g, nb, r.path[last - 1])];
     for (let k = 0; k + 1 < ids.length; k++) g.addEdge(ids[k], ids[k + 1], "ramp", false);
     const pts = ids.map((n): P2 => [g.nodes[n].x, g.nodes[n].y]);
     ramps.push(pts);

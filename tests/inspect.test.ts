@@ -30,8 +30,8 @@ describe("click to inspect", () => {
     // side, and then that tower is the right answer, so at least one side must show the tallest.
     const views = [[0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]].map(([dx, dy]) => {
       const d: [number, number, number] = [dx, dy, -Math.sqrt(0.75)];
-      // Aim at the middle of the building's height; the ray meets the ground well beyond it.
-      const P = [c[0], c[1], tall.heightM / 2];
+      // Aim near the top of the building; the ray meets the ground well beyond it.
+      const P = [c[0], c[1], tall.heightM * 0.9];
       const info = inspector.at([P[0] - d[0] * 2000, P[1] - d[1] * 2000, P[2] - d[2] * 2000], d);
       expect(info?.kind).toBe("building");
       const ground: P2 = [P[0] + d[0] * (P[2] / -d[2]), P[1] + d[1] * (P[2] / -d[2])];

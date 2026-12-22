@@ -646,13 +646,17 @@ export function trimLooseArterials(g: RoadGraph, W: number, H: number, keep: Pt[
     if (arms.length !== 1 || (!tees && g.adj[v].length > 1) || g.edges[arms[0]].cls !== "arterial" || g.adj[v].some((k) => g.edges[k].cls === "ramp")) return;
     if (n.x < margin || n.y < margin || n.x > W - margin || n.y > H - margin) return;
     if (keep.some((k) => M.hypot(k.x - n.x, k.y - n.y) < 12)) return;
+    const chain: number[] = [];
     for (let at = v, k = arms[0]; g.edges[k].cls === "arterial"; ) {
-      drop.add(k);
+      chain.push(k);
       const e = g.edges[k];
       at = e.a === at ? e.b : e.a;
-      if (g.adj[at].length !== 2 || keep.some((q) => M.hypot(q.x - g.nodes[at].x, q.y - g.nodes[at].y) < 12)) break;
+      // It leads to a centre or a gate: that is what it is there for.
+      if (keep.some((q) => M.hypot(q.x - g.nodes[at].x, q.y - g.nodes[at].y) < 12)) return;
+      if (g.adj[at].length !== 2) break;
       k = g.adj[at][0] === k ? g.adj[at][1] : g.adj[at][0];
     }
+    for (const k of chain) drop.add(k);
   });
   if (!drop.size) return g;
   const out = filterEdges(g, (k) => !drop.has(k));
