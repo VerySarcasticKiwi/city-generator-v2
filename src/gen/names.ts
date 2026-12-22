@@ -400,26 +400,45 @@ export function nameCity(city: City, rng: Rng): CityNames {
     }
     gaps.sort((p, q) => p - q);
     const spacing = gaps.length ? Math.max(60, gaps[Math.floor(gaps.length / 2)]) : 100;
-    return bs.map((b) => Math.round((b.o - bs[0].o) / spacing));
+    // Streets side by side never share a position, however unevenly they are spaced.
+    const span = bs.map((b) => b.cs.map((c) => {
+      const a = c.path[0], e = c.path[c.path.length - 1];
+      const s0 = a[0] * ux + a[1] * uy, s1 = e[0] * ux + e[1] * uy;
+      return [Math.min(s0, s1) - 60, Math.max(s0, s1) + 60];
+    }));
+    const pos: number[] = [];
+    bs.forEach((b, i) => {
+      let p = Math.round((b.o - bs[0].o) / spacing);
+      for (let j = i - 1; j >= 0 && b.o - bs[j].o < 4 * spacing; j--) {
+        if (pos[j] >= p && span[i].some(([l, h]) => span[j].some(([m, k]) => l < k && h > m))) p = pos[j] + 1;
+      }
+      pos.push(p);
+    });
+    return pos;
   };
   const angOf = (bs: typeof B0) => (bs === B0 ? theta : theta + Math.PI / 2);
-  if (numbered.length >= 3) {
+  // A town that grew from a walled core never numbered its streets: both ways take names.
+  const themes = [PRESIDENTS, TREES_ABC, TREES];
+  const theme1 = nm.pick(themes);
+  const runs: [typeof B0, string[], string][] = [[named, theme1, nameSuffix]];
+  if (ot) runs.push([numbered, SURNAMES, numSuffix]);
+  else if (numbered.length >= 3) {
     positions(numbered, angOf(numbered)).forEach((n, i) => {
       const name = `${ordinal(n + 1)} ${numSuffix}`;
       nm.used.add(name);
       for (const c of numbered[i].cs) { push(c, name); gridNamed.add(c); }
     });
   }
-  if (named.length >= 3) {
-    const theme = nm.pick([PRESIDENTS, TREES_ABC, TREES]);
-    const pos = positions(named, angOf(named));
+  for (const [run, theme, suffix] of runs) {
+    if (run.length < 3) continue;
+    const pos = positions(run, angOf(run));
     const byPos = new Map<number, string>();
-    named.forEach((b, i) => {
+    run.forEach((b, i) => {
       let name = byPos.get(pos[i]) ?? null;
       if (!name) {
         const base = theme[pos[i]];
-        name = (base && !nm.used.has(`${base} ${nameSuffix}`) ? `${base} ${nameSuffix}` : null)
-          ?? nm.take(() => `${nm.pick(SURNAMES)} ${nameSuffix}`, 40);
+        name = (base && !nm.used.has(`${base} ${suffix}`) ? `${base} ${suffix}` : null)
+          ?? nm.take(() => `${nm.pick(SURNAMES)} ${suffix}`, 40);
         if (!name) return;
         nm.used.add(name);
         byPos.set(pos[i], name);
@@ -431,10 +450,12 @@ export function nameCity(city: City, rng: Rng): CityNames {
   // Old-town lanes: the square, the main lanes from it to the gates, and the trades' lanes.
   if (ot) {
     const sq: P2[] = [...ot.square, ot.square[0]];
+    // The lanes along the square's sides: the first is the square itself, the others its rows.
+    const SIDES = ["Market Square", "Market Place", "Market Row", "Cornmarket", "Cheapside", "Buttermarket", "Haymarket"];
     for (const c of chains.filter((q) => q.cls === "lane")) {
       let name: string | null = null;
-      if (c.path.every((p) => distToPath(p, sq) < 6)) name = "Market Square";
-      else {
+      if (c.path.every((p) => distToPath(p, sq) < 6)) name = nm.take(() => SIDES.find((n) => !nm.used.has(n)) ?? "Market Square", 1);
+      if (!name) {
         const r0 = M.hypot(c.path[0][0] - ot.centre[0], c.path[0][1] - ot.centre[1]);
         const r1 = M.hypot(c.path[c.path.length - 1][0] - ot.centre[0], c.path[c.path.length - 1][1] - ot.centre[1]);
         const radial = Math.abs(r1 - r0) > 0.6 * c.lengthM;
@@ -787,7 +808,7 @@ function nameDistricts(city: City, nm: Namer, places: PlaceLabel[], highGround: 
 /** Parks of a hectare or more. */
 function nameParks(city: City, nm: Namer, places: PlaceLabel[]): void {
   for (const p of city.parcels) {
-    if (p.zone !== ZONE.park || p.areaM2 < 10_000) continue;
+    if (p.zone !== ZONE.park || p.areaM2 < 10_000 || !p.street.length) continue; // (no names for courtyards)
     let x = 0, y = 0;
     for (const q of p.outer) { x += q[0]; y += q[1]; }
     x /= p.outer.length; y /= p.outer.length;

@@ -1,4 +1,4 @@
-import { NUMERIC_PARAMS, STYLE_OPTIONS, WATER_OPTIONS, MAX_SEED, normalizeParams, type CityParams, type LandmarkId } from "../params";
+import { NUMERIC_PARAMS, STYLE_OPTIONS, WATER_OPTIONS, MAX_SEED, naturalMaxFloors, normalizeParams, type CityParams, type LandmarkId } from "../params";
 import { LANDMARKS, landmarkFits } from "../landmarkList";
 
 /** Builds the parameter form with native, keyboard-operable controls. */
@@ -157,6 +157,13 @@ export function buildParamForm(form: HTMLFormElement, initial: CityParams, onCha
       const v = current[key] as number;
       s.input.value = String(v);
       s.output.value = s.format(v);
+      // A small town builds lower than the slider allows: say how high.
+      const natural = naturalMaxFloors(current.population);
+      s.output.title = "";
+      if (key === "maxFloors" && natural < v) {
+        s.output.value = `${v} floors (${natural} at this size)`;
+        s.output.title = `Towns of ${current.population.toLocaleString("en-US")} people build up to about ${natural} floors`;
+      }
       s.input.setAttribute("aria-valuetext", s.format(v));
       // Fills the track up to the thumb (see style.css).
       const lo = Number(s.input.min), hi = Number(s.input.max);

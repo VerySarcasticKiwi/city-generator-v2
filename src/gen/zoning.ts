@@ -63,6 +63,9 @@ export interface Zoning {
   urbanKm2: number;
 }
 
+/** Least size of the shops-and-flats core of an extra centre, km² (about 250 m across). */
+const SUB_CORE_KM2 = 0.06;
+
 /** People housed on a km² of land zoned for homes, at most. */
 const HOMES_PER_KM2 = 38_000;
 
@@ -140,7 +143,8 @@ export function buildZoning(
   // 2. Mixed use: a band around downtown, small cores at sub-centres, and very dense cells.
   const dCbd = distanceTransform((k) => zone[k] === ZONE.cbd, cols, rows, cellM);
   for (let k = 0; k < n; k++) if (free(k) && dCbd[k] < 250 && dens[k] >= DENSITY_BANDS.resLow) zone[k] = ZONE.mixed;
-  for (const c of d.centres.slice(1)) floodClaim(cellAt(c.x, c.y), Math.round(cbdCells * 0.3), ZONE.mixed, (k) => -d.landValue[k]);
+  for (const c of d.centres.slice(1)) floodClaim(cellAt(c.x, c.y), Math.max(Math.round(cbdCells * 0.3), Math.round(SUB_CORE_KM2 / cellKm2)), ZONE.mixed,
+    (k) => M.hypot(((k % cols) + 0.5) * cellM - c.x, (((k / cols) | 0) + 0.5) * cellM - c.y));
 
   // 3 to 5: forced parks on unbuildable slopes, then industry, parks, commercial by score and quota.
   let forcedParks = 0;

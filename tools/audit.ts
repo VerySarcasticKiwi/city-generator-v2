@@ -37,7 +37,7 @@ export type FindingKind =
   | "emptyPocket" | "highwayOverSea" | "roadThroughStation" | "buildingOnRoad" | "buildingInWater"
   | "deadEndNearMiss" | "downtownTooBig" | "downtownLabelOff" | "highwayJunction" | "bareIndustry" | "missingMall"
   | "noHomes" | "crowdedHouse" | "crowdedFlat" | "towerTooTall" | "deadCentre" | "centresTooClose"
-  | "roadUnderHighway" | "beachOnRoad" | "noInterchange" | "looseArterials";
+  | "roadUnderHighway" | "beachOnRoad" | "noInterchange" | "looseArterials" | "sameName";
 
 /** Built-up zones every part of which should be laid out in blocks. */
 const BUILT = new Set<number>([ZONE.cbd, ZONE.mixed, ZONE.resHigh, ZONE.resLow, ZONE.suburban, ZONE.commercial, ZONE.industrial]);
@@ -290,6 +290,19 @@ export function auditCity(c: City): Finding[] {
       const want = Math.min(4, c.params.maxFloors);
       if (near.filter((b) => b.floors >= want).length < 3) add("deadCentre", [s.x, s.y], `extra centre with ${near.length} buildings round it, the tallest ${Math.max(0, ...near.map((b) => b.floors))} floors`);
     });
+  }
+
+  // --- Neighbouring parallel streets with one name ---
+  {
+    const straight = c.names.streets.filter((s) => (s.cls === "local" || s.cls === "lane") && s.lengthM > 100 && Math.hypot(s.path[s.path.length - 1][0] - s.path[0][0], s.path[s.path.length - 1][1] - s.path[0][1]) > 0.95 * s.lengthM);
+    const byName = new Map<string, typeof straight>();
+    for (const s of straight) byName.set(s.name, [...(byName.get(s.name) ?? []), s]);
+    for (const [name, list] of byName) for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+      const A = list[i].path[0], B = list[i].path[list[i].path.length - 1], L = Math.hypot(B[0] - A[0], B[1] - A[1]);
+      const m = list[j].path[list[j].path.length >> 1];
+      const along = ((m[0] - A[0]) * (B[0] - A[0]) + (m[1] - A[1]) * (B[1] - A[1])) / L, off = Math.abs((m[0] - A[0]) * (B[1] - A[1]) - (m[1] - A[1]) * (B[0] - A[0])) / L;
+      if (along > 0 && along < L && off > 40 && off < 200) add("sameName", m as Pt, `two streets called ${name}, ${off.toFixed(0)} m apart`);
+    }
   }
 
   // --- Streets inside a highway's lanes ---

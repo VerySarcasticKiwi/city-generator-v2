@@ -231,6 +231,11 @@ function placeAirport(
       if (Math.abs(heightAt(t, bx, by) - heightAt(t, ax, ay)) / lay.L > RUNWAY_MAX_GRADE * 0.67) return null;
     }
     // Whole field: dry, and graded within 15 m (or within the earthwork limit of an even slope).
+    // Never on the doorstep of an extra city centre.
+    for (const c of d.centres.slice(1)) {
+      const [s, tt] = toLocal(f, c);
+      if (s > box[0] - 450 && s < box[1] + 450 && tt > box[2] - 450 && tt < box[3] + 450) return null;
+    }
     let lo = Infinity, hi = -Infinity, people = 0;
     const ss: number[] = [], hs: number[] = [];
     for (let s = -half; s <= half; s += 40) {

@@ -5,9 +5,11 @@
  * setbacks and size (see BUILDING_RULES). Residents are shared out over the residential lots in
  * proportion to the density field, so all of the population is housed; apartment floors follow
  * from residents × floor area per person. Downtown offices rise with land value, so the tallest
- * towers cluster at the land-value peak and never exceed the Max building height slider. */
+ * towers cluster at the land-value peak and never exceed the Max building height slider, nor what a
+ * town of that size builds (naturalMaxFloors). Extra city centres get a core of their own, a third
+ * as tall. */
 
-import type { CityParams } from "../params";
+import { naturalMaxFloors, type CityParams } from "../params";
 import type { DensityField } from "./density";
 import type { Parcel } from "./parcels";
 import type { Rng } from "./rng";
@@ -96,6 +98,9 @@ export const TWO_STOREY_MAX_M2 = 170;
  * average about 90 m² for two people). */
 export const APARTMENT_M2_PER_PERSON = 45;
 
+/** Radius of the built-up core of an extra centre, m. */
+const SUB_CORE_M = 260;
+
 /** `oldTown` marks lots inside an old town's walls (built as terraced town houses); `taken` lots
  * a landmark holds, whose buildings are cleared later and house nobody. */
 export function buildBuildings(
@@ -142,10 +147,21 @@ export function buildBuildings(
   const cbdValues = out.filter((b) => b.zone === ZONE.cbd).map((b) => lvAt(t, d, parcels[b.parcel])).sort((a, b) => a - b);
   const rank = (v: number) => (cbdValues.length ? upperBound(cbdValues, v) / cbdValues.length : 0);
 
+  const natural = naturalMaxFloors(params.population);
+  // Extra centres: mixed-use blocks up to a third as tall as downtown, tapering off with distance.
+  const subs = d.centres.slice(1), subMax = Math.max(4, Math.min(14, Math.round(natural / 3)));
+  const coreFloors = (lot: Parcel): number => {
+    if (!subs.length) return 0;
+    const c = ringCentroid(lot.outer);
+    const r = Math.min(...subs.map((s) => M.hypot(s.x - c[0], s.y - c[1])));
+    return r < SUB_CORE_M ? 4 + (subMax - 4) * (1 - r / SUB_CORE_M) : 0;
+  };
+
   out.forEach((b, k) => {
     const rule = ruleOf(b.parcel)!;
     b.residents = residents[k];
-    const maxF = Math.min(rule.floors[1], params.maxFloors);
+    let maxF = Math.min(rule.floors[1], params.maxFloors);
+    if (b.kind === "office") maxF = Math.min(maxF, natural);
     let floors = rule.floors[0];
     if (b.kind === "house" || b.kind === "farm") {
       // Big footprints are single-storey ranch houses; two storeys go on the smaller ones.
@@ -154,10 +170,15 @@ export function buildBuildings(
     } else if (b.kind === "apartment" || b.kind === "mixed") {
       const homeFloors = (b.residents * APARTMENT_M2_PER_PERSON) / b.footprintM2;
       floors = Math.round(homeFloors / (RESIDENTIAL_SHARE[b.zone] ?? 1) + rng.range(-0.4, 0.4));
+      const core = b.kind === "mixed" ? coreFloors(parcels[b.parcel]) : 0;
+      if (core) {
+        floors = Math.max(floors, Math.round(core * rng.range(0.75, 1.1)));
+        maxF = Math.min(params.maxFloors, Math.max(maxF, subMax));
+      }
     } else if (b.kind === "office") {
       // Most downtown blocks are 2 to 6 floors; only the top few percent of land value get towers.
       const r = rank(lvAt(t, d, parcels[b.parcel]));
-      floors = Math.round(2 + 4 * r + (maxF - 6) * M.pow(r, 12) * rng.range(0.6, 1));
+      floors = Math.round(2 + Math.min(4, maxF - 2) * r + Math.max(0, maxF - 6) * M.pow(r, 12) * rng.range(0.6, 1));
     } else if (b.kind === "townhouse") {
       // Old houses are as tall as they were built, whatever the density says today.
       floors = rng.int(3, 5);
