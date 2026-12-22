@@ -15,7 +15,7 @@
  *     1,200, suburbs below that. Land outside the urban footprint stays rural. */
 
 import type { CityParams } from "../params";
-import type { DensityField } from "./density";
+import { urbanThreshold, type DensityField } from "./density";
 import { slopes, distanceToWater } from "./density";
 import type { Rng } from "./rng";
 import { Noise2D } from "./noise";
@@ -63,10 +63,8 @@ export interface Zoning {
   urbanKm2: number;
 }
 
-/** People/km² that counts as urban, by the sprawl slider: compact towns draw a tight edge. */
-export function urbanThreshold(sprawl: number): number {
-  return 450 - 330 * sprawl;
-}
+/** People housed on a km² of land zoned for homes, at most. */
+const HOMES_PER_KM2 = 38_000;
 
 /** Downtown area for a population, km²: a few blocks of Main Street in a town of 5,000 (about
  * 0.09 km²), about 1 km² at 100,000. */
@@ -128,6 +126,12 @@ export function buildZoning(
   const free = (k: number) => urban(k) && zone[k] === 0;
   const cellAt = (x: number, y: number) => Math.min(rows - 1, Math.max(0, Math.floor(y / cellM))) * cols + Math.min(cols - 1, Math.max(0, Math.floor(x / cellM)));
 
+  // A crowded city needs its land for homes: the park and industry shares give way until what is
+  // left can house everyone (HOMES_PER_KM2 people on a km² of flats, plus shops and downtown).
+  const wanted = params.greenShare + params.industrialShare;
+  const spare = Math.max(0.05, 0.86 - params.population / (HOMES_PER_KM2 * Math.max(1e-6, urbanCells * cellKm2)));
+  const give = wanted > spare ? spare / wanted : 1;
+
   // 1. Downtown: contiguous flood over the best land value from the main centre.
   const cbdCells = Math.min(Math.round(cbdAreaKm2(params.population) / cellKm2), Math.round(urbanCells * 0.08));
   const main = cellAt(d.centres[0].x, d.centres[0].y);
@@ -162,7 +166,7 @@ export function buildZoning(
     (dCbd[k] < 700 ? 2 : 0) +
     0.7 * noise.fbm(x / 1500, y / 1500, 2)), cols, rows, Math.max(1, Math.round(200 / cellM)));
   const indScore = indRaw.map((v, k) => (dCbd[k] < 500 ? -Infinity : v));
-  claimTop(Math.round(params.industrialShare * urbanCells), ZONE.industrial, indScore);
+  claimTop(Math.round(params.industrialShare * give * urbanCells), ZONE.industrial, indScore);
 
   // Slope relative to this city's own terrain (its steepest 10%), so flat towns still put parks
   // on their bluffs; plus low-lying land (creek bottoms and floodplains are parks in most US towns).
@@ -178,7 +182,7 @@ export function buildZoning(
     1.5 * M.exp(-toWater[k] / 120) +
     1.2 * Math.max(0, noise.fbm(x / 500 + 50, y / 500 - 30, 3)) -
     (zone[k] === ZONE.cbd ? 1 : 0)), cols, rows, Math.max(1, Math.round(60 / cellM)));
-  claimTop(Math.max(0, Math.round(params.greenShare * urbanCells) - forcedParks), ZONE.park, parkScore);
+  claimTop(Math.max(0, Math.round(params.greenShare * give * urbanCells) - forcedParks), ZONE.park, parkScore);
 
   // Commercial is a frontage use: only the first 90 m off an arterial (one lot deep). Within that
   // strip it favours busy intersections and valuable land, varying along the road so strips break

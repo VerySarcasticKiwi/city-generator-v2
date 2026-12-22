@@ -13,6 +13,7 @@ import type { Parcel } from "./parcels";
 import type { Rng } from "./rng";
 import type { Terrain } from "./terrain";
 import { ZONE } from "./zoning";
+import { homeCapacity, RESIDENTIAL_SHARE, shareOut } from "./homes";
 import { cellIndex } from "./roads/field";
 import { nearerThan, ringArea, ringCentroid, type P2, type Ring } from "./geom";
 import { M } from "./dmath";
@@ -94,15 +95,13 @@ export const TWO_STOREY_MAX_M2 = 170;
 /** Gross floor area per resident in apartments and mixed-use buildings, m² (US apartments
  * average about 90 m² for two people). */
 export const APARTMENT_M2_PER_PERSON = 45;
-/** Residential zones that house people, and which share of their floors is homes. */
-const RESIDENTIAL_SHARE: Partial<Record<number, number>> = {
-  [ZONE.resLow]: 1, [ZONE.suburban]: 1, [ZONE.resHigh]: 1, [ZONE.mixed]: 0.7, [ZONE.rural]: 1, [ZONE.cbd]: 0.15,
-};
 
-/** `oldTown` marks lots inside an old town's walls (built as terraced town houses). */
+/** `oldTown` marks lots inside an old town's walls (built as terraced town houses); `taken` lots
+ * a landmark holds, whose buildings are cleared later and house nobody. */
 export function buildBuildings(
   parcels: Parcel[], t: Terrain, d: DensityField, params: CityParams, rng: Rng,
   oldTown: (x: number, y: number) => boolean = () => false,
+  taken: ReadonlySet<number> = new Set(),
 ): Building[] {
   const out: Building[] = [];
   const isOld = parcels.map((p) => (p.zone === ZONE.mixed || p.zone === ZONE.cbd) && oldTown(...ringCentroid(p.outer)));
@@ -128,12 +127,16 @@ export function buildBuildings(
   const cellM2 = t.cellM * t.cellM;
   const demand = out.map((b) => {
     const share = RESIDENTIAL_SHARE[b.zone] ?? 0;
-    if (!share) return 0;
+    if (!share || taken.has(b.parcel)) return 0;
     const c = ringCentroid(parcels[b.parcel].outer);
     return (share * d.people[cellIndex(t, c[0], c[1])] * parcels[b.parcel].areaM2) / cellM2;
   });
-  const total = demand.reduce((s, v) => s + v, 0);
-  const scale = total > 0 ? params.population / total : 0;
+  const capacity = out.map((b) => {
+    const rule = ruleOf(b.parcel)!;
+    const floors = b.kind === "house" || b.kind === "farm" ? 2 : b.kind === "townhouse" ? 4 : b.kind === "office" ? 3 : rule.floors[1];
+    return homeCapacity(b, Math.min(floors, Math.max(rule.floors[0], params.maxFloors)));
+  });
+  const residents = shareOut(params.population, demand, capacity);
 
   // Office heights downtown: rank by land value, so the tallest cluster at the peak.
   const cbdValues = out.filter((b) => b.zone === ZONE.cbd).map((b) => lvAt(t, d, parcels[b.parcel])).sort((a, b) => a - b);
@@ -141,7 +144,7 @@ export function buildBuildings(
 
   out.forEach((b, k) => {
     const rule = ruleOf(b.parcel)!;
-    b.residents = demand[k] * scale;
+    b.residents = residents[k];
     const maxF = Math.min(rule.floors[1], params.maxFloors);
     let floors = rule.floors[0];
     if (b.kind === "house" || b.kind === "farm") {

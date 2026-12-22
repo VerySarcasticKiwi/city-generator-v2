@@ -7,6 +7,12 @@
  *  - highways meeting without an interchange;
  *  - bare industrial parks;
  *  - big towns missing the landmarks they should have.
+ * And, from the full review of 2026-12-22:
+ *  - towns without homes for their people, or with houses or flats packed far beyond their size;
+ *  - skyscrapers in small towns, extra centres with nothing built up round them, or on top of
+ *    each other;
+ *  - streets running along inside a highway's lanes, beaches under roads, highways through town
+ *    without an exit, and arterials that stop in open land.
  * `auditCity` returns findings; tests/audit.test.ts fails on any. `npx tsx tools/audit.ts` runs it
  * over many seeds (SEEDS=30) and prints a tally. */
 
@@ -29,7 +35,9 @@ export interface Finding {
 
 export type FindingKind =
   | "emptyPocket" | "highwayOverSea" | "roadThroughStation" | "buildingOnRoad" | "buildingInWater"
-  | "deadEndNearMiss" | "downtownTooBig" | "downtownLabelOff" | "highwayJunction" | "bareIndustry" | "missingMall";
+  | "deadEndNearMiss" | "downtownTooBig" | "downtownLabelOff" | "highwayJunction" | "bareIndustry" | "missingMall"
+  | "noHomes" | "crowdedHouse" | "crowdedFlat" | "towerTooTall" | "deadCentre" | "centresTooClose"
+  | "roadUnderHighway" | "beachOnRoad" | "noInterchange" | "looseArterials";
 
 /** Built-up zones every part of which should be laid out in blocks. */
 const BUILT = new Set<number>([ZONE.cbd, ZONE.mixed, ZONE.resHigh, ZONE.resLow, ZONE.suburban, ZONE.commercial, ZONE.industrial]);
@@ -42,6 +50,16 @@ export const DOWNTOWN_KM2_PER_10K = 0.11;
 export const DOWNTOWN_MIN_KM2 = 0.05;
 /** Building footprint share of industrial lots below which an industrial park looks bare. */
 export const INDUSTRY_MIN_COVERAGE = 0.18;
+
+/** Most people in one house, and least floor area per person in flats, m². */
+export const HOUSE_MAX = 12, FLAT_MIN_M2 = 14;
+/** Tallest building in a town of up to 15,000 people, floors. */
+export const SMALL_TOWN_MAX_FLOORS = 20;
+/** Extra centres at least this far apart, m, with a tall-enough core within CORE_M. */
+export const CENTRE_APART_M = 600;
+const CORE_M = 250;
+/** Arterial dead ends allowed away from the map edge. */
+export const LOOSE_ARTERIALS_MAX = 3;
 
 type Pt = [number, number];
 
@@ -245,6 +263,70 @@ export function auditCity(c: City): Finding[] {
     const cen = c.density.centres[0];
     add("missingMall", [cen.x, cen.y], `no mall for ${c.params.population.toLocaleString("en-US")} people`);
   }
+
+  // --- Homes for everyone, none packed ---
+  {
+    const cen = c.density.centres[0], pop = c.params.population;
+    const homes = c.buildings.filter((b) => b.residents > 0);
+    const housed = homes.reduce((s, b) => s + b.residents, 0);
+    if (housed < 0.99 * pop || homes.length < pop / 400) add("noHomes", [cen.x, cen.y], `${homes.length} homes for ${pop.toLocaleString("en-US")} people, ${Math.round(housed).toLocaleString("en-US")} housed`);
+    for (const b of homes) {
+      const share = b.zone === ZONE.mixed ? 0.7 : b.zone === ZONE.cbd ? 0.15 : 1;
+      if ((b.kind === "house" || b.kind === "farm") && b.residents > HOUSE_MAX) add("crowdedHouse", b.outer[0] as Pt, `${b.residents.toFixed(0)} people in one house`);
+      else if ((b.kind === "apartment" || b.kind === "mixed" || b.kind === "townhouse") && (b.footprintM2 * b.floors * (b.kind === "townhouse" ? 1 : share)) / b.residents < FLAT_MIN_M2) add("crowdedFlat", b.outer[0] as Pt, `${b.residents.toFixed(0)} people in ${b.floors} floors of ${b.footprintM2.toFixed(0)} m²`);
+    }
+  }
+
+  // --- Heights that suit the town; extra centres worth the name ---
+  {
+    const cs = c.density.centres;
+    if (c.params.population <= 15_000) for (const b of c.buildings) {
+      if (b.kind === "office" && b.floors > SMALL_TOWN_MAX_FLOORS) { add("towerTooTall", b.outer[0] as Pt, `${b.floors} floors in a town of ${c.params.population.toLocaleString("en-US")}`); break; }
+    }
+    cs.slice(1).forEach((s, i) => {
+      const d = Math.min(...cs.slice(0, i + 1).map((q) => Math.hypot(q.x - s.x, q.y - s.y)));
+      if (d < CENTRE_APART_M) add("centresTooClose", [s.x, s.y], `two centres ${Math.round(d)} m apart`);
+      const near = c.buildings.filter((b) => Math.hypot(b.outer[0][0] - s.x, b.outer[0][1] - s.y) < CORE_M);
+      const want = Math.min(4, c.params.maxFloors);
+      if (near.filter((b) => b.floors >= want).length < 3) add("deadCentre", [s.x, s.y], `extra centre with ${near.length} buildings round it, the tallest ${Math.max(0, ...near.map((b) => b.floors))} floors`);
+    });
+  }
+
+  // --- Streets inside a highway's lanes ---
+  E.forEach((e, k) => {
+    if (e.cls === "ramp" || e.cls === "highway") return;
+    const a = P(e.a), b = P(e.b), L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (L < 15) return;
+    const m: Pt = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    for (const q of near(m[0], m[1])) {
+      const f = E[q];
+      if (f.cls !== "highway") continue;
+      const p = P(f.a), r = P(f.b), M = Math.hypot(r[0] - p[0], r[1] - p[1]) || 1;
+      if (Math.abs((b[0] - a[0]) * (r[0] - p[0]) + (b[1] - a[1]) * (r[1] - p[1])) / (L * M) < 0.94) continue;
+      const d = distToSegment(m, p, r);
+      if (d < half(k) + half(q)) { add("roadUnderHighway", m, `${e.cls} running along a highway, ${d.toFixed(0)} m from its middle`); break; }
+    }
+  });
+
+  // --- Beaches under roads ---
+  for (const beach of c.waterfront.beaches) {
+    const r = beach.ring as Pt[];
+    for (const k of new Set(r.flatMap((v) => near(v[0], v[1])))) {
+      const e = E[k], a = P(e.a), b = P(e.b);
+      if (e.bridge) continue;
+      if (r.some((v) => distToSegment(v, a, b) < half(k)) || pointInRing(a, r) || pointInRing(b, r) || crossesRing(a, b, r)) { add("beachOnRoad", r[0], `beach on a ${e.cls}`); break; }
+    }
+  }
+
+  // --- Highways with a way off, arterials that lead somewhere ---
+  if (E.some((e) => e.cls === "highway") && !c.interchanges.length) {
+    const cen = c.density.centres[0];
+    add("noInterchange", [cen.x, cen.y], "a highway through town with no exit");
+  }
+  {
+    const ends = N.map((_, n) => n).filter((n) => deg[n] === 1 && E[adj[n][0]].cls === "arterial" && N[n].x > 110 && N[n].y > 110 && N[n].x < W - 110 && N[n].y < H - 110);
+    if (ends.length > LOOSE_ARTERIALS_MAX) add("looseArterials", P(ends[0]), `${ends.length} arterials stop in open land`);
+  }
   return out;
 }
 
@@ -264,6 +346,16 @@ export const AUDIT_CASES = [
   { seed: 55, water: "none", population: 5_000, areaKm2: 4, gridRegularity: 0.95, sprawl: 0.2, maxFloors: 6, terrainRoughness: 0.05 },
   { seed: 9901, water: "river", population: 60_000, areaKm2: 30, terrainRoughness: 0.9, industrialShare: 0.2, sprawl: 0.9, style: "european", maxFloors: 20 },
   { seed: 27182, water: "coast", population: 35_000, areaKm2: 20, densityFalloff: 0.9, centres: 3, greenShare: 0.05, gridRegularity: 0.4, maxFloors: 30 },
+] as const;
+
+/** Corners of the sliders: far more people than fit, far more land than people, tiny towns. */
+export const EXTREME_CASES = [
+  { seed: 11, water: "none", population: 100_000, areaKm2: 1, maxFloors: 60 },
+  { seed: 22, water: "coast", population: 60_000, areaKm2: 1, centres: 4, industrialShare: 0.3, greenShare: 0.4 },
+  { seed: 11, water: "none", population: 1_000, areaKm2: 70, sprawl: 0 },
+  { seed: 22, water: "river", population: 5_000, areaKm2: 70, densityFalloff: 0, terrainRoughness: 1 },
+  { seed: 33, water: "lake", population: 1_000, areaKm2: 1, centres: 4, gridRegularity: 1 },
+  { seed: 44, water: "coast", population: 20_000, areaKm2: 1, style: "european", maxFloors: 2 },
 ] as const;
 
 /** Settings for extra seeds: a deterministic spread over the sliders. */

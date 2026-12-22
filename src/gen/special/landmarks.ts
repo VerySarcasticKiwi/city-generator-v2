@@ -475,8 +475,8 @@ const GARAGE_SPACING_M = 180;
 const GARAGE_DECK_M = 3.1;
 
 /** Turns a few downtown office lots of garage size into parking garages, near the core but off
- * its highest-value land (where the towers are). Their few residents move to the nearest
- * downtown building that houses people, so the population still adds up. */
+ * its highest-value land (where the towers are). Their few residents are housed
+ * elsewhere (homes.ts). */
 export function addGarages(buildings: Building[], parcels: Parcel[], t: Terrain, d: DensityField, params: CityParams, rng: Rng): void {
   if (params.population < GARAGE_MIN_POPULATION || !allows(params, "garages")) return;
   const want = Math.round(params.population / 25_000);
@@ -499,17 +499,7 @@ export function addGarages(buildings: Building[], parcels: Parcel[], t: Terrain,
     picked.push(b);
   }
   for (const b of picked) {
-    if (b.residents > 0) {
-      const [x, y] = ringCentroid(b.outer);
-      let best: Building | null = null, bd = Infinity;
-      for (const o of buildings) {
-        if (o === b || o.residents <= 0 || picked.includes(o)) continue;
-        const c = ringCentroid(o.outer);
-        const dd = M.hypot(c[0] - x, c[1] - y);
-        if (dd < bd) { bd = dd; best = o; }
-      }
-      if (best) { best.residents += b.residents; b.residents = 0; }
-    }
+    b.residents = 0;
     b.kind = "garage";
     b.floors = rng.int(4, 7);
     b.heightM = b.floors * GARAGE_DECK_M + 1.1; // parapet wall on the roof deck
@@ -524,7 +514,7 @@ const PEOPLE_PER_CHURCH = 4_000;
 const CHURCH_SPACING_M = 450;
 
 /** Replaces some houses on roomy residential lots with a church: a gabled nave set end-on to the
- * street behind a square tower with a spire. The house's residents move next door. */
+ * street behind a square tower with a spire. The house's residents are housed elsewhere (homes.ts). */
 export function addChurches(buildings: Building[], parcels: Parcel[], params: CityParams, rng: Rng): Building[] {
   if (!allows(params, "churches")) return buildings;
   const want = Math.max(1, Math.round(params.population / PEOPLE_PER_CHURCH));
@@ -545,14 +535,6 @@ export function addChurches(buildings: Building[], parcels: Parcel[], params: Ci
     if (!plan) continue;
     placed.push(c);
     drop.add(i);
-    // The house's residents move to the nearest other home.
-    let best = -1, bd = Infinity;
-    buildings.forEach((o, k) => {
-      if (k === i || drop.has(k) || o.residents <= 0) return;
-      const oc = ringCentroid(o.outer), d = M.hypot(oc[0] - c[0], oc[1] - c[1]);
-      if (d < bd) { bd = d; best = k; }
-    });
-    if (best >= 0) buildings[best].residents += b.residents;
     const base = { residents: 0, parcel: b.parcel, zone: b.zone };
     add.push(
       { ...base, outer: plan.nave, kind: "church", roof: "gable", floors: 3, heightM: 13, footprintM2: Math.abs(ringArea(plan.nave)) },
@@ -620,20 +602,6 @@ export function plazaTrees(landmarks: Landmark[], buildings: Building[], rng: Rn
     }
   }
   return trees;
-}
-
-/** Moves the residents of buildings a landmark displaced into the nearest homes that remain,
- * shared among the five nearest, so the town still houses its whole population. */
-export function rehouse(dropped: Building[], kept: Building[]): void {
-  const homes = kept.filter((b) => b.residents > 0).map((b) => ({ b, c: ringCentroid(b.outer) }));
-  if (!homes.length) return;
-  for (const d of dropped) {
-    if (d.residents <= 0) continue;
-    const [x, y] = ringCentroid(d.outer);
-    const near = homes.map((h) => ({ h, dd: M.hypot(h.c[0] - x, h.c[1] - y) })).sort((p, q) => p.dd - q.dd).slice(0, 5);
-    for (const { h } of near) h.b.residents += d.residents / near.length;
-    d.residents = 0;
-  }
 }
 
 /* ---------------- Power plant ---------------- */

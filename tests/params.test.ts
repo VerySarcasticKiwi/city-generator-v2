@@ -14,9 +14,17 @@ describe("normalizeParams", () => {
     for (const def of NUMERIC_PARAMS) {
       expect(normalizeParams({ [def.key]: def.max * 10 + 999 }))
         .toHaveProperty(def.key, def.max);
-      expect(normalizeParams({ [def.key]: def.min - 999 }))
+      // (Few people: the least area depends on the population.)
+      expect(normalizeParams({ population: 1_000, [def.key]: def.min - 999 }))
         .toHaveProperty(def.key, def.min);
     }
+  });
+
+  it("gives a crowded city the land its people need", () => {
+    expect(normalizeParams({ population: 100_000, areaKm2: 1 }).areaKm2).toBe(5);
+    expect(normalizeParams({ population: 20_000, areaKm2: 1 }).areaKm2).toBe(1);
+    expect(normalizeParams({ population: 21_000, areaKm2: 1 }).areaKm2).toBe(2);
+    expect(normalizeParams({ population: 20_000, areaKm2: 1, maxFloors: 2 }).areaKm2).toBe(5);
   });
 
   it("snaps to step and replaces NaN with defaults", () => {
@@ -34,7 +42,8 @@ describe("normalizeParams", () => {
 describe("deriveInfo", () => {
   it("computes density and warns outside the real-world range", () => {
     expect(deriveInfo({ ...DEFAULT_PARAMS, population: 50_000, areaKm2: 25 })).toEqual({ densityPerKm2: 2000, warning: undefined });
-    expect(deriveInfo({ ...DEFAULT_PARAMS, population: 100_000, areaKm2: 1 }).warning).toMatch(/dense/);
+    expect(deriveInfo({ ...DEFAULT_PARAMS, population: 100_000, areaKm2: 10 }).warning).toMatch(/dense/);
     expect(deriveInfo({ ...DEFAULT_PARAMS, population: 1_000, areaKm2: 70 }).warning).toMatch(/sparse/);
+    expect(deriveInfo(normalizeParams({ population: 100_000, areaKm2: 1 })).warning).toMatch(/least land .* 5 km²/);
   });
 });

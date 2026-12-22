@@ -35,7 +35,7 @@ describe("share links", () => {
     expect(decodeShare("?foo=1")).toBeNull();
     const p = decodeShare("?seed=5&pop=9999999&area=-3&water=ocean&floors=abc")!.params;
     expect(p.population).toBe(100_000);
-    expect(p.areaKm2).toBe(1);
+    expect(p.areaKm2).toBe(5);
     expect(p.water).toBe(DEFAULT_PARAMS.water);
     expect(p.maxFloors).toBe(DEFAULT_PARAMS.maxFloors);
   });

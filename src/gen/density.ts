@@ -126,37 +126,79 @@ export function placeCentres(t: Terrain, params: CityParams, rng: Rng, slope: Fl
   return centres;
 }
 
+/** Population density from which land is built up, people/km²: from 450 in a compact city down to
+ * 120 in a sprawling one. (The US census uses about 200 for urban blocks.) */
+export function urbanThreshold(sprawl: number): number {
+  return 450 - 330 * sprawl;
+}
+
+/** Least share of the people who live in built-up land before the town is drawn together. */
+const TOWN_SHARE = 0.6;
+/** Density of the farmland round a small town, people/km². */
+const FARM_PEOPLE_PER_KM2 = 12;
+
+/** Thins out the land round a drawn-together town to farmland and moves those people into town. */
+function gather(people: Float32Array, urban: number, inTown: number, population: number, farm: number): void {
+  let farms = 0;
+  for (let k = 0; k < people.length; k++) {
+    if (people[k] >= urban) continue;
+    people[k] = Math.min(people[k], farm);
+    farms += people[k];
+  }
+  if (inTown <= 0) return;
+  const f = (population - farms) / inTown;
+  for (let k = 0; k < people.length; k++) if (people[k] >= urban) people[k] *= f;
+}
+
 export function buildDensity(t: Terrain, params: CityParams, rng: Rng): DensityField {
   const { cols, rows, cellM, water } = t;
   const slope = slopes(t);
   const toWater = distanceToWater(t);
   const centres = placeCentres(t, params, rng, slope, toWater);
-  const b = gradientFor(params.densityFalloff) / 1000; // per metre
   const texture = new Noise2D(rng);
+  const cellKm2 = (cellM / 1000) ** 2;
+  const urban = urbanThreshold(params.sprawl) * cellKm2;
 
   const people = new Float32Array(cols * rows);
   const landValue = new Float32Array(cols * rows);
-  let total = 0, peak = 0;
-  for (let j = 0; j < rows; j++) {
-    for (let i = 0; i < cols; i++) {
-      const k = j * cols + i;
-      if (water[k] !== WATER.land) continue;
-      const x = (i + 0.5) * cellM, y = (j + 0.5) * cellM;
-      let d = 0;
-      for (const c of centres) d += c.weight * M.exp(-b * M.hypot(x - c.x, y - c.y));
-      // Neighbourhood-scale variation (about 800 m) of ±15%, like real census tracts.
-      const v = d * slopeSuitability(slope[k]) * (1 + 0.15 * texture.fbm(x / 800, y / 800, 2));
-      people[k] = v;
-      total += v;
-      const lv = d * (0.8 + 0.2 * slopeSuitability(slope[k])) + (params.water !== "none" ? 0.25 * d * waterfront(toWater[k]) : 0);
-      landValue[k] = lv;
-      if (lv > peak) peak = lv;
+  /** Fills both fields for a gradient b (per metre). Returns how many people live in built-up land. */
+  const fill = (b: number): number => {
+    let total = 0, peak = 0;
+    people.fill(0);
+    for (let j = 0; j < rows; j++) {
+      for (let i = 0; i < cols; i++) {
+        const k = j * cols + i;
+        if (water[k] !== WATER.land) continue;
+        const x = (i + 0.5) * cellM, y = (j + 0.5) * cellM;
+        let d = 0;
+        for (const c of centres) d += c.weight * M.exp(-b * M.hypot(x - c.x, y - c.y));
+        // Neighbourhood-scale variation (about 800 m) of ±15%, like real census tracts.
+        const v = d * slopeSuitability(slope[k]) * (1 + 0.15 * texture.fbm(x / 800, y / 800, 2));
+        people[k] = v;
+        total += v;
+        const lv = d * (0.8 + 0.2 * slopeSuitability(slope[k])) + (params.water !== "none" ? 0.25 * d * waterfront(toWater[k]) : 0);
+        landValue[k] = lv;
+        if (lv > peak) peak = lv;
+      }
     }
-  }
-  const scale = total > 0 ? params.population / total : 0;
-  for (let k = 0; k < people.length; k++) {
-    people[k] *= scale;
-    landValue[k] = peak > 0 ? landValue[k] / peak : 0;
+    const scale = total > 0 ? params.population / total : 0;
+    let inTown = 0;
+    for (let k = 0; k < people.length; k++) {
+      people[k] *= scale;
+      if (people[k] >= urban) inTown += people[k];
+      landValue[k] = peak > 0 ? landValue[k] / peak : 0;
+    }
+    return inTown;
+  };
+
+  // A few people on a lot of land do not spread out evenly: they live in a town with countryside
+  // round it. Where the slider's gradient would leave too few of them in built-up streets, the
+  // town is drawn together until most of them are.
+  let b = gradientFor(params.densityFalloff) / 1000; // per metre
+  let inTown = fill(b);
+  if (inTown < TOWN_SHARE * params.population) {
+    for (let k = 0; k < 14 && inTown < TOWN_SHARE * params.population; k++) inTown = fill((b *= 1.3));
+    gather(people, urban, inTown, params.population, FARM_PEOPLE_PER_KM2 * cellKm2);
   }
   return { centres, people, landValue, gradientPerKm: b * 1000 };
 }
