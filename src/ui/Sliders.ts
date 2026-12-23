@@ -1,5 +1,6 @@
 import { EURO_PARAMS, NUMERIC_PARAMS, STYLE_OPTIONS, WATER_OPTIONS, MAX_SEED, naturalMaxFloors, normalizeParams, withStyle, type CityParams, type CityStyle, type EuroParams, type LandmarkId } from "../params";
 import { LANDMARKS, landmarkFits } from "../landmarkList";
+import { infoButton } from "./InfoTip";
 
 /** Builds the parameter form with native, keyboard-operable controls. */
 export function buildParamForm(form: HTMLFormElement, initial: CityParams, onChange: (p: CityParams) => void): {
@@ -25,15 +26,19 @@ export function buildParamForm(form: HTMLFormElement, initial: CityParams, onCha
     d.append(sum, body);
     form.append(d);
   };
-  const field = (id: string, label: string, control: HTMLElement, output?: HTMLOutputElement) => {
+  const field = (id: string, label: string, control: HTMLElement, output?: HTMLOutputElement, note?: () => string) => {
     const div = document.createElement("div");
     div.className = "field";
     const lab = document.createElement("label");
     lab.htmlFor = id;
     lab.append(document.createTextNode(label));
-    if (output) lab.append(output);
     control.id = id;
-    div.append(lab, control);
+    const head = document.createElement("div");
+    head.className = "head";
+    head.append(lab);
+    if (note) head.append(infoButton(label, note));
+    if (output) head.append(output);
+    div.append(head, control);
     body.append(div);
   };
 
@@ -93,7 +98,7 @@ export function buildParamForm(form: HTMLFormElement, initial: CityParams, onCha
     const output = document.createElement("output");
     output.className = "value";
     output.htmlFor.add(`param-${def.key}`);
-    field(`param-${def.key}`, def.label, input, output);
+    field(`param-${def.key}`, def.label, input, output, () => (current.euro && def.euroNote) || def.note);
     input.addEventListener("input", update);
     sliders.set(def.key, { input, output, format: def.format });
   }
@@ -108,11 +113,10 @@ export function buildParamForm(form: HTMLFormElement, initial: CityParams, onCha
     input.min = String(def.min);
     input.max = String(def.max);
     input.step = String(def.step);
-    input.title = def.note;
     const output = document.createElement("output");
     output.className = "value";
     output.htmlFor.add(`param-euro-${def.key}`);
-    field(`param-euro-${def.key}`, def.label, input, output);
+    field(`param-euro-${def.key}`, def.label, input, output, () => def.note);
     input.addEventListener("input", update);
     euroSliders.set(def.key, { input, output, format: def.format });
   }

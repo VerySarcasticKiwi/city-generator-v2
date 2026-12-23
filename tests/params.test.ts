@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PARAMS, NUMERIC_PARAMS, deriveInfo, normalizeParams } from "../src/params";
+import { DEFAULT_PARAMS, EURO_PARAMS, NUMERIC_PARAMS, deriveInfo, normalizeParams } from "../src/params";
 
 describe("normalizeParams", () => {
   it("keeps valid defaults unchanged", () => {
@@ -45,5 +45,17 @@ describe("deriveInfo", () => {
     expect(deriveInfo({ ...DEFAULT_PARAMS, population: 100_000, areaKm2: 10 }).warning).toMatch(/dense/);
     expect(deriveInfo({ ...DEFAULT_PARAMS, population: 1_000, areaKm2: 70 }).warning).toMatch(/sparse/);
     expect(deriveInfo(normalizeParams({ population: 100_000, areaKm2: 1 })).warning).toMatch(/least land .* 5 km²/);
+  });
+});
+
+describe("slider notes", () => {
+  it("explains every slider in a sentence or three", () => {
+    const notes = [...NUMERIC_PARAMS.flatMap((d) => [d.note, ...(d.euroNote ? [d.euroNote] : [])]), ...EURO_PARAMS.map((d) => d.note)];
+    for (const n of notes) {
+      expect(n).toMatch(/^[A-Z0-9].*\.$/);
+      expect(n.length).toBeGreaterThan(40);
+      expect(n.length).toBeLessThanOrEqual(170);
+    }
+    expect(new Set(notes).size).toBe(notes.length);
   });
 });
