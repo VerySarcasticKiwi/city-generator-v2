@@ -3,7 +3,7 @@
 export type WaterMode = "none" | "river" | "coast" | "lake";
 /** "european": the town grew from a walled old town (narrow organic lanes, a market square and a
  * ring road on the line of the old walls), as in Quebec City or Old Montreal; the rest of it is
- * North American. "euro-city": a European city throughout (a test version, see src/gen/euro). */
+ * North American. "euro-city": a European city throughout (see src/gen/euro). */
 export type CityStyle = "north-american" | "european" | "euro-city";
 
 /** Landmarks and park features the user can leave out (the landmark checklist). */
@@ -72,6 +72,10 @@ export interface EuroParams {
   bikeLanes: number;
   /** Share of suitable main-road junctions built as roundabouts, 0 to 1. */
   roundabouts: number;
+  /** Most villages in the countryside round the city. */
+  villages: number;
+  /** Share of the countryside that is woodland, 0 to 1; the rest is farmed. */
+  woods: number;
 }
 
 /** Whether a city is European throughout. */
@@ -127,11 +131,13 @@ export const EURO_PARAMS: readonly EuroParamDef[] = [
   { key: "trams", label: "Tram lines", min: 0, max: 6, step: 1, format: String, note: "Lines run from edge to edge past the old town." },
   { key: "bikeLanes", label: "Protected bike lanes", min: 0, max: 1, step: 0.05, format: pct, note: "Share of main roads." },
   { key: "pedestrian", label: "Pedestrian streets", min: 0, max: 1, step: 0.05, format: pct, note: "Share of the old town's lanes closed to cars." },
+  { key: "villages", label: "Villages around", min: 0, max: 10, step: 1, format: String, note: "Along the roads out of town, as many as there is room for." },
+  { key: "woods", label: "Woodland", min: 0, max: 1, step: 0.05, format: pct, note: "Share of the countryside; the rest is fields, meadows and orchards." },
 ];
 
 export const DEFAULT_EURO: EuroParams = {
   oldTown: 0.5, coreFloors: 5, greenBelt: 0.5, squares: 5, business: 0.5, mixedUse: 0.5,
-  rings: 2, roundabouts: 0.6, trams: 3, bikeLanes: 0.6, pedestrian: 0.6,
+  rings: 2, roundabouts: 0.6, trams: 3, bikeLanes: 0.6, pedestrian: 0.6, villages: 6, woods: 0.25,
 };
 
 export const WATER_OPTIONS: readonly { value: WaterMode; label: string }[] = [
@@ -144,7 +150,7 @@ export const WATER_OPTIONS: readonly { value: WaterMode; label: string }[] = [
 export const STYLE_OPTIONS: readonly { value: CityStyle; label: string }[] = [
   { value: "north-american", label: "North American" },
   { value: "european", label: "North American with old town" },
-  { value: "euro-city", label: "European (test version)" },
+  { value: "euro-city", label: "European" },
 ];
 
 export const MAX_SEED = 2 ** 32 - 1;

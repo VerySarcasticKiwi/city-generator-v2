@@ -11,6 +11,7 @@ import { Noise2D } from "../noise";
 import type { OldTown } from "../oldtown";
 import { isWater } from "../roads/field";
 import type { Rng } from "../rng";
+import { distanceTransform } from "../raster";
 import { WATER, type Terrain } from "../terrain";
 import type { Bounds } from "../types";
 import type { P2, Ring } from "../geom";
@@ -21,14 +22,15 @@ type Euro = CityParams & { euro: EuroParams };
 /** Directions the city's edge is measured in. */
 const SPOKES = 72;
 
-/** People per km² of built-up land: about 6,500 in a compact city, 2,300 in a spread-out one. */
+/** People per km² of built-up land: about 5,200 in a compact city, 1,900 in a spread-out one (most
+ * European cities of this size have 2,500 to 4,500). */
 export function builtDensity(sprawl: number): number {
-  return 6_500 - 4_200 * sprawl;
+  return 5_200 - 3_300 * sprawl;
 }
 
 /** Density from which land is part of the city, people/km². */
 export function euroUrbanThreshold(sprawl: number): number {
-  return 800 - 450 * sprawl;
+  return 700 - 400 * sprawl;
 }
 
 /** Mean radius of the city for its people, m. */
@@ -147,6 +149,7 @@ export function buildEuroDensity(t: Terrain, params: CityParams, bounds: Bounds,
   const want = p.population / builtDensity(p.sprawl), most = 0.62 * Math.min(bounds.widthM, bounds.heightM);
   let Rc = Math.min(cityRadius(p), most);
   for (let k = 0; k < 6 && fill(Rc) < want && Rc < most; k++) Rc = Math.min(most, Rc * 1.1);
+  tidyEdge(people, urban, t, centres[0]);
   // Farmland outside: a few people to the km², the rest live in the city.
   let farms = 0, inTown = 0;
   const farm = 12 * cellKm2;
@@ -171,6 +174,78 @@ export function buildEuroDensity(t: Terrain, params: CityParams, bounds: Bounds,
   let extent = raw;
   for (let pass = 0; pass < 3; pass++) extent = extent.map((v, a) => (extent[(a + SPOKES - 1) % SPOKES] + 2 * v + extent[(a + 1) % SPOKES]) / 4);
   return { centres, people, landValue, gradientPerKm: 1000 / (0.42 * Rc), extent };
+}
+
+/** Streets reach into every corner of a city that they reach at all: its edge has no holes, no
+ * slivers and no scraps out on their own. */
+function tidyEdge(people: Float32Array, urban: number, t: Terrain, c: Centre): void {
+  const { cols, rows, cellM, water } = t, n = cols * rows;
+  const land = (k: number) => water[k] === WATER.land;
+  let town = Uint8Array.from(people, (v) => (v >= urban ? 1 : 0));
+  /** Everything within r of the marked cells (or, inverted, what is farther than r from the rest). */
+  const grow = (m: Uint8Array, r: number, on: 0 | 1) => {
+    const far = distanceTransform((k) => m[k] === on, cols, rows, cellM);
+    return m.map((v, k) => (v === on || far[k] <= r ? on : 1 - on));
+  };
+  town = grow(grow(town, 130, 1), 130, 0);
+  town = grow(grow(town, 170, 0), 170, 1);
+  const seen = new Uint8Array(n), kept: number[] = [];
+  let start = -1, near = Infinity;
+  for (let k = 0; k < n; k++) if (town[k]) {
+    const r = M.hypot(((k % cols) + 0.5) * cellM - c.x, (((k / cols) | 0) + 0.5) * cellM - c.y);
+    if (r < near) { near = r; start = k; }
+  }
+  if (start < 0) return;
+  // Both banks of a river belong to the city, so the search crosses water.
+  const wide = grow(town, 90, 1);
+  seen[start] = 1;
+  kept.push(start);
+  for (let q = 0; q < kept.length; q++) {
+    const k = kept[q], i = k % cols;
+    for (const m of [i > 0 ? k - 1 : -1, i < cols - 1 ? k + 1 : -1, k - cols, k + cols]) {
+      if (m < 0 || m >= n || seen[m] || !(wide[m] || !land(m))) continue;
+      seen[m] = 1;
+      kept.push(m);
+    }
+  }
+  for (let k = 0; k < n; k++) {
+    if (!land(k)) continue;
+    if (town[k] && seen[k]) people[k] = Math.max(people[k], 1.15 * urban);
+    else people[k] = Math.min(people[k], 0.5 * urban);
+  }
+}
+
+/** Usual size of a village; fewer than some 300 people do not make a street plan. */
+export const villagePeople = (population: number): number => Math.max(420, Math.min(900, 0.012 * population));
+
+/** Gives a village on each of the sites a share of the population. */
+export function settleVillages(d: DensityField, t: Terrain, params: CityParams, sites: { x: number; y: number; angle: number }[], rng: Rng): void {
+  const { cols, rows, cellM, water } = t, cellKm2 = (cellM / 1000) ** 2;
+  const urban = euroUrbanThreshold(params.sprawl) * cellKm2;
+  let moved = 0;
+  const before = d.people.reduce((s, v) => s + v, 0);
+  d.villages = sites.map((s) => {
+    const people = villagePeople(params.population) * rng.range(0.75, 1.5);
+    // Longer along the street than across it.
+    const long = 1000 * Math.sqrt((people / 2_300) * (1.5 / Math.PI)), short = long / 1.5;
+    const ux = M.cos(s.angle), uy = M.sin(s.angle), cells: number[] = [];
+    for (let j = Math.max(0, Math.floor((s.y - long) / cellM)); j <= Math.min(rows - 1, Math.floor((s.y + long) / cellM)); j++)
+      for (let i = Math.max(0, Math.floor((s.x - long) / cellM)); i <= Math.min(cols - 1, Math.floor((s.x + long) / cellM)); i++) {
+        const dx = (i + 0.5) * cellM - s.x, dy = (j + 0.5) * cellM - s.y, k = j * cols + i;
+        if (water[k] === WATER.land && ((dx * ux + dy * uy) / long) ** 2 + ((-dx * uy + dy * ux) / short) ** 2 < 1) cells.push(k);
+      }
+    for (const k of cells) d.people[k] = Math.max(1.3 * urban, people / Math.max(1, cells.length));
+    moved += people;
+    return { x: s.x, y: s.y, radiusM: long, angle: s.angle, people };
+  });
+  if (!sites.length) return;
+  const inVillage = (x: number, y: number) => d.villages!.some((v) => M.hypot(v.x - x, v.y - y) <= v.radiusM);
+  const f = Math.max(0.5, 1 - moved / before);
+  for (let k = 0; k < d.people.length; k++) {
+    if (d.people[k] >= urban && !inVillage(((k % cols) + 0.5) * cellM, (((k / cols) | 0) + 0.5) * cellM)) d.people[k] = Math.max(1.02 * urban, d.people[k] * f);
+  }
+  const g = params.population / d.people.reduce((s, v) => s + v, 0);
+  if (g > 1) for (let k = 0; k < d.people.length; k++) d.people[k] *= g;
 }
 
 /** Distance from the main centre to the edge of the city in direction `th`, m. */

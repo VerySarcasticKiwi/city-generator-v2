@@ -10,7 +10,7 @@
 import type { CityParams, EuroParams } from "../../params";
 import type { DensityField } from "../density";
 import { insideOldTown, type OldTown } from "../oldtown";
-import { distToSegment } from "../geom";
+import { distToRing, distToSegment, type P2, type Ring } from "../geom";
 import { distanceTransform } from "../raster";
 import type { Rng } from "../rng";
 import { Noise2D } from "../noise";
@@ -26,7 +26,7 @@ import { resample, route, smooth } from "../roads/route";
 import type { Terrain } from "../terrain";
 import type { Bounds } from "../types";
 import { M } from "../dmath";
-import { euroUrbanThreshold, extentAt } from "./site";
+import { euroUrbanThreshold, extentAt, settleVillages, villagePeople } from "./site";
 
 /** Smallest city a motorway passes. */
 export const MOTORWAY_MIN_POPULATION = 10_000;
@@ -51,6 +51,39 @@ export function buildEuroRoads(t: Terrain, d: DensityField, bounds: Bounds, para
   g = clearOldTown(g, ot);
   assignElevations(g, t);
   return g;
+}
+
+/** Villages stand farther than this from the edge of the city and from each other, m. */
+const VILLAGE_CLEAR_M = 340, VILLAGE_APART_M = 800;
+
+/** Villages along the roads out of town, clear of the airport and other `sites` already taken. */
+export function addVillages(t: Terrain, d: DensityField, bounds: Bounds, g: RoadGraph, params: CityParams, count: number, closed: Ring[], rng: Rng): void {
+  const W = bounds.widthM, H = bounds.heightM;
+  const sites: { x: number; y: number; angle: number }[] = [];
+  const urban = euroUrbanThreshold(params.sprawl) * (t.cellM / 1000) ** 2;
+  const toTown = distanceTransform((k) => d.people[k] >= urban, t.cols, t.rows, t.cellM);
+  const motorway = g.edges.filter((e) => e.cls === "highway").map((e): [P2, P2] => [[g.nodes[e.a].x, g.nodes[e.a].y], [g.nodes[e.b].x, g.nodes[e.b].y]]);
+  const spots = g.edges.filter((e) => e.cls === "arterial" && !e.bridge).map((e) => {
+    const a = g.nodes[e.a], b = g.nodes[e.b];
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, angle: M.atan2(b.y - a.y, b.x - a.x), u: rng.next() };
+  }).filter((s) => Math.min(s.x, s.y, W - s.x, H - s.y) > 210 && toTown[cellIndex(t, s.x, s.y)] > VILLAGE_CLEAR_M && !motorway.some(([a, b]) => distToSegment([s.x, s.y], a, b) < 480)
+    && !closed.some((r) => distToRing([s.x, s.y], r) < 300)
+    && [0, 1, 2, 3, 4, 5, 6, 7].every((k) => !isWater(t, s.x + 170 * M.cos(k * Math.PI / 4), s.y + 170 * M.sin(k * Math.PI / 4))));
+  // The villages together hold a fifth of the people at most.
+  const most = Math.min(count, Math.round((0.2 * params.population) / villagePeople(params.population)));
+  while (sites.length < most) {
+    // Well apart rather than in a bunch, with some chance in it.
+    let best = 0, at = -1;
+    spots.forEach((s, k) => {
+      const near = Math.min(3000, ...sites.map((q) => M.hypot(q.x - s.x, q.y - s.y)));
+      if (near < VILLAGE_APART_M) return;
+      const v = near / 3000 + 0.8 * s.u;
+      if (v > best) { best = v; at = k; }
+    });
+    if (at < 0) break;
+    sites.push(spots[at]);
+  }
+  settleVillages(d, t, params, sites, rng);
 }
 
 /** One motorway past the city, on the side with the most room. */

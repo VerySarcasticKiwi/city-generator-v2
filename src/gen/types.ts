@@ -16,6 +16,7 @@ import type { Campus } from "./special/campus";
 import type { GolfCourse } from "./special/golf";
 import type { Waterfront } from "./special/waterfront";
 import type { Forest } from "./special/forest";
+import type { Field } from "./euro/countryside";
 import type { Roundabout } from "./euro/roundabouts";
 import type { Square } from "./euro/squares";
 import type { Buses } from "./special/buses";
@@ -55,6 +56,8 @@ export interface City {
   waterfront: Waterfront;
   /** Woods on the land the town leaves open. */
   forest: Forest;
+  /** European cities: the fields round the city. */
+  fields?: Field[];
   /** Bus routes and stops (none in small towns). */
   buses: Buses;
   /** European cities: junctions laid out as roundabouts. */

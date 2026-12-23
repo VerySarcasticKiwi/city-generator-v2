@@ -13,6 +13,7 @@ import type { DensityField } from "../density";
 import { clipHalfPlane, ringArea, ringCentroid, type P2, type Ring } from "../geom";
 import { homeCapacity, RESIDENTIAL_SHARE, shareOut } from "../homes";
 import { insideOldTown, type OldTown } from "../oldtown";
+import { farmBuildings } from "./farms";
 import { OLD_TOWN_LOT, PARCEL_RULES, type Parcel, type ParcelRule } from "../parcels";
 import type { Rng } from "../rng";
 import { cellIndex } from "../roads/field";
@@ -31,7 +32,7 @@ const ESTATE_FLOORS: [number, number] = [4, 11], BLOCK_MAX_FLOORS = 7;
 
 const LOT = {
   block: { frontageM: 20, maxDepthM: 42, minAreaM2: 220, maxAreaM2: 950 },
-  estate: { frontageM: 62, maxDepthM: 75, minAreaM2: 1_500, maxAreaM2: 6_500 },
+  estate: { frontageM: 58, maxDepthM: 75, minAreaM2: 1_500, maxAreaM2: 6_500 },
   terrace: { frontageM: 7.5, maxDepthM: 32, minAreaM2: 120, maxAreaM2: 340 },
   villa: { frontageM: 18, maxDepthM: 40, minAreaM2: 350, maxAreaM2: 950 },
   tower: { frontageM: 38, maxDepthM: 60, minAreaM2: 700, maxAreaM2: 3_200 },
@@ -62,8 +63,10 @@ const villaRule = { ...BUILDING_RULES[ZONE.suburban]!, front: [4, 7] as [number,
 const estateRule = { ...BUILDING_RULES[ZONE.resHigh]!, front: [6, 14] as [number, number], side: 4, rear: 8, width: [36, 75] as [number, number], depth: [11, 14] as [number, number] };
 const towerRule = { ...BUILDING_RULES[ZONE.cbd]!, front: [2, 6] as [number, number], side: 3, width: [22, 42] as [number, number], depth: [20, 34] as [number, number] };
 
+/** Clay tiles on most detached houses, sRGB. */
+const HOUSE_TILES = [0xa9563c, 0x9c4d36, 0xb4623f, 0x8d4a3a, 0xa85a44, 0x7d4438, 0xb86a48];
 /** Height of a storey, m. */
-const STOREY: Partial<Record<BuildingKind, number>> = { townhouse: 3.2, tenement: 3.4, apartment: 2.9, rowhouse: 2.9, house: 3, office: 3.8, retail: 4.5, industrial: 8, farm: 3 };
+const STOREY: Partial<Record<BuildingKind, number>> = { townhouse: 3.2, tenement: 3.4, apartment: 2.9, rowhouse: 2.9, house: 3, office: 3.8, retail: 4.5, industrial: 8, farm: 3, barn: 5 };
 
 /** Whether tile roofs suit the outline: only four-sided houses get a pitched one. */
 const roofFor = (r: Ring): RoofKind => (r.length === 4 ? "gable" : "flat");
@@ -117,8 +120,6 @@ function width(r: Ring): number {
 
 export function buildEuroBuildings(
   parcels: Parcel[], t: Terrain, d: DensityField, params: CityParams, rng: Rng, ot: OldTown, taken: ReadonlySet<number>,
-  /** Whether a place lies along a motorway, where no farm has its gate. */
-  byMotorway: (p: P2) => boolean,
 ): Building[] {
   const euro = params.euro as EuroParams;
   const walls = withinWalls(ot);
@@ -153,8 +154,14 @@ export function buildEuroBuildings(
       for (const ring of wings) put(ring, "tenement", u < 0.12 ? "flat" : roofFor(ring), 4 - small + Math.floor(f * 2.4), most);
       if (!wings.length) { const r = loose(villaRule); if (r) put(r, "house", "hip", 2, 3); }
     } else if (type === "estate") {
-      const ring = loose(estateRule);
-      if (ring) put(ring, "apartment", "flat", f < 0.6 ? 4 : f < 0.85 ? 5 : ESTATE_FLOORS[1], Math.min(cap, ESTATE_FLOORS[1]));
+      // Slabs one behind the other, all the same way round, with lawns between them.
+      const floors = f < 0.6 ? 4 : f < 0.88 ? 5 : ESTATE_FLOORS[1], gap = f < 0.88 ? 30 : 42;
+      const front = frontEdges(lot).find((e) => placeFacing(lot.outer, e, { ...estateRule, front: [8, 8] }, rng));
+      for (let row = 0; front && row < 4; row++) {
+        const ring = placeFacing(lot.outer, front, { ...estateRule, front: [8 + row * gap, 8 + row * gap] }, rng);
+        if (!ring) break;
+        put(ring, "apartment", "flat", floors, Math.min(cap, ESTATE_FLOORS[1]));
+      }
     } else if (type === "terrace") {
       const rows = alongStreets(lot, 9.5, false);
       for (const ring of rows) put(ring, "rowhouse", roofFor(ring), f < 0.75 ? 2 : 3, 3);
@@ -171,10 +178,12 @@ export function buildEuroBuildings(
       }
     } else {
       const rule = BUILDING_RULES[lot.zone];
-      // Farmers live in the villages; only some farms stand out in the fields.
-      if (rule?.kind === "farm" && (rng.next() < 0.7 || lot.street.some(([a, b]) => byMotorway([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])))) return;
+      if (rule?.kind === "farm") {
+        farmBuildings(lot.street[0], rng).forEach((r, i) => put(r, i ? "barn" : "farm", "gable", i ? 1 : 2, i ? 1 : 2));
+        return;
+      }
       const ring = rule ? loose(rule) : null;
-      if (rule && ring) put(ring, rule.kind, rule.kind === "farm" ? "gable" : "flat", rule.kind === "retail" && f > 0.85 ? 2 : 1, 2);
+      if (rule && ring) put(ring, rule.kind, "flat", rule.kind === "retail" && f > 0.85 ? 2 : 1, 2);
     }
   });
 
@@ -196,7 +205,7 @@ export function buildEuroBuildings(
   });
   const people = shareOut(params.population, demand, cap);
   return out.map(({ most: _m, type: _t, want: _w, ...b }, k) => ({
-    ...b, residents: people[k], heightM: b.floors * (STOREY[b.kind] ?? 3) + (b.roof === "flat" ? 1 : 0) + (b.kind === "tenement" ? 0.8 : 0),
+    ...b, ...((b.kind === "house" || b.kind === "farm") && k % 5 ? { roofHex: HOUSE_TILES[k % HOUSE_TILES.length] } : {}), residents: people[k], heightM: b.floors * (STOREY[b.kind] ?? 3) + (b.roof === "flat" ? 1 : 0) + (b.kind === "tenement" ? 0.8 : 0),
   }));
 }
 

@@ -43,6 +43,7 @@ export const FACADE_OF: Record<BuildingKind, string> = {
   retail: "facade-retail",
   industrial: "facade-industrial",
   farm: "facade-farm",
+  barn: "facade-farm",
   station: "facade-mixed",
   terminal: "facade-office",
   hangar: "facade-industrial",

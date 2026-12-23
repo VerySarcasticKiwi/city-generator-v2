@@ -12,6 +12,7 @@
 import type { City } from "../gen/types";
 import type { Building, BuildingKind } from "../gen/buildings";
 import { pointInRing } from "../gen/buildings";
+import type { Crop } from "../gen/euro/countryside";
 import type { RoadVariant } from "../gen/roads/graph";
 import { convexHull, distToSegment, ringArea, ringCentroid, type P2, type Ring } from "../gen/geom";
 import { ROAD_SPECS, type RoadClass } from "../gen/roads/classes";
@@ -35,7 +36,7 @@ const M2_PER_JOB: Partial<Record<string, number>> = { office: 25, townhall: 30, 
 
 export const BUILDING_LABEL: Record<BuildingKind, string> = {
   house: "House", apartment: "Apartment building", office: "Office building", mixed: "Shops with homes above",
-  retail: "Shop", industrial: "Industrial building", farm: "Farmhouse", townhouse: "Town house", tenement: "Town block house", rowhouse: "Terraced house", townhall: "Town hall", church: "Church",
+  retail: "Shop", industrial: "Industrial building", farm: "Farmhouse", barn: "Barn", townhouse: "Town house", tenement: "Town block house", rowhouse: "Terraced house", townhall: "Town hall", church: "Church",
   mall: "Shopping mall", garage: "Parking garage", stadium: "Stadium", arena: "Arena", theatre: "Performing arts center",
   college: "University building", dorm: "Residence hall", school: "School", hospital: "Hospital", fire: "Fire station",
   watertower: "Water tower", chapel: "Cemetery chapel", clubhouse: "Golf clubhouse", plant: "Power plant",
@@ -46,6 +47,10 @@ export const BUILDING_LABEL: Record<BuildingKind, string> = {
 const EURO_STREET: Partial<Record<RoadClass, string>> = { highway: "Motorway", ramp: "Slip road", arterial: "Main road", local: "Residential street" };
 const VARIANT_NOTE: Record<RoadVariant, string> = {
   tram: "Tram tracks in the middle", bike: "Protected bike lanes", "tram-bike": "Tram tracks and protected bike lanes", ped: "Closed to cars",
+};
+const CROP_LABEL: Record<Crop, string> = {
+  wheat: "Wheat field", barley: "Barley field", rapeseed: "Rapeseed field", maize: "Maize field", beet: "Beet field", ploughed: "Ploughed field",
+  meadow: "Meadow", pasture: "Pasture", orchard: "Orchard", allotment: "Allotment garden",
 };
 const SQUARE_NOTE = { market: "Market square", village: "Village square", town: "Town square" } as const;
 
@@ -251,6 +256,12 @@ export class Inspector {
       if ((pk.playgrounds ?? []).some((g) => mine(g.ring))) rows.push(["Playground", "Yes"]);
       if (pk.ponds.some(mine)) rows.push(["Pond", "Yes"]);
       return { kind: "park", title: name ?? "Park", subtitle: name ? "Park" : undefined, rows, outline: { ring: lot.outer, z: 0.6 } };
+    }
+    for (const f of c.fields ?? []) {
+      if (!pointInRing(p, f.rings[0]) || f.rings.slice(1).some((h) => pointInRing(p, h))) continue;
+      const wooded = (c.forest?.patches ?? []).some((w) => pointInRing(p, w.rings[0]) && !w.rings.slice(1).some((h) => pointInRing(p, h)));
+      if (wooded) break;
+      return { kind: "park", title: CROP_LABEL[f.crop], rows: [["Area", area(f.areaM2)]], outline: { ring: f.rings[0], holes: f.rings.slice(1), z: 0.6 } };
     }
     // Woods: the open country between and round everything else.
     const woods = c.forest;

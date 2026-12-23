@@ -383,7 +383,7 @@ try {
   if (!/[?&]no=cemeteries%2Cchurches\b/.test(noLink)) fail(`share link misses the unchecked landmarks: ${noLink}`); else ok("share link keeps the unchecked landmarks");
   await page.click("#landmarks .bulk button");
 
-  // European style (test version): own sliders and overlay, gone again with the other styles.
+  // European style: own sliders and overlay, gone again with the other styles.
   const styleShown = () => page.evaluate(() => ({
     sliders: document.querySelector("#sec-euro").checkVisibility(), overlay: !document.querySelector("#overlay option[value=euro]").hidden, euro: !!window.__map.city.params.euro,
   }));

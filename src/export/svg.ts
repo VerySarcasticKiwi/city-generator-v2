@@ -1,9 +1,10 @@
 /** SVG export: the whole city as a vector map, 1 unit = 1 metre, so it can be zoomed without
- * limit or opened in Illustrator or Inkscape. Layers (groups with ids): land, water, forest, lots,
+ * limit or opened in Illustrator or Inkscape. Layers (groups with ids): land, water, fields, forest, lots,
  * grounds (parks, beaches, playing fields, golf), roads (to scale, with kerbs), railway,
  * buildings, trees, bus stops and labels. */
 
 import type { City } from "../gen/types";
+import type { Crop } from "../gen/euro/countryside";
 import type { P2, Ring } from "../gen/geom";
 import { ROAD_SPECS, type RoadClass } from "../gen/roads/classes";
 import { PARCEL_FILL } from "../render/ParcelLayer";
@@ -14,7 +15,7 @@ import { waterPolygons } from "./water";
 const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
 const BUILDING: Record<string, string> = {
   house: "#c9bfae", apartment: "#a99c8a", office: "#6f7f8f", mixed: "#9a7d6a", retail: "#b8b2a6",
-  industrial: "#9aa3ab", farm: "#a3876b", station: "#8f5f4a", terminal: "#8da0b0", hangar: "#a9b1b8",
+  industrial: "#9aa3ab", farm: "#a3876b", barn: "#8f6a50", station: "#8f5f4a", terminal: "#8da0b0", hangar: "#a9b1b8",
   townhouse: "#b0715a", tenement: "#b98468", rowhouse: "#c4a084", townhall: "#a8623f", church: "#8c8578", mall: "#b5a993", garage: "#9b9890", stadium: "#a7a49c", arena: "#8e98a3", theatre: "#b09a7c", college: "#a8705c", dorm: "#b2a08c", plant: "#a9aaa8", chimney: "#9a6a5a",
   school: "#b98a5e", hospital: "#b7a3a8", fire: "#b5564a", watertower: "#9db3c4", chapel: "#8c8578", clubhouse: "#a98f6d",
 };
@@ -43,6 +44,11 @@ const ORDER: RoadClass[] = ["lane", "local", "arterial", "ramp", "highway"];
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const n1 = (v: number) => (Math.round(v * 10) / 10).toString();
 
+/** Fields by crop (European countryside). */
+const FIELD_FILL: Record<Crop, string> = {
+  wheat: "#dcc987", barley: "#cdcb91", rapeseed: "#e0d052", maize: "#82a14f", beet: "#85ab5d", ploughed: "#b0946f", meadow: "#b1cb84", pasture: "#a3bf77", orchard: "#a9c675", allotment: "#abb982",
+};
+
 export function citySVG(city: City, opts: { labels?: boolean } = {}): string {
   const { widthM: W, heightM: H } = city.bounds;
   // SVG y runs down; the city's y runs north (up).
@@ -59,6 +65,8 @@ export function citySVG(city: City, opts: { labels?: boolean } = {}): string {
   );
 
   g("water", waterPolygons(city.terrain, W, H).map((w) => `<path d="${w.rings.map((r) => d(r)).join("")}" fill="#a9cbe6" fill-rule="evenodd"/>`));
+
+  if (city.fields?.length) g("fields", city.fields.map((f) => `<path d="${f.rings.map((r) => d(r)).join("")}" fill="${FIELD_FILL[f.crop]}" fill-rule="evenodd"/>`));
 
   // Woods are drawn as areas filled with a repeating pattern of crowns: hundreds of thousands of
   // single trees would make the file too big to open.

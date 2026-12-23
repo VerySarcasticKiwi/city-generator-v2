@@ -7,6 +7,7 @@ import * as THREE from "three";
 import type { City } from "../gen/types";
 import { hillshade, shadeTerrain } from "./terrainShading";
 import { ForestLayer } from "./ForestLayer";
+import { buildFieldLayer } from "./FieldLayer";
 import { buildWaterLayer } from "./WaterLayer";
 import { buildWaterfrontLayer } from "./WaterfrontLayer";
 import { waterPolygons } from "../gen/waterOutline";
@@ -333,6 +334,7 @@ export class MapView {
     this.cityGroup.add(this.trees2d);
     const light = hillshade(t);
     this.forest = new ForestLayer(city.forest, (x, y) => light(Math.floor(x / t.cellM), Math.floor(y / t.cellM)));
+    if (city.fields?.length) this.cityGroup.add(buildFieldLayer(city.fields));
     this.cityGroup.add(this.forest.floor, this.forest.flat);
     this.solid.add(this.forest.solid);
     this.trees3d = new Map();
