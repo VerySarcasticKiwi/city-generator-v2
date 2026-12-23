@@ -7,7 +7,7 @@ import type { City } from "../gen/types";
 import type { Crop } from "../gen/euro/countryside";
 import type { P2, Ring } from "../gen/geom";
 import type { Boat } from "../gen/special/waterfront";
-import { ROAD_SPECS, type RoadClass } from "../gen/roads/classes";
+import { pavedM, specsOf, type RoadClass } from "../gen/roads/classes";
 import { PARCEL_FILL } from "../render/ParcelLayer";
 import { PATH_WIDTH_M } from "../gen/special/parks";
 import { SPECIES_COLOR } from "../render/NatureLayer";
@@ -17,7 +17,7 @@ const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
 const BUILDING: Record<string, string> = {
   house: "#c9bfae", apartment: "#a99c8a", office: "#6f7f8f", mixed: "#9a7d6a", retail: "#b8b2a6",
   industrial: "#9aa3ab", farm: "#a3876b", barn: "#8f6a50", station: "#8f5f4a", terminal: "#8da0b0", hangar: "#a9b1b8",
-  townhouse: "#b0715a", tenement: "#b98468", rowhouse: "#c4a084", townhall: "#a8623f", church: "#8c8578", mall: "#b5a993", garage: "#9b9890", stadium: "#a7a49c", arena: "#8e98a3", theatre: "#b09a7c", college: "#a8705c", dorm: "#b2a08c", plant: "#a9aaa8", chimney: "#9a6a5a",
+  townhouse: "#b0715a", tenement: "#b98468", rowhouse: "#c4a084", townhall: "#a8623f", annex: "#a98d76", castle: "#a39676", church: "#8c8578", mall: "#b5a993", garage: "#9b9890", stadium: "#a7a49c", arena: "#8e98a3", theatre: "#b09a7c", college: "#a8705c", dorm: "#b2a08c", plant: "#a9aaa8", chimney: "#9a6a5a",
   school: "#b98a5e", hospital: "#b7a3a8", fire: "#b5564a", watertower: "#9db3c4", chapel: "#8c8578", clubhouse: "#a98f6d",
 };
 /** Fills for the open ground of parks, schools, landmarks, the campus and the golf course. */
@@ -133,7 +133,14 @@ export function citySVG(city: City, opts: { labels?: boolean } = {}): string {
     const ss = (city.names?.streets ?? []).filter((s) => s.cls === cls);
     if (!ss.length) continue;
     const path = ss.map((s) => d(s.path, false)).join("");
-    const w = ROAD_SPECS[cls].pavementM;
+    // European tram streets and wide approaches are paved wider than the other main roads.
+    const broad = city.roads.euro && cls === "arterial" ? city.roads.edges.filter((e) => e.cls === cls && pavedM(e, true) > 10) : [];
+    const wide = broad.map((e) => d([e.a, e.b].map((n): P2 => [city.roads.nodes[n].x, city.roads.nodes[n].y]), false)).join("");
+    if (wide) roads.push(
+      `<path d="${wide}" fill="none" stroke="${ROAD[cls].casing}" stroke-width="${n1(pavedM(broad[0], true) + 2)}" stroke-linecap="round"/>`,
+      `<path d="${wide}" fill="none" stroke="${ROAD[cls].fill}" stroke-width="${n1(pavedM(broad[0], true))}" stroke-linecap="round"/>`,
+    );
+    const w = specsOf(city.roads)[cls].pavementM;
     roads.push(
       `<path d="${path}" fill="none" stroke="${ROAD[cls].casing}" stroke-width="${n1(w + 2)}" stroke-linecap="round" stroke-linejoin="round"/>`,
       `<path d="${path}" fill="none" stroke="${ROAD[cls].fill}" stroke-width="${n1(w)}" stroke-linecap="round" stroke-linejoin="round"/>`,

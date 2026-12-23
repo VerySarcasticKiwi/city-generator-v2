@@ -18,7 +18,7 @@ import type { Building } from "../buildings";
 import type { RoadNetwork } from "../types";
 import { Noise2D } from "../noise";
 import { ZONE } from "../zoning";
-import { ROAD_SPECS } from "../roads/classes";
+import { specsOf, widestM } from "../roads/classes";
 import { boundsOf, distToLine, distToRing, distToSegment, nearerThan, type P2, type Ring } from "../geom";
 import { pointInRing } from "../buildings";
 import { M } from "../dmath";
@@ -432,12 +432,12 @@ export function buildCityTrees(
   const onPavement = (p: P2) => {
     for (const k of edgeCells.get(key(p[0], p[1])) ?? []) {
       const e = roads.edges[k], A = roads.nodes[e.a], B = roads.nodes[e.b];
-      if (distToSegment(p, [A.x, A.y], [B.x, B.y]) < ROAD_SPECS[e.cls].pavementM / 2 + 0.5) return true;
+      if (distToSegment(p, [A.x, A.y], [B.x, B.y]) < widestM(e.cls, !!roads.euro) / 2 + 0.5) return true;
     }
     return false;
   };
   const leafy = new Set<number>([ZONE.resLow, ZONE.suburban, ZONE.resHigh, ZONE.mixed, ZONE.cbd]);
-  const offset = ROAD_SPECS.local.pavementM / 2 + 0.75; // middle of the 1.5 m verge
+  const offset = specsOf(roads).local.pavementM / 2 + (roads.euro ? 0.6 : 0.75); // middle of the verge
   for (const e of roads.edges) {
     if (e.cls !== "local" || e.bridge) continue;
     const A = roads.nodes[e.a], B = roads.nodes[e.b];

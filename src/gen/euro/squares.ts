@@ -8,7 +8,7 @@ import type { Centre } from "../density";
 import { distToSegment, ringArea, type P2, type Ring } from "../geom";
 import { insideOldTown, type OldTown } from "../oldtown";
 import type { Rng } from "../rng";
-import { ROAD_SPECS } from "../roads/classes";
+import { widestM } from "../roads/classes";
 import type { RoadGraph } from "../roads/graph";
 import { M } from "../dmath";
 import { withinWalls } from "./site";
@@ -51,7 +51,7 @@ export function siteSquares(ot: OldTown, centres: Centre[], g: RoadGraph, euro: 
     const ring = box([q.x, q.y], u, r, r * 0.8);
     const roads = g.edgesNear(q.x - 2 * r, q.y - 2 * r, q.x + 2 * r, q.y + 2 * r).map((k): [P2, P2, number] => {
       const A = g.nodes[g.edges[k].a], B = g.nodes[g.edges[k].b];
-      return [[A.x, A.y], [B.x, B.y], ROAD_SPECS[g.edges[k].cls].pavementM / 2];
+      return [[A.x, A.y], [B.x, B.y], widestM(g.edges[k].cls, true) / 2];
     });
     return { ring, roads };
   };

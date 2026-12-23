@@ -14,7 +14,7 @@ import { distToRing, distToSegment, type P2, type Ring } from "../geom";
 import { distanceTransform } from "../raster";
 import type { Rng } from "../rng";
 import { Noise2D } from "../noise";
-import { ROAD_SPECS } from "../roads/classes";
+import { EURO_SPECS } from "../roads/classes";
 import { assignElevations } from "../roads/elevation";
 import { cellIndex, isWater } from "../roads/field";
 import { filterEdges, RoadGraph, type Pt } from "../roads/graph";
@@ -34,19 +34,22 @@ export const MOTORWAY_MIN_POPULATION = 10_000;
 export const MOTORWAY_CLEAR_M = 180;
 /** Ring roads at least this far apart, m. */
 const RING_APART_M = 380;
+/** Longest bridge of a main road over an arm of a lake or of the sea, m: longer ways round are gone. */
+const LAKE_BRIDGE_M = 90, COAST_BRIDGE_M = 250;
 /** Widest angle between two neighbouring main roads out of town. */
 const GAP_RAD = (62 * Math.PI) / 180;
 
 export function buildEuroRoads(t: Terrain, d: DensityField, bounds: Bounds, params: CityParams, rng: Rng, ot: OldTown): RoadGraph {
   const euro = params.euro as EuroParams;
   const ctx: Ctx = { t, d, W: bounds.widthM, H: bounds.heightM, g: new RoadGraph(), rng, ot, hubs: [] };
+  ctx.g.euro = true;
   if (params.population >= MOTORWAY_MIN_POPULATION) addMotorway(ctx, params);
   addRadials(ctx);
   addRings(ctx, ot, euro.rings - 1);
   ringOldTown(ctx, ot);
   ctx.g = dropAlongHighways(ctx.g);
   let g = dropAlongHighways(connectCentres(ctx));
-  g = keepMainComponent(dropLongBridges(g, d.centres, longBridge(params.population)), ctx);
+  g = keepMainComponent(dropLongBridges(g, d.centres, params.water === "lake" ? LAKE_BRIDGE_M : params.water === "coast" ? COAST_BRIDGE_M : longBridge(params.population)), ctx);
   g = tidyArterialEnds(g, t, ctx.W, ctx.H, undefined, d.centres.slice(1));
   g = clearOldTown(g, ot);
   assignElevations(g, t);
@@ -138,7 +141,7 @@ function addRadials(ctx: Ctx): void {
   const headings: number[] = [];
   // By way of the villages.
   for (const s of d.centres.slice(1)) {
-    const path = relaxCurve(resample(smooth(route(t, d, main, s, W, H, { cellM: 30, maxGrade: ROAD_SPECS.arterial.maxGrade * 0.8, waterCost: 10, densityAvoid: 0 }), 2), STEP_M), 6, (q) => !isWater(t, q.x, q.y));
+    const path = relaxCurve(resample(smooth(route(t, d, main, s, W, H, { cellM: 30, maxGrade: EURO_SPECS.arterial.maxGrade * 0.8, waterCost: 10, densityAvoid: 0 }), 2), STEP_M), 6, (q) => !isWater(t, q.x, q.y));
     const last = path[Math.max(0, path.length - 4)];
     const th = M.atan2(s.y - last.y, s.x - last.x);
     growAlong(ctx, [...path, ...walkAgent(ctx, s, th, far).slice(1)], { threshold: 0, bridges: true, lateral: null });

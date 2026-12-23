@@ -8,7 +8,7 @@
 
 import * as THREE from "three";
 import type { RoadNetwork } from "../gen/types";
-import { ROAD_SPECS, type RoadClass } from "../gen/roads/classes";
+import { specsOf, type RoadClass } from "../gen/roads/classes";
 
 export interface RoadOverlayClass {
   cls: RoadClass;
@@ -139,7 +139,7 @@ export function buildRoadOverlay(net: RoadNetwork, w: number, h: number): RoadOv
   // Lowest rank first, so higher classes are drawn on top where they meet.
   const classes = overlayClassesIn(net).reverse();
   classes.forEach((c) => {
-    const halfM = ROAD_SPECS[c.cls].pavementM / 2;
+    const halfM = specsOf(net)[c.cls].pavementM / 2;
     const casing = new THREE.Mesh(
       lineGeometry(net, c.cls, halfM + 1, c.minPx / 2 + CASING_PX, Z_CASING),
       lineMaterial(CASING, 1, uMpp),
@@ -148,7 +148,7 @@ export function buildRoadOverlay(net: RoadNetwork, w: number, h: number): RoadOv
     group.add(casing);
   });
   classes.forEach((c, i) => {
-    const halfM = ROAD_SPECS[c.cls].pavementM / 2;
+    const halfM = specsOf(net)[c.cls].pavementM / 2;
     const fill = new THREE.Mesh(lineGeometry(net, c.cls, halfM, c.minPx / 2, Z_FILL0 + i * Z_STEP), lineMaterial(c.color, 1, uMpp));
     fill.renderOrder = 3 + i;
     group.add(fill);

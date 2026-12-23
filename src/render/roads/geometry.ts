@@ -12,7 +12,7 @@
 
 import type { RoadNetwork } from "../../gen/types";
 import type { RoadClass } from "../../gen/roads/classes";
-import { CLASS_RANK, CUL_DE_SAC_PAVED_RADIUS_M, ROAD_SPECS } from "../../gen/roads/classes";
+import { CLASS_RANK, CUL_DE_SAC_PAVED_RADIUS_M, EURO_TURNING_RADIUS_M, ROAD_SPECS } from "../../gen/roads/classes";
 import { isLimitedAccess } from "../../gen/roads/interchanges";
 import type { P2 } from "../../gen/geom";
 import type { RoadVariant } from "../../gen/roads/graph";
@@ -160,8 +160,8 @@ export function buildRoadGeometry(net: RoadNetwork, opts: RoadOptions = {}): Roa
       roundabout(node, c, arms, circle);
       continue;
     }
-    const hp = (a: Arm) => CROSS_SECTIONS[a.cls].halfPavement;
-    const ho = (a: Arm) => CROSS_SECTIONS[a.cls].halfOuter;
+    const hp = (a: Arm) => sectionOf(a, euro).halfPavement;
+    const ho = (a: Arm) => sectionOf(a, euro).halfOuter;
     // Corner between arm i's left kerb and arm i+1's right kerb, at offsets hi and hj.
     const corner = (i: number, hi: number, hj: number): P2 => {
       const A = arms[i], B = arms[(i + 1) % m];
@@ -212,7 +212,8 @@ export function buildRoadGeometry(net: RoadNetwork, opts: RoadOptions = {}): Roa
     // Tram tracks run on through the junction.
     if (euro) for (const [i, a] of arms.entries()) for (const b of arms.slice(i + 1)) if (isTram(a) && isTram(b)) tracks([add(c, mul(a.dir, a.setback)), c, add(c, mul(b.dir, b.setback))], z);
     // Crosswalks and stop bars where three or more streets meet.
-    if (m >= 3) {
+    // (On European side streets people cross where they like.)
+    if (m >= 3 && (!euro || arms.some((a) => a.cls === "arterial"))) {
       for (const a of arms) {
         if (isLimitedAccess(a.cls) || a.variant === "ped" || ways[a.way].lengthM < 2 * a.setback + 12) continue;
         const h = hp(a), n = left(a.dir), zM = Z_CLASS[a.cls] + Z_SURFACE.mark;
@@ -292,9 +293,9 @@ export function buildRoadGeometry(net: RoadNetwork, opts: RoadOptions = {}): Roa
     if (deg[n] !== 1) return;
     const e = net.edges.find((x) => x.a === n || x.b === n)!;
     if (e.cls !== "local") return;
-    const c: P2 = [p.x, p.y], r = CUL_DE_SAC_PAVED_RADIUS_M, z = Z_CLASS.local;
+    const c: P2 = [p.x, p.y], r = euro ? EURO_TURNING_RADIUS_M : CUL_DE_SAC_PAVED_RADIUS_M, z = Z_CLASS.local;
     const ring = (rad: number) => Array.from({ length: 33 }, (_, k) => add(c, [Math.cos((k / 32) * Math.PI * 2) * rad, Math.sin((k / 32) * Math.PI * 2) * rad] as P2));
-    const pave = ring(r), v = ring(r + 1.5), sw = ring(r + 3.3);
+    const pave = ring(r), v = ring(r + (euro ? 0.6 : 1.5)), sw = ring(r + (euro ? 2.6 : 3.3));
     for (let k = 0; k < 32; k++) {
       emit("asphalt-local", z + Z_SURFACE.junction, c, pave[k], pave[k + 1]);
       quad("verge", z + Z_SURFACE.verge, pave[k], pave[k + 1], v[k + 1], v[k]);
@@ -334,7 +335,7 @@ export function buildRoadGeometry(net: RoadNetwork, opts: RoadOptions = {}): Roa
     ring("median", zM + 0.001, 0, island - (island > 8 ? 1.6 : 0.8));
     const pavement: P2[] = Array.from({ length: N }, (_, k) => on((k / N) * 2 * Math.PI, r));
     for (const a of arms) {
-      const w = ways[a.way], h = CROSS_SECTIONS[a.cls].halfPavement, n = left(a.dir), limited = isLimitedAccess(a.cls);
+      const w = ways[a.way], h = sectionOf(a, euro).halfPavement, n = left(a.dir), limited = isLimitedAccess(a.cls);
       const s = Math.min(Math.sqrt(Math.max(1, r * r - h * h)) - 0.3, 0.48 * w.lengthM);
       a.setback = s;
       w.trim[a.atStart ? 0 : 1] = s;
@@ -351,11 +352,11 @@ export function buildRoadGeometry(net: RoadNetwork, opts: RoadOptions = {}): Roa
       }
       if (limited || !long || isTram(a)) {
         if (isTram(a)) {
-          for (const y of [3.4]) quad("tram", zM + 0.0015, at(0, y), at(s + 0.4, y), at(s + 0.4, -y), at(0, -y));
+          for (const y of [3.2]) quad("tram", zM + 0.0015, at(0, y), at(s + 0.4, y), at(s + 0.4, -y), at(0, -y));
           tracks([c, at(s + 0.4, 0)], zM + 0.002);
         }
       } else {
-        const tip = a.cls === "arterial" ? 1.5 : 0.8;
+        const tip = euro ? (h > 5 ? 1.2 : 0.7) : a.cls === "arterial" ? 1.5 : 0.8;
         // Splitter island, open where the zebra crosses.
         quad("sidewalk", zM, at(s + 1.2, tip), at(s + 3.4, tip * 0.85), at(s + 3.4, -tip * 0.85), at(s + 1.2, -tip));
         emit("sidewalk", zM, at(s + 6.8, tip * 0.7), at(s + 13, 0), at(s + 6.8, -tip * 0.7));

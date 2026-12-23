@@ -22,7 +22,7 @@ import type { Bounds } from "../types";
 import type { Rng } from "../rng";
 import { Noise2D } from "../noise";
 import { ZONE, type Zoning } from "../zoning";
-import { ROAD_SPECS, type RoadClass } from "./classes";
+import { ROAD_SPECS, specsOf, type RoadClass } from "./classes";
 import { cellIndex, heightAt, isWater, segmentWet } from "./field";
 import { RoadGraph, filterEdges, keepComponentNear, projT, segIntersect, type Pt } from "./graph";
 import { dominantAngle, extractFaces, ringCrossings } from "./faces";
@@ -63,7 +63,7 @@ const SAMPLE_M = 25;
 const STEP_M = 40;
 const MAX_GRADE = ROAD_SPECS.local.maxGrade;
 
-interface Ctx {
+export interface StreetCtx {
   t: Terrain;
   z: Zoning;
   g: RoadGraph;
@@ -102,8 +102,12 @@ export interface StreetLimits {
 }
 
 export interface StreetPattern {
-  /** Which lines of the lattice each district keeps, where not as in GRID_EVERY. */
-  every: Partial<Record<number, [number, number]>>;
+  /** Streets that come before the rest, along the parks. */
+  edges: (ctx: StreetCtx) => void;
+  /** Fills a quarter's part of an area between main roads. */
+  fill: (ctx: StreetCtx, rings: Pt[][], quarter: Quarter) => void;
+  /** Dead ends of the town's own, added once the rest is tidied up. `near`: too close to the tracks. */
+  closes: (ctx: StreetCtx, near: (p: Pt, r: number) => boolean) => void;
   /** How readily a street that comes near another joins it rather than ending in a cul-de-sac. */
   connect: number;
   /** Size of a quarter, m: the city was built out a quarter at a time, each with a street pattern
@@ -125,7 +129,7 @@ export function buildLocalStreets(
     return [x - (15 * dx) / l, y - (15 * dy) / l];
   }) : null;
   const inOld = (p: Pt) => !!core && pointInRing([p.x, p.y], core);
-  const ctx: Ctx = { t, z: zoning, g: primary, W: bounds.widthM, H: bounds.heightM, rng, params, origin: d.centres[0], centres: d.centres, blocked, inOld, noJoin: limits.noJoin ?? (() => false) };
+  const ctx: StreetCtx = { t, z: zoning, g: primary, W: bounds.widthM, H: bounds.heightM, rng, params, origin: d.centres[0], centres: d.centres, blocked, inOld, noJoin: limits.noJoin ?? (() => false) };
   const r = params.gridRegularity;
   const regions = primaryRegions(primary, bounds);
 
@@ -144,9 +148,10 @@ export function buildLocalStreets(
   // The streets along the tracks go in first, so the grid gives way to them rather than the
   // other way round.
   for (const line of limits.frontage ?? []) addFrontage(ctx, line);
+  limits.pattern?.edges(ctx);
   const quarters = limits.pattern ? layQuarters(ctx, limits.pattern, gridZones) : null;
   for (const rings of regions) {
-    if (quarters) for (const q of quarters) addLattice(ctx, rings, gridZones, wobble, limits.pattern!.every, q);
+    if (quarters) for (const q of quarters) limits.pattern!.fill(ctx, rings, q);
     else addLattice(ctx, rings, gridZones, wobble);
   }
 
@@ -166,6 +171,7 @@ export function buildLocalStreets(
   g = dropAlongHighways(settleNearMisses(ctx));
   if (limits.near) g = trimNear(g, limits.near);
   g = trimLooseArterials(g, ctx.W, ctx.H, [...d.centres, ...(limits.gates ?? [])]);
+  if (limits.pattern) limits.pattern.closes({ ...ctx, g }, limits.near ?? (() => false));
   limits.finish?.(g);
   assignElevations(g, t);
   return g;
@@ -190,11 +196,11 @@ function primaryRegions(g: RoadGraph, bounds: Bounds): Pt[][][] {
 
 /* ---------------- Grid lattice ---------------- */
 
-interface Quarter { x: number; y: number; theta: number; reach: number; holds: (p: Pt) => boolean }
+export interface Quarter { x: number; y: number; theta: number; reach: number; holds: (p: Pt) => boolean }
 
 /** Splits the map into quarters round jittered points, each lined up with the main road nearest its
  * middle, and lays a street along the seams between them. */
-function layQuarters(ctx: Ctx, pattern: StreetPattern, zones: Set<number>): Quarter[] {
+function layQuarters(ctx: StreetCtx, pattern: StreetPattern, zones: Set<number>): Quarter[] {
   const { g, rng, W, H, t, z } = ctx;
   const S = pattern.quarterM, nx = Math.ceil(W / S), ny = Math.ceil(H / S);
   const pts: { x: number; y: number; theta: number }[] = [];
@@ -241,17 +247,16 @@ function layQuarters(ctx: Ctx, pattern: StreetPattern, zones: Set<number>): Quar
   return pts.map((p, k) => ({ ...p, reach: 1.15 * S, holds: (q) => nearest(q) === k }));
 }
 
-function addLattice(ctx: Ctx, rings: Pt[][], gridZones: Set<number>, wobble: Noise2D, own?: StreetPattern["every"], quarter?: Quarter): void {
+function addLattice(ctx: StreetCtx, rings: Pt[][], gridZones: Set<number>, wobble: Noise2D): void {
   const { t, z, params } = ctx;
-  const origin = quarter ?? ctx.origin;
+  const origin = ctx.origin;
   const xs = rings.flat().map((p) => p.x), ys = rings.flat().map((p) => p.y);
-  const reach = quarter?.reach ?? Infinity;
-  const x0 = Math.max(0, Math.min(...xs), origin.x - reach), x1 = Math.min(ctx.W, Math.max(...xs), origin.x + reach);
-  const y0 = Math.max(0, Math.min(...ys), origin.y - reach), y1 = Math.min(ctx.H, Math.max(...ys), origin.y + reach);
+  const x0 = Math.max(0, Math.min(...xs)), x1 = Math.min(ctx.W, Math.max(...xs));
+  const y0 = Math.max(0, Math.min(...ys)), y1 = Math.min(ctx.H, Math.max(...ys));
   if (x1 <= x0 || y1 <= y0) return;
   if (!regionHasZone(ctx, rings, gridZones, x0, y0, x1, y1)) return;
 
-  const theta = quarter ? quarter.theta : dominantAngle(rings.length > 1 ? rings.slice(1) : rings);
+  const theta = dominantAngle(rings.length > 1 ? rings.slice(1) : rings);
   const organic = Math.max(0, 0.6 - params.gridRegularity) / 0.6;
   for (let fam = 0; fam < 2; fam++) {
     const a = theta + fam * (Math.PI / 2);
@@ -262,7 +267,7 @@ function addLattice(ctx: Ctx, rings: Pt[][], gridZones: Set<number>, wobble: Noi
     const ss = corners.map((c) => (c.x - origin.x) * dir.x + (c.y - origin.y) * dir.y);
     const sMin = Math.min(...ss) - 50, sMax = Math.max(...ss) + 50;
     for (let k = Math.ceil(Math.min(...ns) / MODULE_M); k * MODULE_M <= Math.max(...ns); k++) {
-      if (k % 8 === 0 && !own) continue; // an arterial runs here
+      if (k % 8 === 0) continue; // an arterial runs here
       const off = k * MODULE_M;
       const A = { x: origin.x + nrm.x * off + dir.x * sMin, y: origin.y + nrm.y * off + dir.y * sMin };
       const B = { x: origin.x + nrm.x * off + dir.x * sMax, y: origin.y + nrm.y * off + dir.y * sMax };
@@ -279,8 +284,7 @@ function addLattice(ctx: Ctx, rings: Pt[][], gridZones: Set<number>, wobble: Noi
         }
         addStretches(ctx, pts, dir, (p) => {
           const zone = z.zone[cellIndex(t, p.x, p.y)];
-          const every = gridZones.has(zone) ? own?.[zone] ?? GRID_EVERY[zone] : undefined;
-          if (quarter && !quarter.holds(p)) return false;
+          const every = gridZones.has(zone) ? GRID_EVERY[zone] : undefined;
           return !!every && ((k % every[fam]) + every[fam]) % every[fam] === 0;
         });
       }
@@ -288,7 +292,7 @@ function addLattice(ctx: Ctx, rings: Pt[][], gridZones: Set<number>, wobble: Noi
   }
 }
 
-function regionHasZone(ctx: Ctx, rings: Pt[][], zones: Set<number>, x0: number, y0: number, x1: number, y1: number): boolean {
+function regionHasZone(ctx: StreetCtx, rings: Pt[][], zones: Set<number>, x0: number, y0: number, x1: number, y1: number): boolean {
   const step = 60;
   for (let y = y0 + step / 2; y < y1; y += step) {
     for (let x = x0 + step / 2; x < x1; x += step) {
@@ -301,7 +305,7 @@ function regionHasZone(ctx: Ctx, rings: Pt[][], zones: Set<number>, x0: number, 
 /** Keeps runs of sample points that are allowed (zone, land, near no parallel road, gentle) and
  * adds them as streets in steps of about 50 m. Crossing another road is fine; running alongside
  * one closer than the minimum gap is not. */
-function addStretches(ctx: Ctx, pts: Pt[], dir: Pt, zoneOk: (p: Pt) => boolean): void {
+export function addStretches(ctx: StreetCtx, pts: Pt[], dir: Pt, zoneOk: (p: Pt) => boolean): void {
   let run: Pt[] = [];
   const flush = () => {
     if (run.length >= 3) {
@@ -324,7 +328,7 @@ function addStretches(ctx: Ctx, pts: Pt[], dir: Pt, zoneOk: (p: Pt) => boolean):
 }
 
 /** Adds a local street segment unless it would cross a highway, water, the railway or an airfield. */
-function addLocal(ctx: Ctx, a: Pt, b: Pt): number[] | null {
+export function addLocal(ctx: StreetCtx, a: Pt, b: Pt, cls: RoadClass = "local"): number[] | null {
   if (ctx.inOld(a) || ctx.inOld(b) || ctx.inOld({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })) return null;
   if (segmentWet(ctx.t, a, b) || crossesHighway(ctx.g, a, b) || ctx.blocked(a, b)) return null;
   // Ends snap onto nearby nodes, which can move them across the tracks where the line bends.
@@ -332,7 +336,7 @@ function addLocal(ctx: Ctx, a: Pt, b: Pt): number[] | null {
   if (ctx.blocked(sa, sb) || ctx.noJoin(sa) || ctx.noJoin(sb)) return null;
   // Nor may it join a highway or a ramp: they have no driveways or side streets.
   if (onLimitedAccess(ctx.g, sa) || onLimitedAccess(ctx.g, sb)) return null;
-  return ctx.g.addSegment(a, b, "local");
+  return ctx.g.addSegment(a, b, cls);
 }
 
 function onLimitedAccess(g: RoadGraph, p: Pt): boolean {
@@ -353,7 +357,7 @@ function crossesHighway(g: RoadGraph, a: Pt, b: Pt): boolean {
 }
 
 /** True if a road running within 45° of `dir` (or as set by `cos`) passes within `within` of p. */
-function nearParallelRoad(g: RoadGraph, p: Pt, dir: Pt, within: number, cos = Math.SQRT1_2): boolean {
+export function nearParallelRoad(g: RoadGraph, p: Pt, dir: Pt, within: number, cos = Math.SQRT1_2): boolean {
   for (const e of g.edgesNear(p.x - within, p.y - within, p.x + within, p.y + within)) {
     const ed = g.edges[e];
     const A = g.nodes[ed.a], B = g.nodes[ed.b];
@@ -391,7 +395,7 @@ interface Agent {
   depth: number;
 }
 
-function growSuburbs(ctx: Ctx, zones: number[], pConnect: number): void {
+function growSuburbs(ctx: StreetCtx, zones: number[], pConnect: number): void {
   const { g, t, z, rng } = ctx;
   const drift = new Noise2D(rng);
   const zoneOk = (p: Pt) => p.x > 0 && p.y > 0 && p.x < ctx.W && p.y < ctx.H && zones.includes(z.zone[cellIndex(t, p.x, p.y)]) && !isWater(t, p.x, p.y);
@@ -440,7 +444,7 @@ const POCKET_ZONES: number[] = [ZONE.mixed, ZONE.resHigh, ZONE.resLow, ZONE.subu
 /** A mixed pocket behind a railway yard or a highway may have too little of any one district for
  * its grid or its curving streets to start. Whatever of it is still far from a street gets some
  * grown in, across all the districts there, instead of being given up as open country. */
-function growPockets(ctx: Ctx, pConnect: number): void {
+function growPockets(ctx: StreetCtx, pConnect: number): void {
   const { t, z, rng } = ctx;
   const drift = new Noise2D(rng);
   const zoneOk = (p: Pt) => p.x > 0 && p.y > 0 && p.x < ctx.W && p.y < ctx.H && !ctx.inOld(p) && POCKET_ZONES.includes(z.zone[cellIndex(t, p.x, p.y)]) && !isWater(t, p.x, p.y);
@@ -457,7 +461,7 @@ const VOID_M = 110;
 
 /** One new street start per unserved pocket: from the nearest point on an existing street, heading
  * into the pocket. Pockets closer than 300 m to a start already chosen wait for the next round. */
-function voidSeeds(ctx: Ctx, zoneOk: (p: Pt) => boolean): Agent[] {
+function voidSeeds(ctx: StreetCtx, zoneOk: (p: Pt) => boolean): Agent[] {
   const { g, rng } = ctx;
   const C = 40;
   const cols = Math.ceil(ctx.W / C), rows = Math.ceil(ctx.H / C);
@@ -502,7 +506,7 @@ function voidSeeds(ctx: Ctx, zoneOk: (p: Pt) => boolean): Agent[] {
   return out;
 }
 
-function runAgents(ctx: Ctx, queue: Agent[], zoneOk: (p: Pt) => boolean, drift: Noise2D, pConnect: number, budget: { left: number }): void {
+function runAgents(ctx: StreetCtx, queue: Agent[], zoneOk: (p: Pt) => boolean, drift: Noise2D, pConnect: number, budget: { left: number }): void {
   const { g, t, rng } = ctx;
   while (queue.length && budget.left > 0) {
     const a = queue.shift()!;
@@ -563,7 +567,7 @@ const FRONTAGE_ZONES = new Set<number>([ZONE.cbd, ZONE.mixed, ZONE.resHigh, ZONE
 /** Lays a street along one side of the tracks wherever the land beside them is built up, on dry
  * ground, gentle enough, and not already served by a parallel arterial. Grid streets laid later
  * stop short of the tracks; `joinDangles` carries them onto this one. */
-function addFrontage(ctx: Ctx, line: Pt[]): void {
+export function addFrontage(ctx: StreetCtx, line: Pt[]): void {
   const { t, z } = ctx;
   let run: Pt[] = [];
   const flush = () => {
@@ -624,7 +628,7 @@ const BUILT = new Set<number>([ZONE.cbd, ZONE.mixed, ZONE.resHigh, ZONE.resLow, 
  * lots in `buildBlocks`, but only where the district reaches. Dead-end streets there with park,
  * farmland or water on both sides would stay empty, so they are trimmed back from their ends.
  * Streets on a loop are never touched. */
-function pruneOpenCountry(g: RoadGraph, ctx: Ctx): RoadGraph {
+function pruneOpenCountry(g: RoadGraph, ctx: StreetCtx): RoadGraph {
   const halfOut = new Map<number, number>();
   const key = (a: number, b: number) => (a < b ? a * 4_000_000 + b : b * 4_000_000 + a);
   for (const f of extractFaces(g)) {
@@ -666,7 +670,7 @@ function pruneOpenCountry(g: RoadGraph, ctx: Ctx): RoadGraph {
 }
 
 /** Extends local dead ends straight ahead by up to 70 m to meet a nearby street (never a highway). */
-function joinDangles(ctx: Ctx): void {
+function joinDangles(ctx: StreetCtx): void {
   const { g } = ctx;
   const n0 = g.nodes.length;
   for (let v = 0; v < n0; v++) {
@@ -691,7 +695,7 @@ function joinDangles(ctx: Ctx): void {
 /** Joins dead ends that stop side by side at the edge of town with a street across them, where they
  * are no more than LINK_M apart: a European town ends in a street, not in a comb of cul-de-sacs. */
 const LINK_M = 150;
-function linkEnds(ctx: Ctx): void {
+function linkEnds(ctx: StreetCtx): void {
   const { g } = ctx;
   const ends: number[] = [];
   g.nodes.forEach((_, v) => { if (g.degree(v) === 1 && g.edges[g.adj[v][0]].cls === "local") ends.push(v); });
@@ -738,7 +742,7 @@ const SNAP_NEAR_M = 4;
  * of another reads as a drawing error, not a cul-de-sac. Each is joined to the street it nearly
  * meets when that street lies ahead, or else cut back an edge at a time until its turning circle
  * stands clear. */
-function settleNearMisses(ctx: Ctx): RoadGraph {
+function settleNearMisses(ctx: StreetCtx): RoadGraph {
   const g = ctx.g;
   const drop = new Set<number>();
   const near = (v: number, own: number) => {
@@ -755,7 +759,7 @@ function settleNearMisses(ctx: Ctx): RoadGraph {
       const u = Math.min(1, Math.max(0, projT(A, B, P)));
       const q = { x: A.x + u * (B.x - A.x), y: A.y + u * (B.y - A.y) };
       const d = M.hypot(q.x - P.x, q.y - P.y);
-      const lim = ROAD_SPECS[f.cls].pavementM / 2 + ROAD_SPECS[g.edges[own].cls].pavementM / 2 + NEAR_MISS_M;
+      const lim = specsOf(g)[f.cls].pavementM / 2 + specsOf(g)[g.edges[own].cls].pavementM / 2 + NEAR_MISS_M;
       if (d < lim && (!best || d < best.d)) best = { q, d, k };
     }
     return best;

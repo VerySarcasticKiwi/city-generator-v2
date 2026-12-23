@@ -67,6 +67,33 @@ describe.each(cities)("European city: %s", (_, c) => {
     }
   });
 
+  it("fills the blocks of the old town up", () => {
+    const [cx, cy] = ot.centre, near = (r: P2[]) => { const [x, y] = ringCentroid(r); return Math.hypot(x - cx, y - cy) < 200 && pointInRing([x, y], walls); };
+    const lots = c.parcels.filter((p) => p.zone === ZONE.mixed && near(p.outer));
+    const built = c.buildings.filter((b) => near(b.outer)).reduce((s, b) => s + b.footprintM2, 0);
+    expect(built / lots.reduce((s, p) => s + p.areaM2, 0)).toBeGreaterThan(0.45);
+  });
+
+  it("has some dead ends, and few crossroads outside the old town", () => {
+    const ways = new Uint8Array(N.length);
+    for (const e of c.roads.edges) if (e.cls !== "highway" && e.cls !== "ramp") { ways[e.a]++; ways[e.b]++; }
+    const outside = N.map((q) => !pointInRing([q.x, q.y], ot.outline));
+    const count = (f: (n: number) => boolean) => ways.reduce((s, n, i) => s + (outside[i] && f(n) ? 1 : 0), 0);
+    const all = count((n) => n === 1 || n >= 3);
+    expect(count((n) => n === 1) / all).toBeGreaterThan(0.12);
+    expect(count((n) => n === 1) / all).toBeLessThan(0.32);
+    expect(count((n) => n >= 4) / all).toBeLessThan(0.15);
+  });
+
+  it("has homes of a usual size, few of them above three floors", () => {
+    const homes = c.buildings.filter((b) => b.residents > 0);
+    expect(homes.filter((b) => b.floors >= 4).length / homes.length).toBeLessThan(0.33);
+    const houses = homes.filter((b) => b.kind === "house" || b.kind === "rowhouse");
+    const each = houses.reduce((s, b) => s + b.residents, 0) / houses.length;
+    expect(each).toBeGreaterThan(1.9);
+    expect(each).toBeLessThan(3.2);
+  });
+
   it("houses everybody", () => {
     const housed = c.buildings.reduce((s, b) => s + b.residents, 0);
     expect(Math.abs(housed - c.params.population) / c.params.population).toBeLessThan(0.02);
@@ -116,7 +143,8 @@ describe("European cities", () => {
     const c = generateCity(euro({ seed: 100, population: 40_000, areaKm2: 20, euro: { trams: 0, roundabouts: 0, bikeLanes: 0, pedestrian: 0, business: 0, squares: 1, villages: 0, woods: 0, coreFloors: 3, greenBelt: 0 } }));
     expect(c.trams?.routes ?? []).toEqual([]);
     expect(c.roundabouts).toEqual([]);
-    expect(c.roads.edges.filter((e) => e.variant)).toEqual([]);
+    // The wide road in from the motorway belongs to the city's size, not to a slider.
+    expect(c.roads.edges.filter((e) => e.variant && e.variant !== "wide")).toEqual([]);
     expect(c.density.business ?? null).toBeNull();
     expect(c.squares).toHaveLength(1);
     expect(c.density.villages).toEqual([]);
@@ -145,6 +173,16 @@ describe("European cities", () => {
     const c = generateCity(euro({ seed: 103, population: 8_000, areaKm2: 9, euro: { coreFloors: 8 } }));
     const old = c.buildings.filter((b) => b.kind === "townhouse").map((b) => b.floors);
     expect(Math.max(...old)).toBeGreaterThan(5);
+  });
+
+  it("may do without a ring road in a small town, with the main roads still joined up", () => {
+    const small = [1, 2, 3, 4, 5, 6].map((seed) => euro({ seed, population: 6_000, areaKm2: 6, water: "none" }));
+    const p = small.find((q) => generateCity(q, { until: "primary-roads" }).oldTown!.ringless)!;
+    expect(p).toBeDefined();
+    const c = generateCity(p), ring = c.oldTown!.outline;
+    const along = c.roads.edges.filter((e) => [e.a, e.b].every((v) => ring.some((q, i) => distToSegment([c.roads.nodes[v].x, c.roads.nodes[v].y], q, ring[(i + 1) % ring.length]) < 12)));
+    expect(along.filter((e) => e.cls === "local").length).toBeGreaterThan(0);
+    expect(auditCity(c)).toEqual([]);
   });
 
   it("give a small town by a lake a harbour, not a container port", () => {

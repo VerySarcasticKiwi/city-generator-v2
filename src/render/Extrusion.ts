@@ -33,6 +33,8 @@ const WALL: Record<BuildingKind, number[]> = {
   tenement: [0xe6d6b8, 0xd9bf98, 0xc98f74, 0xe9e1cd, 0xcdb79a, 0xb9785f, 0xdcd3c0, 0xe3c7a4],
   rowhouse: [0xefe8d8, 0xe6dcc6, 0xc99a80, 0xf2eee4, 0xd8c7ab],
   townhall: [0xc98f6c, 0xb97a5a],
+  annex: [0xc9b79a, 0xb59a7c, 0xa8806a, 0xd6c8ae],
+  castle: [0xcbbfa6, 0xbdb096, 0xd5cab3],
   church: [0xcfc6b4, 0xc2b9a6],
   mall: [0xe3d8c6, 0xd8ccb8, 0xe9e1d3],
   garage: [0xc9c6c0, 0xbfbcb5],
@@ -60,7 +62,7 @@ const PITCHED_ROOF = [0x6b4a3a, 0x5a5f66, 0x7a3b2e, 0x3f4a56, 0x7c6a5a];
 const TILE_ROOF = [0xa9563c, 0xb4623f, 0x9c4d36, 0xa85a44, 0xb86a48];
 const SLATE_ROOF = [0x4f5963];
 /** Kinds with the steep roofs of old towns. */
-const OLD_ROOF = new Set<BuildingKind>(["townhouse", "church", "townhall"]);
+const OLD_ROOF = new Set<BuildingKind>(["townhouse", "church", "townhall", "castle"]);
 const MANSARD = new Set<BuildingKind>(["townhouse", "tenement", "rowhouse"]);
 const FLAT_ROOF = [0x9da3a8, 0xa8adb1, 0x8f969c];
 const METAL_ROOF = [0x8d959c, 0x7f8a92, 0x9aa1a6];
@@ -245,7 +247,7 @@ export function buildExtrusionGeometry(buildings: Building[], bases?: { z: Float
         uv: [((p[0] - e0[0]) * ux + (p[1] - e0[1]) * uy) / sw, Math.hypot(-(p[0] - e0[0]) * uy + (p[1] - e0[1]) * ux, z - h) / sh],
       });
     };
-    c.setHex(((b.kind === "house" || b.kind === "farm") && b.roofHex) || pick(b.kind === "church" ? SLATE_ROOF : b.kind === "townhouse" || b.kind === "tenement" || b.kind === "rowhouse" || b.kind === "townhall" || b.kind === "barn" ? TILE_ROOF : PITCHED_ROOF, i * 7 + 3), THREE.SRGBColorSpace);
+    c.setHex(((b.kind === "house" || b.kind === "farm") && b.roofHex) || pick(b.kind === "church" ? SLATE_ROOF : b.kind === "townhouse" || b.kind === "tenement" || b.kind === "rowhouse" || b.kind === "townhall" || b.kind === "barn" || b.kind === "annex" || b.kind === "castle" ? TILE_ROOF : PITCHED_ROOF, i * 7 + 3), THREE.SRGBColorSpace);
     const fAB = face(A, B), fCD = face(C, D);
     quad(roofMat, fAB(A, h), fAB(B, h), fAB(r1, top), fAB(r0, top), c);
     quad(roofMat, fCD(C, h), fCD(D, h), fCD(r0, top), fCD(r1, top), c);

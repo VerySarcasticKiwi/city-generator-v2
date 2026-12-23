@@ -5,7 +5,10 @@
  *  - Protected bike lanes run along main roads in the built-up area, between kerb and pavement.
  *  - Old-town lanes nearest the market square are closed to cars.
  *
- * All of it is a mark on the streets (`RoadEdge.variant`): the streets keep their width. */
+ *  - The busiest ways in from the motorway have two lanes each way as far as the ring road.
+ *
+ * All of it is a mark on the streets (`RoadEdge.variant`): the land they take stays the same, only
+ * how much of it is paved differs (`pavedM`). */
 
 import type { City } from "../types";
 import type { P2 } from "../geom";
@@ -13,6 +16,7 @@ import { MinHeap } from "../heap";
 import { insideOldTown } from "../oldtown";
 import { Noise2D } from "../noise";
 import type { Rng } from "../rng";
+import { EURO_MAIN_PAVED_M } from "../roads/classes";
 import type { RoadEdge } from "../roads/graph";
 import type { BusStop, Buses } from "../special/buses";
 import { M } from "../dmath";
@@ -24,6 +28,7 @@ export const TRAM_STOP_SPACING_M = 420;
 
 export function dressStreets(city: City, rng: Rng): Buses {
   const trams = planTrams(city, rng);
+  wideApproaches(city);
   bikeLanes(city, rng);
   walkingStreets(city);
   return trams;
@@ -62,7 +67,7 @@ function planTrams(city: City, rng: Rng): Buses {
   // The hub: where the ring road meets a main road, nearest the station if there is one.
   const st = city.transport.rail?.station?.plaza;
   const goal: P2 = st ? [st.reduce((s, p) => s + p[0], 0) / st.length, st.reduce((s, p) => s + p[1], 0) / st.length] : [ot.centre[0], ot.centre[1]];
-  const onRing = (n: number) => { const r = M.hypot(nodes[n].x - ot.centre[0], nodes[n].y - ot.centre[1]); return r < 1.5 * ot.radiusM; };
+  const onRing = (n: number) => nearRing(ot, nodes[n].x, nodes[n].y);
   let hub = -1, hd = Infinity;
   nodes.forEach((q, n) => { if (adj[n].length >= 3 && onRing(n)) { const v = M.hypot(q.x - goal[0], q.y - goal[1]); if (v < hd) { hd = v; hub = n; } } });
   if (hub < 0) return none;
@@ -124,7 +129,7 @@ function planTrams(city: City, rng: Rng): Buses {
           if (own[own.length - 1] !== shared) own.push(shared);
         } else {
           own.push(stops.length);
-          stops.push({ x: spot.x, y: spot.y, angle: spot.angle, offsetM: 3.4, routes: [number], shelter: true, name: stopName(city, spot.x, spot.y) });
+          stops.push({ x: spot.x, y: spot.y, angle: spot.angle, offsetM: EURO_MAIN_PAVED_M.tram / 2 + 0.1, routes: [number], shelter: true, name: stopName(city, spot.x, spot.y) });
         }
         break;
       }
@@ -192,11 +197,47 @@ function runs(city: City, cls: RoadEdge["cls"], ok: (e: RoadEdge) => boolean): {
   return out;
 }
 
+/** Smallest city whose main way in from the motorway has two lanes each way. */
+export const WIDE_MIN_POPULATION = 40_000;
+
+/** Two lanes each way from the motorway to the ring road round the old town: only the way in from
+ * the nearest exit, and in a city of twice the size from the next one too. Tram streets stay as they
+ * are. */
+function wideApproaches(city: City): void {
+  const { nodes, edges } = city.roads, ot = city.oldTown!;
+  const most = Math.floor(city.params.population / WIDE_MIN_POPULATION);
+  if (most < 1) return;
+  const adj: number[][] = nodes.map(() => []);
+  edges.forEach((e, k) => { if (e.cls === "arterial") { adj[e.a].push(k); adj[e.b].push(k); } });
+  const dist = new Float64Array(nodes.length).fill(Infinity), prev = new Int32Array(nodes.length).fill(-1);
+  const heap = new MinHeap();
+  nodes.forEach((q, n) => { if (adj[n].length && nearRing(ot, q.x, q.y)) { dist[n] = 0; heap.push(n, 0); } });
+  while (heap.size) {
+    const v = heap.pop()!;
+    for (const k of adj[v]) {
+      const e = edges[k], u = e.a === v ? e.b : e.a, c = dist[v] + M.hypot(nodes[e.a].x - nodes[e.b].x, nodes[e.a].y - nodes[e.b].y);
+      if (c < dist[u] - 1e-9) { dist[u] = c; prev[u] = k; heap.push(u, c); }
+    }
+  }
+  const exits = city.interchanges.map((x) => {
+    let at = -1, bd = 60;
+    nodes.forEach((q, n) => { const v = M.hypot(q.x - x.x, q.y - x.y); if (adj[n].length && dist[n] < Infinity && v < bd) { bd = v; at = n; } });
+    return at;
+  }).filter((n) => n >= 0).sort((a, b) => dist[a] - dist[b] || a - b);
+  for (const n of exits.slice(0, most)) for (let v = n; prev[v] >= 0; ) {
+    const e = edges[prev[v]];
+    if (!e.variant) e.variant = "wide";
+    v = e.a === v ? e.b : e.a;
+  }
+}
+
+const nearRing = (ot: NonNullable<City["oldTown"]>, x: number, y: number): boolean => M.hypot(x - ot.centre[0], y - ot.centre[1]) < 1.5 * ot.radiusM;
+
 function bikeLanes(city: City, rng: Rng): void {
   const share = city.params.euro!.bikeLanes;
   const { edges } = city.roads;
   // Whole streets in the built-up area, those nearer the centre first.
-  const list = runs(city, "arterial", () => true).map((r) => ({ ...r, f: farOut(city.density, r.x, r.y) })).filter((r) => r.f < 1.02);
+  const list = runs(city, "arterial", () => true).map((r) => ({ ...r, f: farOut(city.density, r.x, r.y) })).filter((r) => r.f < 1.02 && r.ks.every((k) => edges[k].variant !== "wide"));
   // One side of the city is further along with them than another, but a street is not left in pieces.
   const lean = new Noise2D(rng);
   for (const r of list) r.f += 0.35 * lean.noise(r.x / 1500, r.y / 1500);

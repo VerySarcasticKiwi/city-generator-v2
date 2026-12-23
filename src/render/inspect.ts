@@ -15,7 +15,7 @@ import { pointInRing } from "../gen/buildings";
 import type { Crop } from "../gen/euro/countryside";
 import type { RoadVariant } from "../gen/roads/graph";
 import { convexHull, distToSegment, ringArea, ringCentroid, type P2, type Ring } from "../gen/geom";
-import { ROAD_SPECS, type RoadClass } from "../gen/roads/classes";
+import { pavedM, specsOf, type RoadClass } from "../gen/roads/classes";
 import { ZONE, ZONE_LABELS, zoneLabel, type ZoneId } from "../gen/zoning";
 import type { LandmarkKind } from "../gen/special/landmarks";
 
@@ -36,7 +36,7 @@ const M2_PER_JOB: Partial<Record<string, number>> = { office: 25, townhall: 30, 
 
 export const BUILDING_LABEL: Record<BuildingKind, string> = {
   house: "House", apartment: "Apartment building", office: "Office building", mixed: "Shops with homes above",
-  retail: "Shop", industrial: "Industrial building", farm: "Farmhouse", barn: "Barn", townhouse: "Town house", tenement: "Town block house", rowhouse: "Terraced house", townhall: "Town hall", church: "Church",
+  retail: "Shop", industrial: "Industrial building", farm: "Farmhouse", barn: "Barn", townhouse: "Town house", tenement: "Town block house", rowhouse: "Terraced house", townhall: "Town hall", annex: "Yard building", castle: "Castle", church: "Church",
   mall: "Shopping mall", garage: "Parking garage", stadium: "Stadium", arena: "Arena", theatre: "Performing arts center",
   college: "University building", dorm: "Residence hall", school: "School", hospital: "Hospital", fire: "Fire station",
   watertower: "Water tower", chapel: "Cemetery chapel", clubhouse: "Golf clubhouse", plant: "Power plant",
@@ -47,6 +47,7 @@ export const BUILDING_LABEL: Record<BuildingKind, string> = {
 const EURO_STREET: Partial<Record<RoadClass, string>> = { highway: "Motorway", ramp: "Slip road", arterial: "Main road", local: "Residential street" };
 const VARIANT_NOTE: Record<RoadVariant, string> = {
   tram: "Tram tracks in the middle", bike: "Protected bike lanes", "tram-bike": "Tram tracks and protected bike lanes", ped: "Closed to cars",
+  wide: "Two lanes each way",
 };
 const CROP_LABEL: Record<Crop, string> = {
   wheat: "Wheat field", barley: "Barley field", rapeseed: "Rapeseed field", maize: "Maize field", beet: "Beet field", ploughed: "Ploughed field",
@@ -89,7 +90,7 @@ export class Inspector {
     });
     city.roads.edges.forEach((e, k) => {
       const A = city.roads.nodes[e.a], B = city.roads.nodes[e.b];
-      const pad = ROAD_SPECS[e.cls].pavementM / 2 + 2;
+      const pad = pavedM(e, !!city.params.euro) / 2 + 2;
       this.add(this.eCells, Math.min(A.x, B.x) - pad, Math.min(A.y, B.y) - pad, Math.max(A.x, B.x) + pad, Math.max(A.y, B.y) + pad, k);
     });
   }
@@ -162,13 +163,14 @@ export class Inspector {
     for (const k of this.near(this.eCells, p[0], p[1])) {
       const e = c.roads.edges[k], A = c.roads.nodes[e.a], B = c.roads.nodes[e.b];
       const d = distToSegment(p, [A.x, A.y], [B.x, B.y]);
-      if (d <= ROAD_SPECS[e.cls].pavementM / 2 + 1 && d < bestD) { bestD = d; bestE = k; }
+      if (d <= pavedM(e, !!c.params.euro) / 2 + 1 && d < bestD) { bestD = d; bestE = k; }
     }
     for (const st of c.trams?.stops ?? []) {
       const ux = Math.cos(st.angle), uy = Math.sin(st.angle);
       const along = (p[0] - st.x) * ux + (p[1] - st.y) * uy, across = (p[0] - st.x) * -uy + (p[1] - st.y) * ux;
-      if (Math.abs(along) > 15 || Math.abs(across) > 6.2) continue;
-      const ring = [[-15, -6.2], [15, -6.2], [15, 6.2], [-15, 6.2]].map(([a, b]): P2 => [st.x + ux * a - uy * b, st.y + uy * a + ux * b]);
+      if (Math.abs(along) > 15 || Math.abs(across) > st.offsetM + 2.6) continue;
+      const w = st.offsetM + 2.6;
+      const ring = [[-15, -w], [15, -w], [15, w], [-15, w]].map(([a, b]): P2 => [st.x + ux * a - uy * b, st.y + uy * a + ux * b]);
       return { kind: "landmark", title: st.name, subtitle: "Tram stop", rows: [[st.routes.length > 1 ? "Lines" : "Line", st.routes.map((n) => { const r = c.trams!.routes.find((q) => q.number === n); return r ? `${n} (${r.name})` : String(n); }).join(", ")]], outline: { ring, z: 0.9 } };
     }
     for (const sq of c.squares ?? []) {
@@ -315,7 +317,7 @@ export class Inspector {
 
   private street(k: number): InspectInfo {
     const c = this.city, e = c.roads.edges[k], A = c.roads.nodes[e.a], B = c.roads.nodes[e.b];
-    const spec = ROAD_SPECS[e.cls];
+    const spec = specsOf(c.roads)[e.cls];
     const mid: P2 = [(A.x + B.x) / 2, (A.y + B.y) / 2];
     const named = this.namedStreetAt(mid, e.cls);
     const rows: [string, string][] = [];
@@ -331,7 +333,7 @@ export class Inspector {
     }
     rows.push(["Rank", `${ROAD_RANK.indexOf(e.cls) + 1} of ${ROAD_RANK.length} (${RANK_NOTE[e.cls]})`]);
     if (!euro) rows.push(["Lanes", String(spec.lanes)]);
-    rows.push(["Pavement", metres(spec.pavementM)]);
+    rows.push(["Pavement", metres(pavedM(e, euro))]);
     rows.push(["Right-of-way", metres(spec.rightOfWayM)]);
     if (named) rows.push(["Length", length(named.lengthM)]);
     if (named?.shield) rows.push(["Route", named.shield.kind === "motorway" ? `Motorway ${named.shield.ref}` : `${named.shield.kind === "interstate" ? "Interstate" : "US"} ${named.shield.ref}`]);

@@ -14,7 +14,7 @@ import { heightAt, isWater, waterSurfaceAt } from "../gen/roads/field";
 import { zFor } from "../gen/roads/graph";
 import { WATER } from "../gen/terrain";
 import type { City } from "../gen/types";
-import { CROSS_SECTIONS } from "./roads/crossSections";
+import { sectionOf } from "./roads/crossSections";
 
 /** Finer than the terrain where the map is small enough to afford it. */
 const FINE_BELOW_CELLS = 110_000;
@@ -170,7 +170,7 @@ export function buildSurface(city: Pick<City, "terrain" | "bounds" | "roads" | "
   const { nodes, edges } = city.roads;
   for (const e of edges) {
     const A = nodes[e.a], B = nodes[e.b], za = zFor(A, e.cls), zb = zFor(B, e.cls);
-    const half = CROSS_SECTIONS[e.cls].halfOuter + spare;
+    const half = sectionOf(e, !!city.roads.euro).halfOuter + spare;
     if (!e.bridge) { claims.strip([A.x, A.y], [B.x, B.y], za, zb, half, slopeMax(e.cls)); continue; }
     // A bridge's edges reach on over land: where the road is near the ground there, it lies on it.
     const n = Math.max(1, Math.ceil(Math.hypot(B.x - A.x, B.y - A.y) / 10));

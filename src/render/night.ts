@@ -14,7 +14,7 @@ import * as THREE from "three";
 import { pointInRing } from "../gen/buildings";
 import type { City } from "../gen/types";
 import type { P2, Ring } from "../gen/geom";
-import { ROAD_SPECS, type RoadClass } from "../gen/roads/classes";
+import { widestM, type RoadClass } from "../gen/roads/classes";
 
 export interface Light {
   x: number;
@@ -76,7 +76,7 @@ export function nightLights(city: City): Light[] {
 
   for (const s of city.names?.streets ?? []) {
     const L = STREET_LIGHTING[s.cls];
-    const side = ROAD_SPECS[s.cls].pavementM / 2 - 0.5;
+    const side = widestM(s.cls, !!city.roads.euro) / 2 - 0.5;
     // Start half a step in so lights at the ends of joined streets do not double up.
     let k = 0;
     walk(s.path, L.spacingM, L.spacingM / 2, (p, dir) => {

@@ -8,7 +8,7 @@ import { insideOldTown, type OldTown } from "../oldtown";
 import type { Rng } from "../rng";
 import { segIntersect, type Pt, type RoadGraph } from "../roads/graph";
 import { heightAt, isWater, segmentWet } from "../roads/field";
-import { ROAD_SPECS } from "../roads/classes";
+import { EURO_SPECS } from "../roads/classes";
 import type { PortResult } from "../special/port";
 import type { RailPoint } from "../special/rail";
 import type { Boat } from "../special/waterfront";
@@ -81,7 +81,7 @@ export function buildHarbour(
     if (rail.some((p) => M.hypot(p.x - c[0], p.y - c[1]) < R)) return false;
     // Clear of every road already laid, the bridges over its water too.
     for (const k of g.edgesNear(c[0] - R - 60, c[1] - R - 60, c[0] + R + 60, c[1] + R + 60)) {
-      const e = g.edges[k], a = g.nodes[e.a], b = g.nodes[e.b], clear = ROAD_SPECS[e.cls].rightOfWayM / 2 + 6;
+      const e = g.edges[k], a = g.nodes[e.a], b = g.nodes[e.b], clear = EURO_SPECS[e.cls].rightOfWayM / 2 + 6;
       for (let s = -L / 2; s <= L / 2 + 1; s += L / 8) for (const q of [-depth, -depth / 2, 0, basin / 2, basin]) if (distToSegment(at(s, q), [a.x, a.y], [b.x, b.y]) < clear) return false;
     }
     return true;

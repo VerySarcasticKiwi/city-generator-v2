@@ -8,7 +8,7 @@ import { zFor } from "../gen/roads/graph";
 import { RAIL_GAUGE_M, type Rail } from "../gen/special/rail";
 import { OVERPASS_M } from "../gen/roads/elevation";
 import type { RoadNetwork } from "../gen/types";
-import { CROSS_SECTIONS } from "./roads/crossSections";
+import { sectionOf } from "./roads/crossSections";
 import type { RoadOptions, Span, Way } from "./roads/geometry";
 import type { Surface } from "./surface";
 
@@ -105,7 +105,7 @@ export class RoadLevels {
     if (!this.decks) {
       this.decks = new Map();
       for (const [w, p] of this.profiles) for (const span of p.spans) {
-        const half = CROSS_SECTIONS[w.cls].halfOuter;
+        const half = sectionOf(w, !!this.net.euro).halfOuter;
         for (let s = span.from; s <= span.to; s += SAMPLE_M) {
           let k = 0;
           while (k + 2 < p.s.length && p.s[k + 1] < s) k++;
@@ -130,7 +130,7 @@ export class RoadLevels {
     const below: P2[] = this.net.nodes.filter((n) => n.overpass).map((n) => [n.x, n.y]);
     for (const c of rail?.crossings ?? []) below.push([c.x, c.y]);
     for (const w of ways) {
-      const p = this.profile(w), half = CROSS_SECTIONS[w.cls].halfOuter;
+      const p = this.profile(w), half = sectionOf(w, !!this.net.euro).halfOuter;
       for (const span of p.spans) {
         const n = Math.round((span.to - span.from) / PIER_EVERY_M);
         for (let i = 1; i < n; i++) {

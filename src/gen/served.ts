@@ -7,7 +7,7 @@ import type { Terrain } from "./terrain";
 import { WATER } from "./terrain";
 import { ZONE, type Zoning } from "./zoning";
 import type { RoadGraph } from "./roads/graph";
-import { ROAD_SPECS } from "./roads/classes";
+import { specsOf } from "./roads/classes";
 import { distToSegment, type P2, type Ring } from "./geom";
 
 /** Zones that only make sense with streets and lots. */
@@ -50,9 +50,10 @@ export function retireUnserved(t: Terrain, z: Zoning, blocks: { outer: Ring; hol
   };
   for (const b of blocks) fill(b.outer, b.holes);
   for (const r of held) fill(r);
+  const specs = specsOf(g);
   for (const e of g.edges) {
     const A: P2 = [g.nodes[e.a].x, g.nodes[e.a].y], B: P2 = [g.nodes[e.b].x, g.nodes[e.b].y];
-    const r = ROAD_SPECS[e.cls].rightOfWayM / 2 + 10;
+    const r = specs[e.cls].rightOfWayM / 2 + 10;
     for (let j = Math.max(0, Math.floor((Math.min(A[1], B[1]) - r) / cellM)); j <= Math.min(rows - 1, Math.floor((Math.max(A[1], B[1]) + r) / cellM)); j++)
       for (let i = Math.max(0, Math.floor((Math.min(A[0], B[0]) - r) / cellM)); i <= Math.min(cols - 1, Math.floor((Math.max(A[0], B[0]) + r) / cellM)); i++) {
         const k = j * cols + i;

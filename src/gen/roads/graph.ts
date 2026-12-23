@@ -28,8 +28,8 @@ export interface RoadEdge {
   variant?: RoadVariant;
 }
 
-/** Tram tracks in the middle, bike lanes along the kerbs, both, or closed to cars. */
-export type RoadVariant = "tram" | "bike" | "tram-bike" | "ped";
+/** Tram tracks in the middle, bike lanes along the kerbs, both, closed to cars, or two lanes each way. */
+export type RoadVariant = "tram" | "bike" | "tram-bike" | "ped" | "wide";
 
 export interface Pt {
   x: number;
@@ -46,6 +46,8 @@ export const LOCAL_MIN_ANGLE_RAD = (30 * Math.PI) / 180;
 const HASH_M = 100;
 
 export class RoadGraph {
+  /** European streets, with their own widths (`specsOf`). */
+  euro?: true;
   nodes: RoadNode[] = [];
   edges: RoadEdge[] = [];
   /** Edge ids per node. */
@@ -361,6 +363,7 @@ export function components(g: RoadGraph): { comp: Int32Array; sizes: number[] } 
 /** A copy of the graph with only the edges that pass `keep`, and only the nodes they use. */
 export function filterEdges(g: RoadGraph, keep: (edge: number) => boolean): RoadGraph {
   const out = new RoadGraph();
+  if (g.euro) out.euro = true;
   const map = new Map<number, number>();
   const nodeFor = (n: number) => {
     let id = map.get(n);

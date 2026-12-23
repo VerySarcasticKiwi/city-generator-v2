@@ -16,8 +16,8 @@
 
 import type { City } from "../types";
 import type { Rng } from "../rng";
-import type { RoadClass } from "../roads/classes";
-import { ROAD_SPECS } from "../roads/classes";
+import { pavedM, type RoadClass } from "../roads/classes";
+import type { RoadEdge } from "../roads/graph";
 import { MinHeap } from "../heap";
 import { distToSegment, ringCentroid, type P2 } from "../geom";
 import { M } from "../dmath";
@@ -218,10 +218,9 @@ export function planBuses(city: City, rng: Rng): Buses {
   const routes: BusRoute[] = routesNodes.map((rn, r) => {
     const path: P2[] = rn.map((i) => [nodes[i].x, nodes[i].y]);
     const edgeOf = rn.slice(1).map((v, k) => roads.edges[adj[rn[k]].find((a) => a.to === v)!.e]);
-    const edgeCls = edgeOf.map((e) => e.cls);
     const lengthM = path.slice(1).reduce((s, q, k) => s + M.hypot(q[0] - path[k][0], q[1] - path[k][1]), 0);
     const mine: number[] = [];
-    const place = (p: P2, angle: number, cls: RoadClass) => {
+    const place = (p: P2, angle: number, e: RoadEdge) => {
       for (const i of stopGrid.near(p[0] - 90, p[1] - 90, p[0] + 90, p[1] + 90)) {
         if (M.hypot(stops[i].x - p[0], stops[i].y - p[1]) < 90) {
           if (!stops[i].routes.includes(r + 1)) stops[i].routes.push(r + 1);
@@ -229,7 +228,7 @@ export function planBuses(city: City, rng: Rng): Buses {
           return;
         }
       }
-      stops.push({ x: p[0], y: p[1], angle, offsetM: ROAD_SPECS[cls].pavementM / 2 + 1.2, routes: [r + 1], shelter: false, name: "" });
+      stops.push({ x: p[0], y: p[1], angle, offsetM: pavedM(e, !!roads.euro) / 2 + 1.2, routes: [r + 1], shelter: false, name: "" });
       stopGrid.add(p[0], p[1], stops.length - 1);
       mine.push(stops.length - 1);
     };
@@ -247,7 +246,7 @@ export function planBuses(city: City, rng: Rng): Buses {
         if ((junctionA || junctionB) && len < 60) { next = run + len + 25; break; }
         if (junctionA) t = 25 / len;
         if (junctionB) t = 1 - 25 / len;
-        place([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], M.atan2(b[1] - a[1], b[0] - a[0]), edgeCls[k]);
+        place([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], M.atan2(b[1] - a[1], b[0] - a[0]), edgeOf[k]);
         next = run + t * len + BUS_STOP_SPACING_M;
       }
       run += len;
