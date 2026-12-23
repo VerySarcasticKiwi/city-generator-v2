@@ -117,6 +117,8 @@ function width(r: Ring): number {
 
 export function buildEuroBuildings(
   parcels: Parcel[], t: Terrain, d: DensityField, params: CityParams, rng: Rng, ot: OldTown, taken: ReadonlySet<number>,
+  /** Whether a place lies along a motorway, where no farm has its gate. */
+  byMotorway: (p: P2) => boolean,
 ): Building[] {
   const euro = params.euro as EuroParams;
   const walls = withinWalls(ot);
@@ -169,6 +171,8 @@ export function buildEuroBuildings(
       }
     } else {
       const rule = BUILDING_RULES[lot.zone];
+      // Farmers live in the villages; only some farms stand out in the fields.
+      if (rule?.kind === "farm" && (rng.next() < 0.7 || lot.street.some(([a, b]) => byMotorway([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])))) return;
       const ring = rule ? loose(rule) : null;
       if (rule && ring) put(ring, rule.kind, rule.kind === "farm" ? "gable" : "flat", rule.kind === "retail" && f > 0.85 ? 2 : 1, 2);
     }

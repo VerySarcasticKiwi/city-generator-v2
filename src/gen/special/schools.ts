@@ -17,7 +17,7 @@
  * park along the street, the grounds behind, packed from the front.
  */
 
-import { allows, type CityParams } from "../../params";
+import { allows, isEuro, type CityParams } from "../../params";
 import type { Block } from "../blocks";
 import type { Parcel } from "../parcels";
 import type { Rng } from "../rng";
@@ -135,7 +135,7 @@ function track(): Item {
 function footballField(): Item {
   const l = 110, b = 49;
   return {
-    w: l + 10, d: b + 26,
+    w: l + 10, d: b + 26, american: true,
     make: (L, axis) => ({
       ground: [{ ring: rect(L, 5, 5 + l, 5, 5 + b), kind: "field", dir: axis }],
       parts: [{ ring: rect(L, (l + 10) / 2 - 30, (l + 10) / 2 + 30, b + 14, b + 22), heightM: 4, floors: 1, kind: "stadium" }],
@@ -147,7 +147,7 @@ function footballField(): Item {
  * outfield fence a quarter circle. */
 function diamond(R: number): Item {
   return {
-    w: R + 4, d: R + 4,
+    w: R + 4, d: R + 4, american: true,
     make: (L) => {
       const home = L(2, 2);
       const fan: Ring = [home];
@@ -212,8 +212,14 @@ function slotsFor(level: SchoolLevel, rng: Rng, strict: boolean): Slot[] {
   ];
 }
 
-function layOutSchool(b: Block, level: SchoolLevel, zone: number, rng: Rng, strict: boolean): Plan | null {
-  const slots = slotsFor(level, rng, strict);
+/** The same for a European school: football pitches where the ball diamonds would be. */
+const europeanSlots = (slots: Slot[]): Slot[] => slots.map((s) => {
+  const options = s.options.filter((o) => !o.american);
+  return options.length === s.options.length ? s : { ...s, turn: true, options: options.length ? options : [pitch(90, 55), pitch(70, 45)] };
+});
+
+function layOutSchool(b: Block, level: SchoolLevel, zone: number, rng: Rng, strict: boolean, euro = false): Plan | null {
+  const usual = slotsFor(level, rng, strict), slots = euro ? europeanSlots(usual) : usual;
   for (const which of [0, 1, 2]) {
     const f = frame(b, which);
     if (!f) continue;
@@ -282,7 +288,7 @@ export function siteSchools(api: SiteApi, parcels: Parcel[], params: CityParams,
       search: for (const strict of [true, false]) {
         for (const { b } of cands) {
           const zone = api.zoneOf(b);
-          const plan = layOutSchool(b, level, zone === ZONE.rural ? ZONE.suburban : zone, rng, strict);
+          const plan = layOutSchool(b, level, zone === ZONE.rural ? ZONE.suburban : zone, rng, strict, isEuro(params));
           if (!plan || placed.some((q) => M.hypot(q[0] - plan.label[0], q[1] - plan.label[1]) < MIN_APART_M)) continue;
           api.claim(b, plan);
           placed.push(plan.label);

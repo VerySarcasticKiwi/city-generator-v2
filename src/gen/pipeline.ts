@@ -30,6 +30,7 @@ import { WATER } from "./terrain";
 import { ZONE } from "./zoning";
 import { cellIndex, heightAt, isWater } from "./roads/field";
 import { ROAD_SPECS } from "./roads/classes";
+import { isLimitedAccess } from "./roads/interchanges";
 import { barrierTest, buildTransport, clearanceLines, nearLinesTest } from "./special/transport";
 import { frontageLines } from "./special/rail";
 import { nameCity } from "./names";
@@ -350,8 +351,11 @@ export const STAGES: readonly Stage[] = [
       const old = ot ? (x: number, y: number) => insideOldTown(ot, x, y) : undefined;
       const held = new Set((c.landmarks ?? []).map((l) => l.parcel));
       const euro = isEuro(ctx.params);
+      const { nodes, edges } = c.roads!;
+      const motorways = euro ? edges.filter((e) => isLimitedAccess(e.cls)) : [];
+      const byMotorway = (p: P2) => motorways.some((e) => distToSegment(p, [nodes[e.a].x, nodes[e.a].y], [nodes[e.b].x, nodes[e.b].y]) < 40);
       let houses = (euro
-        ? buildEuroBuildings(c.parcels!, c.terrain!, c.density!, ctx.params, ctx.rng("euro-buildings"), ot!, held)
+        ? buildEuroBuildings(c.parcels!, c.terrain!, c.density!, ctx.params, ctx.rng("euro-buildings"), ot!, held, byMotorway)
         : buildBuildings(c.parcels!, c.terrain!, c.density!, ctx.params, ctx.rng("buildings"), old, held))
         .filter((b) => !held.has(b.parcel));
       if (ot && allows(ctx.params, "churches")) houses = placeChurch(ot, c.roads!, houses, c.parcels!);

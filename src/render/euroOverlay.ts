@@ -7,7 +7,7 @@ import type { OverlayImage } from "./overlays";
 import { buildBusOverlay, routeColor, type BusOverlay } from "./busOverlay";
 import { lineGeometry, lineMaterial } from "./roadOverlay";
 
-const BIKE = "#2a9d55", WALK = "#e08a2e", SQUARE = "#f3c98b";
+const BIKE = "#a3c940", WALK = "#e08a2e", SQUARE = "#f3c98b";
 const PX = { bike: 7, walk: 4 };
 
 export function buildEuroOverlay(city: City): { overlay: BusOverlay; legend: OverlayImage } {

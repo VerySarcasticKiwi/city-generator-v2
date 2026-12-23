@@ -111,7 +111,7 @@ export function euroNames(city: City, base: CityNames, rng: Rng): CityNames {
       const c = d.centres.slice(1).find((s) => M.hypot(s.x - p.x, s.y - p.y) < 700);
       if (c && !villages.has(c)) { const v = nm.take(() => nm.pick(VILLAGES)); if (v) { villages.set(c, v); return v; } }
       if (/Industrial|Business Park|Warehouse|Rail Yards|Foundry/.test(n)) return nm.take(() => `${nm.pick(WORKS)} ${nm.pick(["Quarter", "Industrial Estate"])}`) ?? n;
-      if (/^(Station Quarter|Riverside|Lakeside)/.test(n) && nm.claim(n)) return n;
+      if (/^(Riverside|Lakeside)$/.test(n) && nm.claim(n)) return n;
       return nm.take(() => nm.pick(QUARTERS), 40) ?? nm.take(() => `${nm.pick(PLANTS)} Estate`, 40) ?? n;
     }
     // Landmarks: by what they are.

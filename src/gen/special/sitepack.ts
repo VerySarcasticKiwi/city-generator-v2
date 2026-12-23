@@ -19,6 +19,8 @@ export type Frame = NonNullable<ReturnType<typeof frame>>;
 /** A piece of the grounds before it is placed: its extent along and across the street, and how to
  * draw it given a local frame L(s, t) (s along the piece's long axis) and that axis. */
 export interface Item {
+  /** Ground for a sport that European schools do not play. */
+  american?: boolean;
   w: number;
   d: number;
   make: (L: (s: number, t: number) => P2, axis: P2) => Piece;
