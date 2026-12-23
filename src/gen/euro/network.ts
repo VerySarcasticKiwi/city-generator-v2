@@ -10,13 +10,14 @@
 import type { CityParams, EuroParams } from "../../params";
 import type { DensityField } from "../density";
 import { insideOldTown, type OldTown } from "../oldtown";
+import { distToSegment } from "../geom";
 import { distanceTransform } from "../raster";
 import type { Rng } from "../rng";
 import { Noise2D } from "../noise";
 import { ROAD_SPECS } from "../roads/classes";
 import { assignElevations } from "../roads/elevation";
 import { cellIndex, isWater } from "../roads/field";
-import { RoadGraph, type Pt } from "../roads/graph";
+import { filterEdges, RoadGraph, type Pt } from "../roads/graph";
 import {
   STEP_M, addPolyline, alignHighway, connectCentres, dropAlongHighways, dropLongBridges, growAlong, keepMainComponent,
   landEnd, lineThroughBox, longBridge, relaxCurve, ringOldTown, tidyArterialEnds, walkAgent, type Ctx,
@@ -47,6 +48,7 @@ export function buildEuroRoads(t: Terrain, d: DensityField, bounds: Bounds, para
   let g = dropAlongHighways(connectCentres(ctx));
   g = keepMainComponent(dropLongBridges(g, d.centres, longBridge(params.population)), ctx);
   g = tidyArterialEnds(g, t, ctx.W, ctx.H, undefined, d.centres.slice(1));
+  g = clearOldTown(g, ot);
   assignElevations(g, t);
   return g;
 }
@@ -161,4 +163,34 @@ export function layGates(ot: OldTown, gates: Pt[], add: (a: Pt, b: Pt) => boolea
     while (insideOldTown(ot, cx + r * M.cos(th), cy + r * M.sin(th)) && r < 5000) r += 1;
     if (add(p, { x: cx + r * M.cos(th), y: cy + r * M.sin(th) })) kept.push(p);
   }
+}
+
+/** Main roads go round the old town. Joining up loose ends can lay a short cut across it, which is
+ * taken out again (the ring road still joins its two ends). */
+export function clearOldTown(g: RoadGraph, ot: OldTown): RoadGraph {
+  const n = ot.outline.length;
+  const deep = (x: number, y: number) => {
+    if (!insideOldTown(ot, x, y)) return false;
+    for (let i = 0; i < n; i++) if (distToSegment([x, y], ot.outline[i], ot.outline[(i + 1) % n]) < 4) return false;
+    return true;
+  };
+  const drop = new Set<number>();
+  const degree = g.nodes.map(() => 0);
+  g.edges.forEach((e, k) => {
+    const a = g.nodes[e.a], b = g.nodes[e.b];
+    if (e.cls === "arterial" && deep((a.x + b.x) / 2, (a.y + b.y) / 2)) drop.add(k);
+    else { degree[e.a]++; degree[e.b]++; }
+  });
+  if (!drop.size) return g;
+  // What is left of a short cut beside the ring.
+  for (let again = true; again;) {
+    again = false;
+    g.edges.forEach((e, k) => {
+      if (drop.has(k) || e.cls !== "arterial" || (degree[e.a] > 1 && degree[e.b] > 1)) return;
+      const end = g.nodes[degree[e.a] > 1 ? e.b : e.a];
+      if (!insideOldTown(ot, end.x, end.y)) return;
+      drop.add(k); degree[e.a]--; degree[e.b]--; again = true;
+    });
+  }
+  return filterEdges(g, (k) => !drop.has(k));
 }

@@ -19,6 +19,7 @@ import { assignElevations } from "../roads/elevation";
 import { tidyArterialEnds } from "../roads/primary";
 import type { P2, Ring } from "../geom";
 import { buildRail, corridorChunks, RAIL_ROW_M, type Rail, type RoadCrossing } from "./rail";
+import { clearOldTown } from "../euro/network";
 import { buildAirport, type Airport } from "./airport";
 import { buildPort, type Port } from "./port";
 
@@ -80,6 +81,7 @@ function layTransport(
     const fences = [ap?.airport.site, pr?.port.site].filter((r): r is Ring => !!r);
     const fenceLines: [Pt, Pt][] = fences.flatMap((r) => r.map((p, k): [Pt, Pt] => [pt(p), pt(r[(k + 1) % r.length])]));
     g = tidyArterialEnds(g, t, bounds.widthM, bounds.heightM, barrierTest(fenceLines), [...gates, ...d.centres]);
+    if (ot && d.extent) g = clearOldTown(g, ot);
     assignElevations(g, t);
   }
   // Interchanges come last, so their ramps can keep clear of the railway, its station and yard,
