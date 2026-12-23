@@ -22,7 +22,7 @@ import { WATER } from "../terrain";
 import { ZONE, type Zoning } from "../zoning";
 import type { RoadGraph } from "../roads/graph";
 import { extractFaces } from "../roads/faces";
-import { ROAD_SPECS } from "../roads/classes";
+import { specsOf } from "../roads/classes";
 import { cellIndex, heightAt } from "../roads/field";
 import { disc, distToSegment, obb, openRing, ringArea, ringCentroid, strip, type P2, type Ring } from "../geom";
 import type { Tree } from "./parks";
@@ -142,7 +142,7 @@ export function faceLand(primary: RoadGraph, nodes: number[], edgeOf: Map<string
   const ks = nodes.map((a, i) => edgeOf.get(a < nodes[(i + 1) % nodes.length] ? `${a},${nodes[(i + 1) % nodes.length]}` : `${nodes[(i + 1) % nodes.length]},${a}`));
   if (ks.some((k) => k === undefined || primary.edges[k].cls === "ramp")) return null;
   // Land inside the rights-of-way.
-  const hw = (k: number) => ROAD_SPECS[primary.edges[k].cls].rightOfWayM / 2 + 2;
+  const hw = (k: number) => specsOf(primary)[primary.edges[k].cls].rightOfWayM / 2 + 2;
   const cut: Polygon[] = ks.map((k) => {
     const e = primary.edges[k!];
     return [closed(strip(P(e.a), P(e.b), hw(k!)))];
@@ -579,6 +579,6 @@ export function campusTrees(campus: Campus | null, g: RoadGraph): Tree[] {
 export function treesClearOfStreets(trees: Tree[], g: RoadGraph): Tree[] {
   return trees.filter((tr) => g.edgesNear(tr.x - 30, tr.y - 30, tr.x + 30, tr.y + 30).every((e) => {
     const ed = g.edges[e], A = g.nodes[ed.a], B = g.nodes[ed.b];
-    return distToSegment([tr.x, tr.y], [A.x, A.y], [B.x, B.y]) > ROAD_SPECS[ed.cls].pavementM / 2 + tr.r + 1;
+    return distToSegment([tr.x, tr.y], [A.x, A.y], [B.x, B.y]) > specsOf(g)[ed.cls].pavementM / 2 + tr.r + 1;
   }));
 }

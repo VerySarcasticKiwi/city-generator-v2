@@ -14,7 +14,7 @@
  * - Ramp (7.3 m): one 3.66 m lane between solid white edge lines, shoulders either side, grass
  *   beyond. */
 
-import { ROAD_SPECS, type RoadClass } from "../../gen/roads/classes";
+import { EURO_MAIN_PAVED_M, EURO_SPECS, ROAD_SPECS, type RoadClass } from "../../gen/roads/classes";
 import type { RoadVariant } from "../../gen/roads/graph";
 
 export type Surface = "asphalt" | "sidewalk" | "verge" | "median" | "bike" | "tram" | "rail" | "paving";
@@ -112,30 +112,52 @@ export const CROSS_SECTIONS: Record<RoadClass, CrossSection> = {
   },
 };
 
-/** European main roads and closed lanes, by variant. The widths are those of the class.
+/** European streets. A main road is 22 m from front to front, laid out by its variant:
  *
- * - Plain: two lanes each way with a solid white centre line.
- * - Bike lanes: one wide lane each way, then a kerb and a red bike lane 2.1 m wide each side.
- * - Trams: two tracks of 1.435 m gauge in a grass bed 6.8 m wide in the middle.
- * - Closed to cars: paved flat from house to house. */
-const KERB = { surface: "sidewalk", from: 6.6, to: 6.9 } as const, BIKE = { surface: "bike", from: 6.9, to: AH } as const;
+ * - Plain: one 3.5 m lane each way, a verge with trees or parking bays, and a broad pavement.
+ * - Bike lanes: the same, with a red bike lane 1.8 m wide between verge and pavement.
+ * - Wide: two lanes each way, on the busiest ways into town.
+ * - Trams: two tracks of 1.435 m gauge in a grass bed 6.4 m wide in the middle, a lane each side.
+ * - Closed to cars: paved flat from house to house.
+ *
+ * A residential street has 6 m between kerbs, a narrow verge and a 1.6 m pavement each side. */
+const EA = EURO_SPECS.arterial.rightOfWayM / 2 - 1, EL = EURO_SPECS.local.pavementM / 2; // 10, 3
+const BED = 3.2;
 const TRACKS: Band[] = [
-  { surface: "tram", from: 0, to: 3.4 },
+  { surface: "tram", from: 0, to: BED },
   ...[1.7 - 0.7175, 1.7 + 0.7175].map((c): Band => ({ surface: "rail", from: c - 0.09, to: c + 0.09 })),
 ];
-const WALK = CROSS_SECTIONS.arterial.bands.slice(1);
-const main = (bands: Band[], markings: MarkingLine[]): CrossSection => ({ ...CROSS_SECTIONS.arterial, bands: [...bands, ...WALK], markings });
+/** A main road by variant: what lies in its middle, and what between the kerb and the fronts. */
+const main = (variant: RoadVariant | "plain", middle: Band[], from: number, side: [Surface, number][], markings: MarkingLine[]): CrossSection => {
+  const half = EURO_MAIN_PAVED_M[variant] / 2;
+  const bands: Band[] = [...middle, { surface: "asphalt", from, to: half }];
+  let at = half;
+  for (const [surface, to] of side) { bands.push({ surface, from: at, to }); at = to; }
+  return { halfPavement: half, halfOuter: EA, bands, markings };
+};
+const centre: MarkingLine = { offset: 0, color: "white", dashed: true };
 const EURO_ARTERIAL: Record<RoadVariant | "plain", CrossSection> = {
-  plain: main([{ surface: "asphalt", from: 0, to: AH }], [{ offset: 0, color: "white", dashed: false }, ...both(3.3, "white", true), ...both(6.7, "white", false)]),
-  bike: main([{ surface: "asphalt", from: 0, to: 6.6 }, KERB, BIKE], [{ offset: 0, color: "white", dashed: true }, ...both(4.2, "white", false)]),
-  tram: main([...TRACKS, { surface: "asphalt", from: 3.4, to: AH }], both(6.4, "white", true)),
-  "tram-bike": main([...TRACKS, { surface: "asphalt", from: 3.4, to: 6.6 }, KERB, BIKE], []),
-  ped: CROSS_SECTIONS.arterial,
+  plain: main("plain", [], 0, [["verge", 6.2], ["sidewalk", EA]], [centre]),
+  bike: main("bike", [], 0, [["verge", 5.4], ["bike", 7.2], ["sidewalk", EA]], [centre]),
+  wide: main("wide", [], 0, [["verge", 7.4], ["sidewalk", EA]], [{ ...centre, dashed: false }, ...both(3.3, "white", true)]),
+  tram: main("tram", TRACKS, BED, [["sidewalk", EA]], []),
+  "tram-bike": main("tram-bike", TRACKS, BED, [["sidewalk", 6.6], ["bike", 8.2], ["sidewalk", EA]], []),
+  ped: main("ped", [], 0, [["sidewalk", EA]], []),
+};
+const EURO_LOCAL: CrossSection = {
+  halfPavement: EL,
+  halfOuter: 5.8,
+  bands: [
+    { surface: "asphalt", from: 0, to: EL },
+    { surface: "verge", from: EL, to: 4.2 },
+    { surface: "sidewalk", from: 4.2, to: 5.8 },
+  ],
+  markings: [],
 };
 const PED_LANE: CrossSection = { ...CROSS_SECTIONS.lane, bands: [{ surface: "paving", from: 0, to: ROAD_SPECS.lane.rightOfWayM / 2 }] };
 /** European motorway: as the American one, all lines white. */
 const whiteOnly = (x: CrossSection): CrossSection => ({ ...x, markings: x.markings.map((l) => ({ ...l, color: "white" })) });
-const EURO: Record<RoadClass, CrossSection> = { ...CROSS_SECTIONS, highway: whiteOnly(CROSS_SECTIONS.highway), arterial: EURO_ARTERIAL.plain };
+const EURO: Record<RoadClass, CrossSection> = { ...CROSS_SECTIONS, highway: whiteOnly(CROSS_SECTIONS.highway), arterial: EURO_ARTERIAL.plain, local: EURO_LOCAL };
 
 /** The cross-section of a street: American unless `euro`. */
 export function sectionOf(w: { cls: RoadClass; variant?: RoadVariant }, euro: boolean): CrossSection {

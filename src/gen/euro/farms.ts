@@ -4,7 +4,7 @@
 import { distToSegment, ringArea, type P2, type Ring } from "../geom";
 import type { Block } from "../blocks";
 import type { Parcel } from "../parcels";
-import { ROAD_SPECS } from "../roads/classes";
+import { EURO_SPECS } from "../roads/classes";
 import type { RoadGraph } from "../roads/graph";
 import type { Rng } from "../rng";
 import { ZONE } from "../zoning";
@@ -23,7 +23,7 @@ export function siteFarms(g: RoadGraph, bounds: { widthM: number; heightM: numbe
     const a = g.nodes[e.a], b = g.nodes[e.b], l = M.hypot(b.x - a.x, b.y - a.y);
     if (l < YARD_W_M) return;
     const t: P2 = [(b.x - a.x) / l, (b.y - a.y) / l], n: P2 = [-t[1] * side, t[0] * side];
-    const s = s0 * (l - YARD_W_M), off = ROAD_SPECS.arterial.rightOfWayM / 2;
+    const s = s0 * (l - YARD_W_M), off = EURO_SPECS.arterial.rightOfWayM / 2;
     const p = (x: number, y: number): P2 => [a.x + t[0] * (s + x) + n[0] * (off + y), a.y + t[1] * (s + x) + n[1] * (off + y)];
     const mid = p(YARD_W_M / 2, YARD_D_M / 2);
     if (at.some((q) => M.hypot(q[0] - mid[0], q[1] - mid[1]) < APART_M)) return;
@@ -32,7 +32,7 @@ export function siteFarms(g: RoadGraph, bounds: { widthM: number; heightM: numbe
       if (q[0] < 5 || q[1] < 5 || q[0] > bounds.widthM - 5 || q[1] > bounds.heightM - 5 || !open(q[0], q[1])) return;
       for (const m of g.edgesNear(q[0] - 40, q[1] - 40, q[0] + 40, q[1] + 40)) {
         const f = g.edges[m];
-        if (m !== k && distToSegment(q, [g.nodes[f.a].x, g.nodes[f.a].y], [g.nodes[f.b].x, g.nodes[f.b].y]) < ROAD_SPECS[f.cls].rightOfWayM / 2 + 1) return;
+        if (m !== k && distToSegment(q, [g.nodes[f.a].x, g.nodes[f.a].y], [g.nodes[f.b].x, g.nodes[f.b].y]) < EURO_SPECS[f.cls].rightOfWayM / 2 + 1) return;
       }
     }
     let outer: Ring = [p(0, 0), p(YARD_W_M, 0), p(YARD_W_M, YARD_D_M), p(0, YARD_D_M)];

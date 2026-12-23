@@ -23,6 +23,7 @@ import { WATER, type Terrain } from "../terrain";
 import type { RoadNetwork } from "../types";
 import { ZONE, majorityFilter, type ZoneId, type Zoning } from "../zoning";
 import { M } from "../dmath";
+import { ESTATES_MIN_POPULATION } from "./buildings";
 import { euroUrbanThreshold, farOut, withinWalls } from "./site";
 
 /** High-rises keep at least this far from the old walls, m. */
@@ -168,7 +169,10 @@ export function buildEuroZoning(
     1.6 * M.exp(-dOld[k] / 420) + 1.5 * Math.max(0, village[k]) + (dArt[k] < 55 ? 0.75 * Math.max(0, 1.15 - far[k]) : 0) + 0.18 * noise.fbm(x / 500, y / 500, 2) - (far[k] > 0.97 ? 1 : 0));
   let homes = 0;
   for (let k = 0; k < n; k++) if (free(k)) homes++;
-  claim(Math.round((0.05 + 0.5 * euro.mixedUse) * homes), ZONE.mixed, mixedScore, 0.12);
+  // A small town has few streets of shops and flats, a crowded city more of both than a roomy one.
+  const crowd = Math.min(1.7, Math.max(0.65, params.population / Math.max(0.1, homes * cellKm2) / 4500));
+  const urbane = crowd * Math.min(1.15, Math.max(0.5, M.pow(params.population / 50_000, 0.3)));
+  claim(Math.round(Math.min(0.75, (0.04 + 0.32 * euro.mixedUse) * urbane) * homes), ZONE.mixed, mixedScore, 0.12);
 
   // Homes, from closed blocks to villas.
   const rank = sample((k, x, y) => far[k] + 0.22 * noise.fbm(x / 700 - 20, y / 700 + 40, 2) - 0.25 * Math.max(0, village[k]));
@@ -178,8 +182,8 @@ export function buildEuroZoning(
   // Where density falls off steeply there are more closed blocks inside and more villas outside, and
   // little in between.
   const steep = params.densityFalloff - 0.5;
-  const dense = 0.42 - 0.3 * params.sprawl + 0.1 * steep, terraces = dense + 0.27 - 0.3 * steep;
-  const estates = 0.09 + 0.05 * Math.min(1, params.population / 60_000);
+  const dense = Math.min(0.6, (0.2 - 0.16 * params.sprawl) * urbane) + 0.08 * steep, terraces = dense + 0.3 - 0.2 * params.sprawl - 0.3 * steep;
+  const estates = params.population < ESTATES_MIN_POPULATION ? 0 : 0.05 + 0.04 * Math.min(1, params.population / 60_000);
   left.forEach((k, i) => {
     const f = i / left.length;
     zone[k] = f < dense ? ZONE.resHigh : f < terraces ? ZONE.resLow : ZONE.suburban;

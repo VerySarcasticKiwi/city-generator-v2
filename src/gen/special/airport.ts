@@ -22,7 +22,7 @@ import type { Rng } from "../rng";
 import type { RoadGraph, Pt } from "../roads/graph";
 import { segIntersect } from "../roads/graph";
 import { heightAt, isWater, segmentWet } from "../roads/field";
-import type { P2, Ring } from "../geom";
+import { distToSegment, type P2, type Ring } from "../geom";
 import type { RailPoint } from "./rail";
 import { M } from "../dmath";
 
@@ -65,6 +65,9 @@ interface Layout {
   t1: number;
   overrun: number;
 }
+
+/** How far from the tracks the road to a European airport may meet another, m. */
+const JUNCTION_OFF_RAIL_M = 30;
 
 /** Field layout for the town's size; `small` forces the general-aviation field. */
 export function airportLayout(population: number, small = false): Layout {
@@ -343,6 +346,8 @@ function placeAirport(
     g.nodes.forEach((n, id) => {
       const edges = g.adj[id].filter((e) => !best!.cut.has(e));
       if (!edges.length || edges.some((e) => isLimitedAccess(g.edges[e].cls))) return;
+      // European streets meet clear of the tracks.
+      if (d.extent && rail.some((q, k) => k > 0 && distToSegment([n.x, n.y], [rail[k - 1].x, rail[k - 1].y], [q.x, q.y]) < JUNCTION_OFF_RAIL_M)) return;
       const [, tt] = toLocal(f, n);
       if (tt < lay.t1) return; // behind the car park: would cross the field
       cands.push({ id, d: M.hypot(n.x - p.x, n.y - p.y) });

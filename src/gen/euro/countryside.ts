@@ -11,7 +11,7 @@ import { difference, type MultiPolygon } from "../clip";
 import { Noise2D } from "../noise";
 import { distanceTransform } from "../raster";
 import type { RoadGraph } from "../roads/graph";
-import { ROAD_SPECS } from "../roads/classes";
+import { EURO_SPECS } from "../roads/classes";
 import type { Rng } from "../rng";
 import { FOREST_CELL_M, FOREST_SPECIES, markPolygon, type Forest, type ForestTrees } from "../special/forest";
 import { M } from "../dmath";
@@ -208,7 +208,7 @@ export function layCountryside(o: CountryInput, rng: Rng): Countryside {
     if (e.cls !== "arterial" || e.bridge) continue;
     const a = o.roads.nodes[e.a], b = o.roads.nodes[e.b], l = M.hypot(b.x - a.x, b.y - a.y) || 1;
     if (o.farOut((a.x + b.x) / 2, (a.y + b.y) / 2) < 1.03) continue;
-    const n: P2 = [-(b.y - a.y) / l, (b.x - a.x) / l], off = ROAD_SPECS.arterial.rightOfWayM / 2 + 6;
+    const n: P2 = [-(b.y - a.y) / l, (b.x - a.x) / l], off = EURO_SPECS.arterial.rightOfWayM / 2 + 6;
     for (const side of [1, -1]) for (let s = 7; s < l; s += 15) if (rng.next() < 0.85) {
       const x = a.x + ((b.x - a.x) * s) / l + n[0] * side * off, y = a.y + ((b.y - a.y) * s) / l + n[1] * side * off;
       plant(x, y, rng.range(2.8, 3.8), rng.range(9, 13), "linden", 0);

@@ -14,7 +14,7 @@ import { distToSegment, ringArea, ringCentroid } from "./geom";
 import type { Rng } from "./rng";
 import type { P2, Ring } from "./geom";
 import { isWater } from "./roads/field";
-import { ROAD_SPECS } from "./roads/classes";
+import { pavedM } from "./roads/classes";
 import { pointInRing } from "./buildings";
 import type { Pt } from "./roads/graph";
 import { M } from "./dmath";
@@ -30,6 +30,11 @@ export interface OldTown {
   /** European cities with a green belt: the line of the walls themselves. The belt lies between it
    * and `outline`, which is then the line of the ring road. */
   core?: Ring;
+  /** European cities: laid out as a planned grid along this direction (radians), not grown. */
+  gridAxis?: number;
+  /** European small towns that never had a ring road: the street on the line of the walls is an
+   * ordinary one. */
+  ringless?: true;
 }
 
 /** Old towns of 250 to 700 m radius: about 1 km across for a town of 40,000 today. */
@@ -103,7 +108,11 @@ interface Spoke { th: number; pts: Pt[]; /** Steady lean, so a lane curves rathe
 
 /** Lane layout. `add` lays one straight piece of lane (and returns false where it may not go,
  * e.g. over water). Lanes are laid in pieces of about 25 m, each wandering a little. */
-export function oldTownLanes(ot: OldTown, rng: Rng, add: (a: Pt, b: Pt) => boolean): void {
+export function oldTownLanes(
+  ot: OldTown, rng: Rng, add: (a: Pt, b: Pt) => boolean,
+  /** Scales the distance between lanes at a distance from the square. */
+  spacing: (r: number) => number = () => 1,
+): void {
   const [cx, cy] = ot.centre;
   const STEP = 25;
   // Square: lanes all round it.
@@ -145,7 +154,7 @@ export function oldTownLanes(ot: OldTown, rng: Rng, add: (a: Pt, b: Pt) => boole
   const R = ot.radiusM;
   const RING = 72; // cross lanes every ~72 m outward
   const SPOKE = 100; // and a main lane every ~100 m round
-  for (let r = 55 + RING; r < R + RING; r += RING * rng.range(0.75, 1.25)) {
+  for (let r = 55 + RING * spacing(55); r < R + RING; r += RING * spacing(r) * rng.range(0.75, 1.25)) {
     for (const s of spokes) if (open(s)) grow(s, Math.min(r, R * 2));
     spokes.sort((a, b) => a.th - b.th);
     // Cross lanes between neighbouring spokes at this radius: crooked arcs, now and then left out.
@@ -161,7 +170,7 @@ export function oldTownLanes(ot: OldTown, rng: Rng, add: (a: Pt, b: Pt) => boole
         for (const q of sp.pts) if (!Number.isNaN(q.x) && Math.abs(radiusOf(q) - rr) < bd) { bd = Math.abs(radiusOf(q) - rr); best = q; }
         return best;
       };
-      const pa = at(A, r - rng.range(0, 0.5) * RING), pb = at(B, r - rng.range(0, 0.5) * RING);
+      const pa = at(A, r - rng.range(0, 0.5) * RING * spacing(r)), pb = at(B, r - rng.range(0, 0.5) * RING * spacing(r));
       let tha = M.atan2(pa.y - cy, pa.x - cx), thb = M.atan2(pb.y - cy, pb.x - cx);
       if (thb <= tha) thb += 2 * Math.PI;
       if (thb - tha > Math.PI) continue;
@@ -183,13 +192,13 @@ export function oldTownLanes(ot: OldTown, rng: Rng, add: (a: Pt, b: Pt) => boole
       }
     }
     // New spokes where neighbours have drawn apart, starting from the middle of the gap.
-    const want = Math.round((2 * Math.PI * r) / SPOKE);
+    const want = Math.round((2 * Math.PI * r) / (SPOKE * spacing(r)));
     const born: Spoke[] = [];
     for (let i = 0; i < live.length && live.length + born.length < want; i++) {
       const A = live[i], B = live[(i + 1) % live.length];
       let tha = A.th, thb = B.th;
       if (thb <= tha) thb += 2 * Math.PI;
-      if ((thb - tha) * r < 1.6 * SPOKE) continue;
+      if ((thb - tha) * r < 1.6 * SPOKE * spacing(r)) continue;
       // Starts from a node of the cross lane just laid, so it is joined on.
       const p = mids.get(A);
       if (!p) continue;
@@ -212,7 +221,7 @@ export function placeChurch(ot: OldTown, roads: RoadNetwork, buildings: Building
     const A = roads.nodes[e.a], B = roads.nodes[e.b];
     const p: P2 = [A.x, A.y], q: P2 = [B.x, B.y];
     if (pointInRing(p, r) || pointInRing(q, r)) return true;
-    const clear = ROAD_SPECS[e.cls].pavementM / 2 + 0.5;
+    const clear = pavedM(e, !!roads.euro) / 2 + 0.5;
     if (r.some((c) => distToSegment(c, p, q) < clear)) return true;
     return r.some((c, k) => segmentsCross(p, q, c, r[(k + 1) % r.length]));
   });

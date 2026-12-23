@@ -16,7 +16,7 @@ import { isInfield, isLimitedAccess } from "./roads/interchanges";
 import * as clip from "./clip";
 import type { MultiPolygon, Polygon } from "./clip";
 import { extractFaces } from "./roads/faces";
-import { CUL_DE_SAC_PAVED_RADIUS_M, ROAD_SPECS } from "./roads/classes";
+import { CUL_DE_SAC_PAVED_RADIUS_M, EURO_TURNING_RADIUS_M, specsOf } from "./roads/classes";
 import type { RoadGraph } from "./roads/graph";
 import { disc, distToSegment, segDist2, openRing, ringArea, strip, type P2, type Ring } from "./geom";
 import { M } from "./dmath";
@@ -62,14 +62,14 @@ export function buildBlocks(
   });
   const deg = new Uint16Array(g.nodes.length);
   for (const e of g.edges) { deg[e.a]++; deg[e.b]++; }
-  const hw = (k: number) => ROAD_SPECS[g.edges[k].cls].rightOfWayM / 2;
+  const hw = (k: number) => specsOf(g)[g.edges[k].cls].rightOfWayM / 2;
   const nodeR = new Float64Array(g.nodes.length);
   g.edges.forEach((e, k) => {
     nodeR[e.a] = Math.max(nodeR[e.a], hw(k));
     nodeR[e.b] = Math.max(nodeR[e.b], hw(k));
   });
   g.nodes.forEach((_, n) => {
-    if (deg[n] === 1) nodeR[n] = Math.max(nodeR[n], CUL_DE_SAC_PAVED_RADIUS_M + BULB_VERGE_M);
+    if (deg[n] === 1) nodeR[n] = Math.max(nodeR[n], (g.euro ? EURO_TURNING_RADIUS_M : CUL_DE_SAC_PAVED_RADIUS_M) + BULB_VERGE_M);
   });
 
   // Edge lookup: a face walk gives node sequences; map node pairs to edge ids.

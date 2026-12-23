@@ -22,7 +22,7 @@
 import type { City } from "../src/gen/types";
 import { pointInRing } from "../src/gen/buildings";
 import { distToSegment, type P2 } from "../src/gen/geom";
-import { ROAD_SPECS } from "../src/gen/roads/classes";
+import { pavedM, specsOf } from "../src/gen/roads/classes";
 import { waterPolygons } from "../src/gen/waterOutline";
 import { ZONE } from "../src/gen/zoning";
 import { WATER } from "../src/gen/terrain";
@@ -85,7 +85,7 @@ export function auditCity(c: City): Finding[] {
   const N = c.roads.nodes, E = c.roads.edges;
   const W = c.bounds.widthM, H = c.bounds.heightM;
   const P = (n: number): Pt => [N[n].x, N[n].y];
-  const half = (k: number) => ROAD_SPECS[E[k].cls].pavementM / 2;
+  const half = (k: number) => pavedM(E[k], !!c.params.euro) / 2;
 
   // Edge index on a 100 m grid.
   const G = 100;
@@ -132,7 +132,7 @@ export function auditCity(c: City): Finding[] {
     if (c.transport.port) fill(c.transport.port.site);
     // Road rights-of-way.
     E.forEach((e, k) => {
-      const a = P(e.a), b = P(e.b), r = ROAD_SPECS[e.cls].rightOfWayM / 2 + 10;
+      const a = P(e.a), b = P(e.b), r = specsOf(c.roads)[e.cls].rightOfWayM / 2 + 10;
       for (let j = Math.max(0, Math.floor((Math.min(a[1], b[1]) - r) / cell)); j <= Math.min(rows - 1, Math.floor((Math.max(a[1], b[1]) + r) / cell)); j++)
         for (let i = Math.max(0, Math.floor((Math.min(a[0], b[0]) - r) / cell)); i <= Math.min(cols - 1, Math.floor((Math.max(a[0], b[0]) + r) / cell)); i++) {
           if (covered[j * cols + i]) continue;

@@ -74,6 +74,8 @@ export interface City {
 export interface RoadNetwork {
   nodes: RoadGraph["nodes"];
   edges: RoadGraph["edges"];
+  /** European streets, with their own widths (`specsOf`). */
+  euro?: true;
 }
 
 export interface ProgressEvent {

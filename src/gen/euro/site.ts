@@ -10,6 +10,7 @@ import { slopes, slopeSuitability, distanceToWater, type Centre, type DensityFie
 import { Noise2D } from "../noise";
 import type { OldTown } from "../oldtown";
 import { isWater } from "../roads/field";
+import type { Pt } from "../roads/graph";
 import type { Rng } from "../rng";
 import { distanceTransform } from "../raster";
 import { WATER, type Terrain } from "../terrain";
@@ -263,20 +264,36 @@ export function farOut(d: DensityField, x: number, y: number): number {
   return M.hypot(dx, dy) / extentAt(d, M.atan2(dy, dx));
 }
 
-/** The old town: an irregular ring where the walls stood, stretched along the bank, a park belt
- * outside it with the ring road round that, and the market square in the middle. `outline` is the
- * line of the ring road, `core` the walls (left out where there is no belt between them). */
+/** Largest town that may do without a ring road round its old centre. */
+const RINGLESS_MAX_POPULATION = 15_000;
+
+/** The old town, in one of the layouts such towns have:
+ *
+ *  - grown: an irregular ring where the walls stood, with lanes that spread out from the market;
+ *  - long: the same, stretched along the river bank or the high street;
+ *  - planned: a rounded rectangle with a grid of streets round a large square, as founded towns and
+ *    Renaissance ideal cities were.
+ *
+ * A park belt lies outside the walls with the ring road round that; some small towns have neither.
+ * `outline` is the line of the ring road, `core` the walls (left out where there is no belt between
+ * them). */
 export function planEuroOldTown(t: Terrain, d: DensityField, bounds: Bounds, params: CityParams, rng: Rng): OldTown {
-  const c = d.centres[0];
-  const { wallM, beltM } = wallSize(params as Euro, bounds);
+  const c = d.centres[0], euro = (params as Euro).euro;
+  const kind = rng.next(), plan = kind < 0.24 ? "planned" : kind < 0.5 ? "long" : "grown";
+  const ringless = rng.next() < 0.5 && params.population <= RINGLESS_MAX_POPULATION && euro.greenBelt <= 0.5;
+  const size = wallSize(params as Euro, bounds), wallM = size.wallM, beltM = ringless ? 0 : size.beltM;
   const R = wallM + beltM;
-  const wave = [2, 3, 4, 5].map((k) => ({ k, a: rng.range(0.03, 0.1) / Math.sqrt(k - 1), p: rng.range(0, 2 * Math.PI) }));
-  const stretch = rng.range(0.74, 0.95), axis = rng.range(0, Math.PI);
+  const rough = plan === "planned" ? 0.2 : 1;
+  const wave = [2, 3, 4, 5].map((k) => ({ k, a: (rough * rng.range(0.03, 0.1)) / Math.sqrt(k - 1), p: rng.range(0, 2 * Math.PI) }));
+  const stretch = plan === "long" ? rng.range(0.52, 0.66) : plan === "planned" ? rng.range(0.7, 0.95) : rng.range(0.76, 0.95);
+  const axis = bankAlong(t, c, R * 1.6) ?? rng.range(0, Math.PI);
   const N = 64;
   let radii: number[] = [];
   for (let i = 0; i < N; i++) {
     const th = (i / N) * 2 * Math.PI, cx = M.cos(th), sy = M.sin(th);
-    let r = (R * Math.sqrt(stretch) * (1 + wave.reduce((s, q) => s + q.a * M.sin(q.k * th + q.p), 0))) / M.hypot(M.cos(th - axis), M.sin(th - axis) / stretch);
+    const u = Math.abs(M.cos(th - axis)), v = Math.abs(M.sin(th - axis)) / stretch;
+    const round = plan === "planned" ? 0.93 * M.pow(M.pow(u, 5) + M.pow(v, 5), 0.2) : M.hypot(u, v);
+    let r = (R * Math.sqrt(stretch) * (1 + wave.reduce((s, q) => s + q.a * M.sin(q.k * th + q.p), 0))) / round;
     // The nearest bank is as far as the town goes.
     for (let s = 60; s < r + 40; s += 10) {
       const x = c.x + s * cx, y = c.y + s * sy;
@@ -284,19 +301,81 @@ export function planEuroOldTown(t: Terrain, d: DensityField, bounds: Bounds, par
     }
     radii.push(r);
   }
-  for (let pass = 0; pass < 4; pass++) radii = radii.map((r, i) => Math.min(r, (radii[(i + N - 1) % N] + 2 * r + radii[(i + 1) % N]) / 4));
+  for (let pass = 0; pass < (plan === "planned" ? 1 : 4); pass++) radii = radii.map((r, i) => Math.min(r, (radii[(i + N - 1) % N] + 2 * r + radii[(i + 1) % N]) / 4));
   const at = (r: number, i: number): P2 => [c.x + r * M.cos((i / N) * 2 * Math.PI), c.y + r * M.sin((i / N) * 2 * Math.PI)];
   const outline: Ring = radii.map(at);
   const core: Ring | undefined = beltM ? radii.map((r, i) => at(Math.max(85, r - beltM), i)) : undefined;
-  // Market square: four- or five-sided, 90 to 130 m across in a large town.
+  // Market square: four- or five-sided, 90 to 130 m across in a large town; a planned town has a
+  // straight-sided one of up to 150 by 100 m.
   const inner = Math.min(...radii) - beltM;
-  const n = rng.int(4, 5), rot = rng.range(0, 2 * Math.PI), sr = Math.min(0.42 * inner, Math.min(72, 36 + 0.11 * Math.sqrt(params.population)) * rng.range(0.9, 1.15));
-  const square: Ring = [];
-  for (let i = 0; i < n; i++) {
-    const th = rot + ((i + rng.range(-0.12, 0.12)) / n) * 2 * Math.PI, r = sr * rng.range(0.88, 1.12);
-    square.push([c.x + r * M.cos(th), c.y + r * M.sin(th)]);
+  const usual = Math.min(72, 36 + 0.11 * Math.sqrt(params.population)) * rng.range(0.9, 1.15), square: Ring = [];
+  if (plan === "planned") {
+    const half = Math.min(0.42 * inner, 1.05 * usual), other = half * rng.range(0.62, 0.95), u: P2 = [M.cos(axis), M.sin(axis)];
+    for (const [a, b] of [[-half, -other], [half, -other], [half, other], [-half, other]]) square.push([c.x + u[0] * a - u[1] * b, c.y + u[1] * a + u[0] * b]);
+  } else {
+    const n = rng.int(4, 5), rot = rng.range(0, 2 * Math.PI), sr = Math.min(0.42 * inner, usual);
+    for (let i = 0; i < n; i++) {
+      const th = rot + ((i + rng.range(-0.12, 0.12)) / n) * 2 * Math.PI, r = sr * rng.range(0.88, 1.12);
+      square.push([c.x + r * M.cos(th), c.y + r * M.sin(th)]);
+    }
   }
-  return { centre: [c.x, c.y], radiusM: R, outline, square, ...(core ? { core } : {}) };
+  return { centre: [c.x, c.y], radiusM: R, outline, square, ...(core ? { core } : {}), ...(plan === "planned" ? { gridAxis: axis } : {}), ...(ringless ? { ringless: true as const } : {}) };
+}
+
+/** Direction of the nearest bank within `reach` of a point, or null where there is no water. */
+function bankAlong(t: Terrain, c: { x: number; y: number }, reach: number): number | null {
+  let sx = 0, sy = 0;
+  for (let i = 0; i < 32; i++) {
+    const cx = M.cos((i / 32) * 2 * Math.PI), sy0 = M.sin((i / 32) * 2 * Math.PI);
+    for (let s = 60; s < reach; s += 20) {
+      const x = c.x + s * cx, y = c.y + s * sy0;
+      if (x < 0 || y < 0 || x >= t.cols * t.cellM || y >= t.rows * t.cellM) break;
+      if (isWater(t, x, y)) { sx += cx / s; sy += sy0 / s; break; }
+    }
+  }
+  return M.hypot(sx, sy) < 1e-4 ? null : M.atan2(sy, sx) + Math.PI / 2;
+}
+
+/** The streets of a planned town: straight, square to each other, from wall to wall, those along the
+ * sides of the market square first; now and then a stretch is missing. */
+export function gridLanes(ot: OldTown, rng: Rng, add: (a: Pt, b: Pt) => boolean): void {
+  const [cx, cy] = ot.centre, q = ot.square, N = ot.outline.length;
+  const u: P2 = [M.cos(ot.gridAxis!), M.sin(ot.gridAxis!)], v: P2 = [-u[1], u[0]];
+  const half = [q, [q[1], q[2]] as Ring].map(([a, b]) => M.hypot(b[0] - a[0], b[1] - a[1]) / 2);
+  const reach = 2 * Math.max(...ot.outline.map((p) => M.hypot(p[0] - cx, p[1] - cy)));
+  for (let i = 0; i < 4; i++) add({ x: q[i][0], y: q[i][1] }, { x: q[(i + 1) % 4][0], y: q[(i + 1) % 4][1] });
+  for (const fam of [0, 1]) {
+    const along = fam ? v : u, across = fam ? u : v, edge = half[1 - fam], clear = half[fam];
+    const offsets: number[] = [];
+    for (const side of [1, -1]) for (let o = edge; o < reach; o += fam ? rng.range(62, 100) : rng.range(46, 66)) offsets.push(side * o);
+    for (const o of offsets) {
+      const tilt = Math.abs(Math.abs(o) - edge) < 1 ? 0 : rng.range(-0.02, 0.02);
+      const at = (s: number): Pt => ({ x: cx + along[0] * s + across[0] * (o + tilt * s), y: cy + along[1] * s + across[1] * (o + tilt * s) });
+      // Where the line meets the walls.
+      const a = at(-reach), b = at(reach), ts: number[] = [];
+      for (let i = 0; i < N; i++) {
+        const p = ot.outline[i], r = ot.outline[(i + 1) % N], ex = r[0] - p[0], ey = r[1] - p[1], dx = b.x - a.x, dy = b.y - a.y, det = dx * ey - dy * ex;
+        if (Math.abs(det) < 1e-9) continue;
+        const s = ((p[0] - a.x) * ey - (p[1] - a.y) * ex) / det, w = ((p[0] - a.x) * dy - (p[1] - a.y) * dx) / det;
+        if (w >= 0 && w < 1 && s > 0 && s < 1) ts.push((2 * s - 1) * reach);
+      }
+      if (ts.length < 2) continue;
+      const s0 = Math.min(...ts), s1 = Math.max(...ts);
+      if (s1 - s0 < 60) continue;
+      // From the middle outwards, so that both ends reach the walls.
+      const gap = Math.abs(o) < edge + 1 && Math.abs(o) > edge - 1 ? 0 : rng.next() < 0.3 ? rng.range(0.25, 0.75) : 0;
+      for (const [from, to] of [[0.5 * (s0 + s1), s1], [0.5 * (s0 + s1), s0]]) {
+        const n = Math.max(1, Math.round(Math.abs(to - from) / 25));
+        for (let i = 0; i < n; i++) {
+          const f = from + ((to - from) * i) / n, g = from + ((to - from) * (i + 1)) / n, m = (f + g) / 2;
+          // Not across the square, whose sides are laid already.
+          if (Math.abs(o) < edge + 1 && Math.abs(m) < clear) continue;
+          if (gap && Math.abs((m - s0) / (s1 - s0) - gap) < 0.09) continue;
+          if (!add(at(f), at(g))) break;
+        }
+      }
+    }
+  }
 }
 
 /** The part of an old town inside its walls (everything within the ring road where there is no belt). */

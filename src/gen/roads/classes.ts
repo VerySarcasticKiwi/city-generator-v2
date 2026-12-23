@@ -2,6 +2,8 @@
  * Sources: AASHTO "Green Book" lane and shoulder widths and maximum grades for rolling terrain;
  * typical US cross-sections for a 4-lane interstate and a 4-lane arterial with a centre turn lane. */
 
+import type { RoadVariant } from "./graph";
+
 export type RoadClass = "highway" | "ramp" | "arterial" | "local" | "lane";
 
 export interface RoadSpec {
@@ -31,8 +33,35 @@ export const ROAD_SPECS: Record<RoadClass, RoadSpec> = {
   lane: { label: "Old-town lane", lanes: 2, pavementM: 6, rightOfWayM: 9, maxGrade: 0.15 },
 };
 
+/** European streets are narrower. A main road has two lanes of 3.5 m between verges or parking bays
+ * and broad pavements, 22 m from front to front; only tram streets and the busiest approaches are
+ * paved wider (`EURO_MAIN_PAVED_M`). A residential street is 6 m between kerbs in a 12 m street. */
+export const EURO_SPECS: Record<RoadClass, RoadSpec> = {
+  ...ROAD_SPECS,
+  arterial: { label: "Main road", lanes: 2, pavementM: 7, rightOfWayM: 22, maxGrade: 0.08 },
+  local: { label: "Residential street", lanes: 2, pavementM: 6, rightOfWayM: 12, maxGrade: 0.12 },
+};
+
+/** Paved width of a European main road by its layout, m. */
+export const EURO_MAIN_PAVED_M: Record<RoadVariant | "plain", number> = { plain: 7, bike: 7, ped: 7, tram: 13.2, "tram-bike": 12.8, wide: 13.2 };
+
+/** The dimensions of a street network's roads. */
+export const specsOf = (roads: { euro?: boolean }): Record<RoadClass, RoadSpec> => (roads.euro ? EURO_SPECS : ROAD_SPECS);
+
+/** Paved width of one street, kerb to kerb, m. */
+export function pavedM(e: { cls: RoadClass; variant?: RoadVariant }, euro: boolean): number {
+  if (!euro) return ROAD_SPECS[e.cls].pavementM;
+  return e.cls === "arterial" ? EURO_MAIN_PAVED_M[e.variant ?? "plain"] : EURO_SPECS[e.cls].pavementM;
+}
+
+/** The widest a street of a class is ever paved, m: before the trams are planned, a main road may still
+ * turn out to be a tram street. */
+export const widestM = (cls: RoadClass, euro: boolean): number => (euro && cls === "arterial" ? EURO_MAIN_PAVED_M.tram : pavedM({ cls }, euro));
+
 /** Cul-de-sac turnaround: 50 ft right-of-way radius, about 12 m paved (Phoenix City Code 32-27). */
 export const CUL_DE_SAC_PAVED_RADIUS_M = 12;
+/** European turning circle: enough for a car, and for a refuse lorry that backs up once. */
+export const EURO_TURNING_RADIUS_M = 7;
 
 /** Higher rank wins when two classes share a node (e.g. which grade limit anchors a junction). */
 export const CLASS_RANK: Record<RoadClass, number> = { highway: 3, arterial: 2, ramp: 1.5, local: 1, lane: 0 };

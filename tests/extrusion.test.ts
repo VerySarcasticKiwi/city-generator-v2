@@ -70,7 +70,7 @@ describe("2.5D extrusion", () => {
     // town-house brick, water towers in the plant's painted metal, the cemetery chapel in the
     // church's stone and the golf clubhouse in town-house brick. The European tenements and terraces
     // share the town houses' plaster and the town hall the church's stone.
-    const lotKinds = Object.keys(FACADE_OF).filter((k) => !["station", "terminal", "hangar", "stadium", "arena", "theatre", "dorm", "chimney", "fire", "watertower", "chapel", "clubhouse", "tenement", "rowhouse", "townhall", "barn"].includes(k)) as (keyof typeof FACADE_OF)[];
+    const lotKinds = Object.keys(FACADE_OF).filter((k) => !["station", "terminal", "hangar", "stadium", "arena", "theatre", "dorm", "chimney", "fire", "watertower", "chapel", "clubhouse", "tenement", "rowhouse", "townhall", "barn", "annex", "castle"].includes(k)) as (keyof typeof FACADE_OF)[];
     expect(new Set(lotKinds.map((k) => FACADE_OF[k])).size).toBe(lotKinds.length);
     const { geometry } = buildExtrusionGeometry(city.buildings);
     const used = geometry.groups.filter((g) => g.count > 0).map((g) => EXTRUSION_MATERIALS[g.materialIndex!]);

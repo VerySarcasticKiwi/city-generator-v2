@@ -167,9 +167,15 @@ export function buildRail(t: Terrain, d: DensityField, g: RoadGraph, bounds: Bou
     const wider = straightestNear(path, centre, site, t, a, b, inOld, clash);
     if (wider.score < stop.score) stop = wider;
   }
-  path = easeCurves(path, stop.p, 110);
   // The platform itself (±100 m) stays exactly on the snapped line.
-  path = easeCurves(straightenAt(path, stop.p, 110), stop.p, 110, Math.ceil(100 / RAIL_STEP_M));
+  const settle = (p: Pt[]) => easeCurves(straightenAt(easeCurves(p, stop.p, 110), stop.p, 110), stop.p, 110, Math.ceil(100 / RAIL_STEP_M));
+  path = settle(path);
+  // Easing moves the line a little, now and then onto a road: then the station finds another place.
+  for (let k = 0; euro && k < 3 && stop.score < 1000 && standsOnRoad(g, t, path, stop.p, centre); k++) {
+    stop = straightestNear(path, centre, site, t, r0, r1 + 400, inOld, clash);
+    if (stop.score < 1000) path = settle(path);
+  }
+  if (euro && stop.score < 1000 && standsOnRoad(g, t, path, stop.p, centre)) stop = { ...stop, score: 1000 };
 
   const main = profile(t, path, euro ? lifts(g, path, stop.score < 1000 ? stop.p : null) : undefined);
   // A line with no room for a station clear of the roads passes through without stopping.
@@ -324,7 +330,7 @@ function straightestNear(
  * run through the station: the platform, depot and forecourt on the downtown side, with a margin
  * for the easing that still moves the line a little. Arterials cross the tracks either side of
  * the station instead, as level crossings at the ends of the platform. */
-function stationClash(g: RoadGraph, t: Terrain, o: Pt, u: Pt, centre: Pt): boolean {
+function stationClash(g: RoadGraph, t: Terrain, o: Pt, u: Pt, centre: Pt, marginM = 8): boolean {
   let v = { x: -u.y, y: u.x };
   if ((centre.x - o.x) * v.x + (centre.y - o.y) * v.y < 0) v = { x: -v.x, y: -v.y };
   const S = 125, T0 = -12, T1 = STATION_PLAZA_DEPTH_M + 10;
@@ -333,13 +339,21 @@ function stationClash(g: RoadGraph, t: Terrain, o: Pt, u: Pt, centre: Pt): boole
   for (const k of g.edgesNear(o.x - r, o.y - r, o.x + r, o.y + r)) {
     const e = g.edges[k];
     const A = g.nodes[e.a], B = g.nodes[e.b];
-    const within = ROAD_SPECS[e.cls].pavementM / 2 + 8;
+    const within = ROAD_SPECS[e.cls].pavementM / 2 + marginM;
     for (let s = -S; s <= S; s += 10) for (let tt = T0; tt <= T1; tt += 10) {
       const q = { x: o.x + u.x * s + v.x * tt, y: o.y + u.y * s + v.y * tt };
       if (segDist(q, A, B) < within) return true;
     }
   }
   return false;
+}
+
+/** Whether the station would stand on a road once the line is in its final place. */
+function standsOnRoad(g: RoadGraph, t: Terrain, path: Pt[], stop: Pt, centre: Pt): boolean {
+  let k0 = 0, bd = Infinity;
+  path.forEach((p, k) => { const r = M.hypot(p.x - stop.x, p.y - stop.y); if (r < bd) { bd = r; k0 = k; } });
+  const a = path[Math.max(0, k0 - 3)], b = path[Math.min(path.length - 1, k0 + 3)], l = M.hypot(b.x - a.x, b.y - a.y) || 1;
+  return stationClash(g, t, path[k0], { x: (b.x - a.x) / l, y: (b.y - a.y) / l }, centre, 1);
 }
 
 /** Pulls the line straight through the station so the platform can run alongside it. The straight
