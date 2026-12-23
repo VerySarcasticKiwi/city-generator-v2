@@ -14,11 +14,11 @@ import { farOut } from "./site";
 const TOWN_A = ["Alten", "Brenn", "Dorn", "Eber", "Falken", "Grün", "Hohen", "Linden", "Marien", "Neuen", "Rosen", "Silber", "Stein", "Wald", "Weiden", "Burg", "Falk", "Lauter", "Kron", "Winter"];
 const TOWN_B = ["berg", "burg", "stadt", "feld", "au", "bach", "brück", "hafen", "tal", "stein"];
 const TOWN_WHOLE = ["Montclair", "Valmont", "Beauvallon", "Castelnuovo", "Roccaverde", "Villaluz", "Sankt Florin", "Santa Verena", "Dobrowa", "Kamienica", "Nowy Zamek", "Starograd", "Belgora", "Novigrad", "Lipowiec", "Brzegowo", "Vysoké", "Kaldvik", "Nyborg", "Osterholm", "Sandvika", "Veldhoven", "Zuiderdam", "Aldmere", "Corvina", "Tarnova", "Rivalta", "Pontevara", "Marbourg", "Saint-Aubin"];
-const VILLAGES = ["Altdorf", "Ostrov", "Lipa", "Beaulieu", "Neudorf", "Olszyna", "Borgo", "Vela", "Podgora", "Ulmen", "Zabrze", "Marnes", "Kirchau", "Sadova", "Lunde", "Molina", "Brod", "Hagen", "Celina", "Wierzby"];
-const PEOPLE = ["Copernicus", "Chopin", "Mozart", "Beethoven", "Curie", "Kepler", "Galileo", "Newton", "Darwin", "Pasteur", "Goethe", "Schiller", "Dante", "Petrarch", "Rembrandt", "Vermeer", "Rubens", "Dürer", "Cervantes", "Ibsen", "Grieg", "Sibelius", "Dvořák", "Smetana", "Liszt", "Bartók", "Verdi", "Vivaldi", "Bach", "Handel", "Erasmus", "Descartes", "Pascal", "Voltaire", "Balzac", "Zola", "Hugo", "Molière", "Leibniz", "Gauss", "Euler", "Linnaeus", "Nobel", "Volta", "Marconi", "Gutenberg", "Shakespeare", "Byron", "Kant", "Mendel", "Matejko", "Mickiewicz", "Andersen", "Monet", "Cézanne", "Klimt"];
-const CITIES = ["Vienna", "Prague", "Kraków", "Lisbon", "Porto", "Seville", "Turin", "Verona", "Geneva", "Basel", "Munich", "Dresden", "Leipzig", "Hamburg", "Bremen", "Ghent", "Bruges", "Antwerp", "Utrecht", "Delft", "Copenhagen", "Oslo", "Bergen", "Stockholm", "Helsinki", "Riga", "Tallinn", "Vilnius", "Warsaw", "Gdańsk", "Lviv", "Budapest", "Ljubljana", "Zagreb", "Trieste", "Graz", "Salzburg", "Lyon", "Nantes", "Strasbourg"];
-const PLANTS = ["Linden", "Chestnut", "Maple", "Oak", "Birch", "Poplar", "Willow", "Ash", "Elm", "Beech", "Hazel", "Rowan", "Acacia", "Juniper", "Lilac", "Rose", "Tulip", "Violet", "Lavender", "Jasmine", "Heather", "Cherry", "Apple", "Pear", "Plum", "Walnut", "Hawthorn", "Fern", "Ivy", "Clover"];
-const LAND = ["Meadow", "Garden", "Orchard", "Vineyard", "Mill", "Chapel", "Brook", "Hill", "Field", "Forest", "Spring", "Bridge", "Convent", "Tower", "Well", "Pond", "Quarry", "Windmill", "Shepherd", "Sunny", "Quiet", "Green", "Long", "Short", "Upper", "Lower", "Old School", "Station", "Barracks", "Brewery", "Brickworks", "Post", "Customs", "Artisan", "Gardener", "Miller", "Weaver", "Potter", "Baker", "Fisherman", "Forester", "Swallow", "Nightingale", "Stork", "Lark", "Skylark", "Falcon", "Deer", "Fox", "Hare"];
+const VILLAGES = ["Altdorf", "Ostrov", "Lipa", "Beaulieu", "Neudorf", "Olszyna", "Borgo", "Vela", "Podgora", "Ulmen", "Zabrze", "Marnes", "Kirchau", "Sadova", "Lunde", "Molina", "Brod", "Hagen", "Celina", "Wierzby", "Rudna", "Zelena", "Hradec", "Weiler", "Obernau", "Niederau", "Kleinfeld", "Grosswald", "Lesna", "Dolna", "Gorna", "Brzoza", "Sosnowa", "Villers", "Fontenay", "Courcelles", "Montigny", "Campo", "Fontana", "Ponte Alto", "Rocca", "Valle", "Skov", "Holm", "Vik", "Sund", "Berghem", "Oosterwijk", "Westdorp", "Malin"];
+const PEOPLE = ["Copernicus", "Chopin", "Mozart", "Beethoven", "Curie", "Kepler", "Galileo", "Newton", "Darwin", "Pasteur", "Goethe", "Schiller", "Dante", "Petrarch", "Rembrandt", "Vermeer", "Rubens", "Dürer", "Cervantes", "Ibsen", "Grieg", "Sibelius", "Dvořák", "Smetana", "Liszt", "Bartók", "Verdi", "Vivaldi", "Bach", "Handel", "Erasmus", "Descartes", "Pascal", "Voltaire", "Balzac", "Zola", "Hugo", "Molière", "Leibniz", "Gauss", "Euler", "Linnaeus", "Nobel", "Volta", "Marconi", "Gutenberg", "Shakespeare", "Byron", "Kant", "Mendel", "Matejko", "Mickiewicz", "Andersen", "Monet", "Cézanne", "Klimt", "Schubert", "Haydn", "Brahms", "Schumann", "Mendelssohn", "Wagner", "Strauss", "Mahler", "Debussy", "Ravel", "Berlioz", "Bizet", "Puccini", "Rossini", "Janáček", "Nielsen", "Heine", "Lessing", "Herder", "Hölderlin", "Rilke", "Tolstoy", "Chekhov", "Pushkin", "Słowacki", "Sienkiewicz", "Prus", "Reymont", "Čapek", "Němcová", "Andrić", "Prešeren", "Petőfi", "Camões", "Pessoa", "Lorca", "Machado", "Goya", "Velázquez", "Murillo", "Titian", "Raphael", "Donatello", "Botticelli", "Caravaggio", "Tiepolo", "Van Dyck", "Van Gogh", "Renoir", "Degas", "Rodin", "Munch", "Holbein", "Cranach", "Humboldt", "Röntgen", "Siemens", "Ampère", "Fermat", "Laplace", "Lavoisier", "Tycho Brahe", "Ørsted", "Torricelli", "Hevelius", "Comenius", "Montaigne", "Rousseau", "Spinoza", "Hegel", "Fontane", "Lagerlöf", "Strindberg", "Tetmajer", "Kossak", "Moniuszko", "Paderewski", "Skłodowska", "Dickens", "Milton", "Yeats", "Joyce", "Swift", "Burns"];
+const CITIES = ["Vienna", "Prague", "Kraków", "Lisbon", "Porto", "Seville", "Turin", "Verona", "Geneva", "Basel", "Munich", "Dresden", "Leipzig", "Hamburg", "Bremen", "Ghent", "Bruges", "Antwerp", "Utrecht", "Delft", "Copenhagen", "Oslo", "Bergen", "Stockholm", "Helsinki", "Riga", "Tallinn", "Vilnius", "Warsaw", "Gdańsk", "Lviv", "Budapest", "Ljubljana", "Zagreb", "Trieste", "Graz", "Salzburg", "Lyon", "Nantes", "Strasbourg", "Rouen", "Reims", "Dijon", "Bordeaux", "Toulouse", "Avignon", "Cologne", "Mainz", "Trier", "Nuremberg", "Augsburg", "Erfurt", "Weimar", "Lübeck", "Rostock", "Szczecin", "Poznań", "Wrocław", "Toruń", "Lublin", "Brno", "Olomouc", "Bratislava", "Košice", "Győr", "Pécs", "Maribor", "Rijeka", "Split", "Padua", "Bologna", "Siena", "Pisa", "Parma", "Mantua", "Genoa", "Ravenna", "Coimbra", "Braga", "Salamanca", "Toledo", "Granada", "Córdoba", "Bilbao", "Leuven", "Mechelen", "Haarlem", "Leiden", "Groningen", "Aarhus", "Odense", "Malmö", "Uppsala", "Turku", "Tartu", "Kaunas", "Bern", "Zurich", "Lucerne", "Innsbruck", "Linz"];
+const PLANTS = ["Linden", "Chestnut", "Maple", "Oak", "Birch", "Poplar", "Willow", "Ash", "Elm", "Beech", "Hazel", "Rowan", "Acacia", "Juniper", "Lilac", "Rose", "Tulip", "Violet", "Lavender", "Jasmine", "Heather", "Cherry", "Apple", "Pear", "Plum", "Walnut", "Hawthorn", "Fern", "Ivy", "Clover", "Larch", "Spruce", "Pine", "Hornbeam", "Sycamore", "Mulberry", "Peach", "Apricot", "Hop", "Barberry", "Dogwood", "Elder", "Honeysuckle", "Peony", "Poppy", "Cornflower", "Daisy", "Iris", "Lily", "Magnolia", "Mint", "Sorrel", "Thyme", "Camomile", "Sunflower"];
+const LAND = ["Meadow", "Garden", "Orchard", "Vineyard", "Mill", "Chapel", "Brook", "Hill", "Field", "Forest", "Spring", "Bridge", "Convent", "Tower", "Well", "Pond", "Quarry", "Windmill", "Shepherd", "Sunny", "Quiet", "Green", "Long", "Short", "Upper", "Lower", "Old School", "Station", "Barracks", "Brewery", "Brickworks", "Post", "Customs", "Artisan", "Gardener", "Miller", "Weaver", "Potter", "Baker", "Fisherman", "Forester", "Swallow", "Nightingale", "Stork", "Lark", "Skylark", "Falcon", "Deer", "Fox", "Hare", "Rampart", "Moat", "Bastion", "Watchtower", "Toll", "Ferry", "Harvest", "Granary", "Barn", "Smithy", "Bell Tower", "Fountain", "Lime Kiln", "Saltworks", "Clay Pit", "Gravel", "Sand", "Heath", "Marsh", "Reed", "Alder", "Birchwood", "Oakwood", "Cloister", "Priory", "Parish", "Hospital Hill", "School", "Library", "Theatre", "Museum", "Cavalry", "Artillery", "Carpenter", "Locksmith", "Saddler", "Cooper", "Bookbinder", "Clockmaker", "Glassblower", "Beekeeper", "Shepherdess", "Raftsman", "Boatman", "Blackbird", "Robin", "Finch", "Kingfisher", "Heron", "Crane", "Squirrel", "Hedgehog", "Badger"];
 const WORKS = ["Foundry", "Factory", "Steelworks", "Warehouse", "Textile", "Engine", "Turbine", "Cable", "Glassworks", "Papermill", "Tannery", "Goods Yard", "Industry", "Workshop", "Assembly", "Freight", "Machine", "Gasworks", "Cement", "Copper"];
 const SAINTS = ["St. Nicholas", "St. Anne", "St. Martin", "St. Catherine", "St. Florian", "St. Barbara", "St. James", "St. Michael", "St. Mary", "St. Peter", "St. Stephen", "St. Lawrence", "St. George", "St. Adalbert", "St. Hedwig", "St. Francis", "St. Clare", "St. Roch", "St. Ursula", "Holy Cross", "Holy Trinity", "All Saints", "Sacred Heart", "Corpus Christi"];
 const QUARTERS = ["Vineyards", "Mill Quarter", "Upper Town", "Gardens", "St. Anne", "St. Martin", "New Town", "Weavers' Quarter", "Castle Hill", "Orchards", "King's Meadow", "Linden Quarter", "Brewery Quarter", "St. Barbara", "Windmills", "Hillside", "Stone Bridge", "Abbey Fields", "Bastion", "Northern Quarter", "Rosengarten", "Belvedere", "Green Hills", "Long Meadow", "Birch Estate", "Sun Estate", "Garden City", "Old Brickworks", "Copernicus Estate", "Forest Edge", "Three Oaks", "Bird Estate"];
@@ -97,10 +97,24 @@ export function euroNames(city: City, base: CityNames, rng: Rng): CityNames {
   // Places.
   const parks = new Pool(rng);
   let schools = 0, high = 0, church = 0, fire = 0;
+  const first = rng.int(0, PEOPLE.length - 1);
   const saints = [...SAINTS];
   for (let k = saints.length - 1; k > 0; k--) { const m = Math.floor(rng.next() * (k + 1)); [saints[k], saints[m]] = [saints[m], saints[k]]; }
+  const at = (p: PlaceLabel, q: { x: number; y: number } | null | undefined) => !!q && M.hypot(p.x - q.x, p.y - q.y) < 1;
+  const station = city.transport.rail?.station?.centre, field = city.transport.airport;
+  const landmark = (p: PlaceLabel) => (city.landmarks ?? []).find((l) => at(p, l))?.kind;
   const place = (p: PlaceLabel): string => {
     const n = p.name;
+    if (p.kind === "landmark") {
+      // What stands there says more than what it was called.
+      if (station && at(p, { x: station[0], y: station[1] })) return `${name} ${d.centres.length > 1 && city.params.population >= 20_000 ? "Main Station" : "Station"}`;
+      if (field && at(p, { x: (field.axis[0][0] + field.axis[1][0]) / 2, y: (field.axis[0][1] + field.axis[1][1]) / 2 })) return `${name} ${field.lengthM >= 2000 ? "Airport" : "Airfield"}`;
+      const kind = landmark(p);
+      if (kind === "high") return `${PEOPLE[(high++ * 7 + first) % PEOPLE.length]} ${high % 3 === 2 ? "Lyceum" : "Secondary School"}`;
+      if (kind === "mall") return nm.take(() => `Galeria ${nm.pick(["Nova", "Europa", "Victoria", "Centrum", "Solaris"])}`) ?? `Galeria ${name}`;
+      if (/(Marina|Yacht Club)$/.test(n)) return `${name} Marina`;
+      if (kind === "hospital") return city.campus ? "University Hospital" : nm.take(() => nm.pick([`${name} Hospital`, "City Hospital", "Regional Hospital", `${ofSaint(nm.pick(SAINTS.filter((x) => /^St\./.test(x))))} Hospital`])) ?? `${name} Hospital`;
+    }
     if (p.kind === "downtown") return "Old Town";
     if (p.kind === "water") return n.replace(/^Lake .*$/, () => waters("Lake")).replace(/^.* (River|Lake|Bay|Sound|Creek)$/, (_, w: string) => waters(w));
     if (p.kind === "park") {
@@ -116,7 +130,7 @@ export function euroNames(city: City, base: CityNames, rng: Rng): CityNames {
     }
     // Landmarks: by what they are.
     if (/Elementary/.test(n)) return `Primary School No. ${++schools}`;
-    if (/(Middle|High) School|Academy/.test(n)) return `${PEOPLE[(high++ * 7 + 3) % PEOPLE.length]} Secondary School`;
+    if (/(Middle|High) School|Academy/.test(n)) return `${PEOPLE[(high++ * 7 + first) % PEOPLE.length]} Secondary School`;
     if (/Church|Chapel|Our Lady|Episcopal|Baptist|Methodist|Cathedral|Tabernacle|Presbyterian|Lutheran|Temple|St\. /.test(n) && !/Hospital|Cemetery/.test(n)) {
       const own = ofSaint(saints[church++ % saints.length]);
       return church === 1 ? `${own} Cathedral` : `${own} Church`;
@@ -124,11 +138,9 @@ export function euroNames(city: City, base: CityNames, rng: Rng): CityNames {
     if (/Fire Station/.test(n)) return `Fire Station ${++fire}`;
     if (/Cemetery|Memorial|Gardens of|Lawn/.test(n)) return nm.take(() => `${nm.pick([...PLANTS, ...LAND])} Cemetery`) ?? n;
     if (/Mall|Galleria|Shopping|Town Center|Plaza/.test(n)) return nm.take(() => `Galeria ${nm.pick(["Nova", "Europa", "Victoria", "Centrum", "Solaris"])}`) ?? n;
-    if (/Hospital|Medical/.test(n)) return "University Hospital";
     if (/University|College/.test(n)) return `University of ${name}`;
     if (/Opera|Performing|Theat|Concert/.test(n)) return `${name} Opera`;
     if (/Power|Generating|Energy/.test(n)) return `${name} Power Station`;
-    if (/Station$/.test(n)) return `${name} Main Station`;
     if (/Airport|Airfield/.test(n) || /Field$/.test(n) && airfield(p)) return `${name} Airport`;
     if (city.transport.port?.harbour && n.startsWith("Port of ")) return `${name} Harbour`;
     if (/Port|Harbor|Terminal|Marina|Dock/.test(n) && !/Fort|Newport/.test(n.replace(old, ""))) return n.replace(old, name).replace(/Harbor/g, "Harbour");
@@ -157,6 +169,12 @@ export function euroNames(city: City, base: CityNames, rng: Rng): CityNames {
   }
   if (d.business) places.push({ name: "Business District", kind: "district", x: d.business.x, y: d.business.y, sizeM: 450 });
   const hall = city.buildings.find((b) => b.kind === "townhall");
+  const PUBLIC = ["City Museum", "Public Library", "District Court", "Covered Market", "Music School", "Savings Bank", "Main Post Office", "City Baths", "Concert Hall", "Art Gallery", "Land Registry", "College of Commerce", "Academy of Fine Arts", "Customs House", "Chamber of Trade", "Archive", "County Hall", "Science Museum", "Polytechnic", "Natural History Museum"];
+  for (const l of city.landmarks ?? []) {
+    if (l.kind === "civic") { const n = PUBLIC.find((q) => nm.claim(q)); if (n) places.push({ name: n, kind: "landmark", x: l.x, y: l.y, sizeM: 45 }); }
+    if (l.kind === "castle") places.push({ name: `${name} Castle`, kind: "landmark", x: l.x, y: l.y, sizeM: 90 });
+    if (l.kind === "retailpark") places.push({ name: nm.take(() => `${nm.pick([...LAND, "North", "South", "East", "West"])} Retail Park`) ?? "Retail Park", kind: "landmark", x: l.x, y: l.y, sizeM: 90 });
+  }
   if (hall) places.push({ name: "Town Hall", kind: "landmark", x: ot.centre[0], y: ot.centre[1], sizeM: 40 });
   (city.squares ?? []).forEach((s, i) => {
     if (s.kind === "market") return;

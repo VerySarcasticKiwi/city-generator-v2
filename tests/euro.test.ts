@@ -94,6 +94,33 @@ describe.each(cities)("European city: %s", (_, c) => {
     expect(each).toBeLessThan(3.2);
   });
 
+  it("has the shops, schools and services of a town its size", () => {
+    const people = c.params.population, count = (kind: string) => (c.landmarks ?? []).filter((l) => l.kind === kind).length;
+    expect(count("supermarket")).toBeGreaterThanOrEqual(Math.floor(people / 13_000));
+    expect(count("supermarket")).toBeGreaterThan(0);
+    expect(count("petrol")).toBeGreaterThan(0);
+    expect(count("high")).toBeGreaterThan(0);
+    if (people >= 25_000) {
+      const mall = c.buildings.find((b) => b.kind === "mall")!;
+      expect(mall.floors).toBeGreaterThanOrEqual(3);
+      const [x, y] = ringCentroid(mall.outer), st = c.transport.rail!.station;
+      const ring = Math.min(...ot.outline.map((p, i) => distToSegment([x, y], p, ot.outline[(i + 1) % ot.outline.length])));
+      expect(Math.min(ring, st ? Math.hypot(st.centre[0] - x, st.centre[1] - y) : Infinity)).toBeLessThan(900);
+    }
+  });
+
+  it("keeps big airports for big cities, and stops buses at the station", () => {
+    const a = c.transport.airport, st = c.transport.rail?.station;
+    if (a && c.params.population < 90_000) expect(a.lengthM).toBeLessThan(2000);
+    if (st && c.buses.routes.length) expect(Math.min(...c.buses.stops.map((s) => Math.hypot(s.x - st.centre[0], s.y - st.centre[1])))).toBeLessThan(160);
+  });
+
+  it("has names that fit what they stand for", () => {
+    const names = c.names.places.map((p) => p.name);
+    expect(names.filter((n) => /Depot|Mall|Regional Airport|Medical Center|High School|Elementary/.test(n))).toEqual([]);
+    expect(names.includes("University Hospital")).toBe(!!c.campus && c.buildings.some((b) => b.kind === "hospital"));
+  });
+
   it("houses everybody", () => {
     const housed = c.buildings.reduce((s, b) => s + b.residents, 0);
     expect(Math.abs(housed - c.params.population) / c.params.population).toBeLessThan(0.02);

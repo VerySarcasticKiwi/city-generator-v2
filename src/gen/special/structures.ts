@@ -11,7 +11,13 @@ export function transportBuildings(tr: Transport): Building[] {
   const add = (outer: Ring, kind: Building["kind"], floors: number, heightM: number, roof: Building["roof"]) =>
     out.push({ outer, kind, roof, floors, heightM, residents: 0, parcel: -1, zone: ZONE.transport, footprintM2: Math.abs(ringArea(outer)) });
   // Two-storey brick depot with a hipped roof, as in most US railroad towns.
-  if (tr.rail?.station) add(tr.rail.station.building, "station", 2, 9, "hip");
+  const st = tr.rail?.station;
+  if (st?.wings) {
+    // A European one: a tall hall between two wings, and roofs over the platforms.
+    add(st.building, "station", 2, 13, "hip");
+    for (const w of st.wings) add(w, "station", 2, 8.5, "gable");
+    for (const r of st.roofs ?? []) { add(r, "station", 1, 4.4, "flat"); out[out.length - 1].baseM = 3.8; }
+  } else if (st) add(st.building, "station", 2, 9, "hip");
   if (tr.airport) {
     const big = tr.airport.lengthM >= 2000;
     add(tr.airport.terminal, "terminal", big ? 2 : 1, big ? 12 : 5, "flat");

@@ -12,7 +12,7 @@
  * Parking garages: downtowns past 25,000 people have multi-storey garages (4 to 7 decks of about
  * 3.1 m) on mid-value lots near the core, about one per 25,000 people. */
 
-import { allows, type CityParams } from "../../params";
+import { allows, isEuro, type CityParams } from "../../params";
 import type { Block } from "../blocks";
 import type { Building } from "../buildings";
 import { insideWithMargin, pointInRing } from "../buildings";
@@ -27,7 +27,9 @@ import type { Tree } from "./parks";
 import { ZONE } from "../zoning";
 import { M } from "../dmath";
 
-export type LandmarkKind = "mall" | "stadium" | "arena" | "theatre" | "plant" | SchoolLevel | "hospital" | "fire" | "watertower" | "cemetery";
+export type LandmarkKind = "mall" | "stadium" | "arena" | "theatre" | "plant" | SchoolLevel | "hospital" | "fire" | "watertower" | "cemetery"
+  // European cities (euro/landmarks.ts).
+  | "supermarket" | "retailpark" | "petrol" | "castle" | "civic";
 /** Schools (special/schools.ts). */
 export type SchoolLevel = "elementary" | "middle" | "high";
 
@@ -98,8 +100,9 @@ interface Candidate { b: Block; score: number }
 
 /** What siteLandmarks offers a later siting pass (see `more`). */
 export interface SiteApi {
-  /** Free blocks of the size given whose lots are at least `share` of the zones given. */
-  blocksFor: (minM2: number, maxM2: number, zones: Set<number>, share?: number) => Block[];
+  /** Free blocks of the size given whose lots are at least `share` of the zones given; `anywhere`
+   * takes in the ground kept off otherwise (a European old town). */
+  blocksFor: (minM2: number, maxM2: number, zones: Set<number>, share?: number, anywhere?: boolean) => Block[];
   /** The zone holding most of a block's lot area. */
   zoneOf: (b: Block) => number;
   /** Takes a block for a landmark laid out on it. */
@@ -129,8 +132,8 @@ export function siteLandmarks(
   });
   const used = new Set<number>();
   /** Blocks of the right size whose lots are mostly in the given zones. */
-  const blocksFor = (minM2: number, maxM2: number, zones: Set<number>, share = 0.8) => blocks.filter((b) => {
-    if (keepOff?.(ringCentroid(b.outer))) return false;
+  const blocksFor = (minM2: number, maxM2: number, zones: Set<number>, share = 0.8, anywhere = false) => blocks.filter((b) => {
+    if (!anywhere && keepOff?.(ringCentroid(b.outer))) return false;
     if (b.edge || used.has(b.id) || lotBlocks.has(b.id) || b.areaM2 < minM2 || b.areaM2 > maxM2) return false;
     const lots = byBlock.get(b.id) ?? [];
     if (!lots.length) return false;
@@ -156,7 +159,7 @@ export function siteLandmarks(
 
   // Mall: by a freeway exit (where traffic comes off: the ramp ends on the cross street).
   const exits: P2[] = interchanges.filter((ic) => ic.kind !== "cloverleaf").flatMap((ic) => ic.ramps.map((r) => r[r.length - 1]));
-  if (params.population >= MALL_MIN_POPULATION && exits.length && allows(params, "mall")) {
+  if (params.population >= MALL_MIN_POPULATION && exits.length && allows(params, "mall") && !isEuro(params)) {
     const target = Math.min(55_000, Math.max(25_000, 0.5 * params.population));
     const r = rng("mall");
     const byExit = (min: number, max: number) => blocksFor(min, max, MALL_ZONES).map((b) => {

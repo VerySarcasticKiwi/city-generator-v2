@@ -61,13 +61,13 @@ export function cityGeoJSON(city: City): string {
   if (rail) {
     add("railway", { type: "LineString", coordinates: rail.main.map((p) => ll([p.x, p.y])) }, { kind: "main line", gauge_mm: 1435 });
     for (const s of rail.sidings) add("railway", { type: "LineString", coordinates: s.map(ll) }, { kind: "siding", gauge_mm: 1435 });
-    if (rail.station) add("transport", polygon(rail.station.platform), { kind: "platform" });
+    if (rail.station) for (const p of [rail.station.platform, ...(rail.station.across ?? [])]) add("transport", polygon(p), { kind: "platform" });
     if (rail.yard) add("transport", polygon(rail.yard), { kind: "rail yard" });
   }
   if (city.transport.airport) {
     const a = city.transport.airport;
     add("transport", polygon(a.site), { kind: "airport" });
-    add("transport", polygon(a.runway), { kind: "runway", length_m: Math.round(a.lengthM), width_m: a.widthM });
+    add("transport", polygon(a.runway), { kind: "runway", length_m: Math.round(a.lengthM), width_m: a.widthM, ...(a.grass ? { surface: "grass" } : {}) });
   }
   if (city.transport.port) add("transport", polygon(city.transport.port.site), { kind: city.transport.port.harbour ? "harbour" : "port" });
   for (const l of city.landmarks ?? []) add("landmark", polygon(l.site), { kind: l.kind });

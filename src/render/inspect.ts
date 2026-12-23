@@ -36,7 +36,7 @@ const M2_PER_JOB: Partial<Record<string, number>> = { office: 25, townhall: 30, 
 
 export const BUILDING_LABEL: Record<BuildingKind, string> = {
   house: "House", apartment: "Apartment building", office: "Office building", mixed: "Shops with homes above",
-  retail: "Shop", industrial: "Industrial building", farm: "Farmhouse", barn: "Barn", townhouse: "Town house", tenement: "Town block house", rowhouse: "Terraced house", townhall: "Town hall", annex: "Yard building", castle: "Castle", church: "Church",
+  retail: "Shop", industrial: "Industrial building", farm: "Farmhouse", barn: "Barn", townhouse: "Town house", tenement: "Town block house", rowhouse: "Terraced house", townhall: "Town hall", annex: "Yard building", castle: "Castle", civic: "Public building", church: "Church",
   mall: "Shopping mall", garage: "Parking garage", stadium: "Stadium", arena: "Arena", theatre: "Performing arts center",
   college: "University building", dorm: "Residence hall", school: "School", hospital: "Hospital", fire: "Fire station",
   watertower: "Water tower", chapel: "Cemetery chapel", clubhouse: "Golf clubhouse", plant: "Power plant",
@@ -59,6 +59,7 @@ export const LANDMARK_LABEL: Record<LandmarkKind, string> = {
   mall: "Shopping mall", stadium: "Stadium", arena: "Arena", theatre: "Performing arts center", plant: "Power plant",
   elementary: "Elementary school", middle: "Middle school", high: "High school", hospital: "Hospital",
   fire: "Fire station", watertower: "Water tower", cemetery: "Cemetery",
+  supermarket: "Supermarket", retailpark: "Retail park", petrol: "Petrol station", castle: "Castle", civic: "Public building",
 };
 
 const ROOF_LABEL = { flat: "Flat", gable: "Pitched (gable)", hip: "Pitched (hip)", sawtooth: "Sawtooth" } as const;
@@ -208,7 +209,7 @@ export class Inspector {
     if (t.airport && pointInRing(p, t.airport.site)) {
       const a = t.airport;
       return {
-        kind: "landmark", title: this.placeIn(a.site) ?? "Airport", subtitle: "Regional airport",
+        kind: "landmark", title: this.placeIn(a.site) ?? "Airport", subtitle: a.grass ? "Grass airfield" : c.params.euro && a.lengthM < 2000 ? "Airfield" : "Regional airport",
         rows: [["Runway", `${metres(a.lengthM)} × ${metres(a.widthM)}`], ["Site", area(Math.abs(ringArea(a.site)))]],
         outline: { ring: a.site, z: 0.6 },
       };

@@ -53,6 +53,7 @@ export const FACADE_OF: Record<BuildingKind, string> = {
   townhall: "facade-stone",
   annex: "facade-farm",
   castle: "facade-stone",
+  civic: "facade-stone",
   church: "facade-stone",
   mall: "facade-mall",
   garage: "facade-garage",

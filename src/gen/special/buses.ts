@@ -83,6 +83,12 @@ export function planBuses(city: City, rng: Rng): Buses {
     const d = M.hypot(n.x - centre.x, n.y - centre.y);
     if (d < hd) { hd = d; hub = i; }
   });
+  // In Europe the buses meet on the square in front of the station.
+  const front = city.params.euro ? stationFront(city) : null;
+  if (front) {
+    let bd = 260;
+    nodes.forEach((n, i) => { const d = M.hypot(n.x - front[0], n.y - front[1]); if ((adj[i].length > 1 || (adj[i].length && d < 15)) && d < bd) { bd = d; hub = i; } });
+  }
   if (hub < 0) return { routes: [], stops: [] };
 
   const homes = buildings.filter((b) => b.residents > 0).map((b) => {
@@ -232,6 +238,18 @@ export function planBuses(city: City, rng: Rng): Buses {
       stopGrid.add(p[0], p[1], stops.length - 1);
       mine.push(stops.length - 1);
     };
+    // Every bus stops at the station.
+    const h = front ? rn.indexOf(hub) : -1;
+    if (h >= 0) for (const way of [1, -1]) {
+      let gone = 0, set = false;
+      for (let k = h; k + way >= 0 && k + way < path.length && gone < 90 && !set; k += way) {
+        const a = path[k], b = path[k + way], len = M.hypot(b[0] - a[0], b[1] - a[1]), e = edgeOf[way > 0 ? k : k - 1];
+        const from = deg[rn[k]] >= 3 ? 25 : 0, to = len - (deg[rn[k + way]] >= 3 ? 25 : 0);
+        if (!e.bridge && to >= from && len > 1e-6) { const t = (from + Math.min(to, from + 10)) / 2 / len; place([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], M.atan2((b[1] - a[1]) * way, (b[0] - a[0]) * way), e); set = true; }
+        gone += len;
+      }
+      if (set) break;
+    }
     // Walk the path, dropping a stop every BUS_STOP_SPACING_M, nudged clear of junctions.
     let next = 0, run = 0;
     for (let k = 0; k + 1 < path.length; k++) {
@@ -257,11 +275,20 @@ export function planBuses(city: City, rng: Rng): Buses {
   // Shelters at the busy stops.
   const busy = (city.landmarks ?? []).filter((l) => ["high", "middle", "elementary", "hospital", "mall", "stadium", "arena", "theatre"].includes(l.kind)).map((l) => [l.x, l.y] as P2);
   if (city.campus) busy.push([city.campus.x, city.campus.y]);
+  if (front) busy.push(front);
   for (const s of stops) {
     s.shelter = s.routes.length > 1 || M.hypot(s.x - centre.x, s.y - centre.y) < 800 || busy.some((p) => M.hypot(p[0] - s.x, p[1] - s.y) < 250);
   }
   nameStops(city, stops, routes, nodes[hub]);
   return { routes, stops };
+}
+
+/** The street side of the station square. */
+function stationFront(city: City): P2 | null {
+  const st = city.transport.rail?.station;
+  if (!st) return null;
+  const c = ringCentroid(st.building), l = M.hypot(c[0] - st.centre[0], c[1] - st.centre[1]);
+  return [st.centre[0] + ((c[0] - st.centre[0]) * 48) / l, st.centre[1] + ((c[1] - st.centre[1]) * 48) / l];
 }
 
 /** "Main St & 3rd Ave" from the named streets; routes are named for the districts at their ends. */
@@ -295,7 +322,8 @@ function nameStops(city: City, stops: BusStop[], routes: BusRoute[], hub: { x: n
   for (const r of routes) {
     const a = near(r.path[0]), b = near(r.path[r.path.length - 1]);
     const through = M.hypot(r.path[0][0] - hub.x, r.path[0][1] - hub.y) > 300;
-    r.name = a && b && a !== b ? (through ? `${a} – ${b}` : `Downtown – ${b}`) : b ? `Downtown – ${b}` : `Route ${r.number}`;
+    const middle = city.params.euro ? "Station" : "Downtown";
+    r.name = a && b && a !== b ? (through ? `${a} – ${b}` : `${middle} – ${b}`) : b ? `${middle} – ${b}` : `Route ${r.number}`;
   }
 }
 

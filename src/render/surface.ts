@@ -197,7 +197,7 @@ export function buildSurface(city: Pick<City, "terrain" | "bounds" | "roads" | "
       for (let k = 0; k + 1 < line.length; k++) claims.strip(line[k], line[k + 1], railZ(...line[k]), railZ(...line[k + 1]), half + spare, SLOPE_MAX_M);
     };
     for (const s of rail.sidings) level(s, 3);
-    if (rail.station) for (const r of [rail.station.platform, rail.station.plaza]) level([...r, r[0]], 2);
+    if (rail.station) for (const r of [rail.station.platform, rail.station.plaza, ...(rail.station.across ?? [])]) level([...r, r[0]], 2);
   }
   claims.apply(z);
 

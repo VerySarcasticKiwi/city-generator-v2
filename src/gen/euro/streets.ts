@@ -11,14 +11,15 @@
 import type { Rng } from "../rng";
 import { Noise2D } from "../noise";
 import { ZONE } from "../zoning";
-import { distToSegment, obb, ringArea } from "../geom";
+import { distToSegment, obb, ringArea, ringCentroid, type P2 } from "../geom";
 import { traceCells } from "../waterOutline";
 import { resample } from "../roads/route";
 import { pointInRing } from "../buildings";
 import { extractFaces, ringCrossings } from "../roads/faces";
-import { cellIndex, heightAt, isWater } from "../roads/field";
+import { cellIndex, heightAt, isWater, segmentWet } from "../roads/field";
 import { segIntersect, type Pt, type RoadGraph } from "../roads/graph";
 import type { OldTown } from "../oldtown";
+import type { Terrain } from "../terrain";
 import { addFrontage, addLocal, addStretches, CLEARANCE_M, nearParallelRoad, type Quarter, type StreetCtx } from "../roads/local";
 import { ROAD_SPECS } from "../roads/classes";
 import { M } from "../dmath";
@@ -285,3 +286,32 @@ export function openRing(g: RoadGraph, ot: OldTown): void {
     for (const k of p.edges) g.edges[k] = { ...g.edges[k], cls: "local" };
   }
 }
+
+/** A street to the station square where none passes it, from the nearest one that can be reached.
+ * `blocked`: across the tracks, an airfield and so on. */
+export function stationStreet(g: RoadGraph, t: Terrain, st: { centre: P2; building: P2[] }, blocked: (a: Pt, b: Pt) => boolean): void {
+  const c = ringCentroid(st.building), l = M.hypot(c[0] - st.centre[0], c[1] - st.centre[1]), n: P2 = [(c[0] - st.centre[0]) / l, (c[1] - st.centre[1]) / l];
+  const front = { x: st.centre[0] + n[0] * SQUARE_FRONT_M, y: st.centre[1] + n[1] * SQUARE_FRONT_M };
+  if (isWater(t, front.x, front.y)) return;
+  const near: { q: Pt; d: number }[] = [];
+  for (const e of g.edges) {
+    if (e.bridge || (e.cls !== "local" && e.cls !== "arterial" && e.cls !== "lane")) continue;
+    const a = g.nodes[e.a], b = g.nodes[e.b], dx = b.x - a.x, dy = b.y - a.y;
+    const u = Math.min(1, Math.max(0, ((front.x - a.x) * dx + (front.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+    const q = { x: a.x + u * dx, y: a.y + u * dy }, d = M.hypot(q.x - front.x, q.y - front.y);
+    if (d < SQUARE_REACH_M) near.push({ q, d });
+  }
+  near.sort((a, b) => a.d - b.d);
+  if (!near.length || near[0].d < SQUARE_SERVED_M) return;
+  for (const { q, d } of near.slice(0, 40)) {
+    // Out over the square's street side, never back towards the platforms.
+    if (((q.x - front.x) * n[0] + (q.y - front.y) * n[1]) / d < -0.1 || segmentWet(t, front, q) || blocked(front, q)) continue;
+    if (Math.abs(heightAt(t, front.x, front.y) - heightAt(t, q.x, q.y)) / d > ROAD_SPECS.local.maxGrade) continue;
+    g.addSegment(front, q, "local");
+    return;
+  }
+}
+
+/** Middle of the street in front of the station, from the track; and how far off a street may be to
+ * serve the square, or to be joined to it, m. */
+const SQUARE_FRONT_M = 49, SQUARE_SERVED_M = 28, SQUARE_REACH_M = 420;

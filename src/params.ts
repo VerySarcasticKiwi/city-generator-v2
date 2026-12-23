@@ -208,7 +208,7 @@ export const DEFAULT_PARAMS: CityParams = {
 export function defaultsFor(style: CityStyle): CityParams {
   if (style !== "euro-city") return { ...DEFAULT_PARAMS, style };
   return {
-    ...DEFAULT_PARAMS, style, areaKm2: 30, centres: 3, densityFalloff: 0.5, sprawl: 0.3, greenShare: 0.14, maxFloors: 25,
+    ...DEFAULT_PARAMS, style, areaKm2: 30, centres: 3, densityFalloff: 0.5, sprawl: 0.3, greenShare: 0.14, industrialShare: 0.12, maxFloors: 25,
     skip: ["waterTowers", "golf", "garages"], euro: { ...DEFAULT_EURO },
   };
 }
