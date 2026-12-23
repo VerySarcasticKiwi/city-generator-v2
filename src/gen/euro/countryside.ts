@@ -7,6 +7,10 @@
  * the main roads out of town. */
 
 import { boundsOf, clipHalfPlane, distToSegment, ringArea, ringCentroid, type P2, type Ring } from "../geom";
+import type { Block } from "../blocks";
+import { pointInRing } from "../buildings";
+import type { Parcel } from "../parcels";
+import { ZONE } from "../zoning";
 import { difference, type MultiPolygon } from "../clip";
 import { Noise2D } from "../noise";
 import { distanceTransform } from "../raster";
@@ -63,6 +67,29 @@ export interface Countryside {
   noWood: Uint8Array;
   /** Hedgerow, orchard and roadside trees. */
   trees: ForestTrees;
+}
+
+/** A block larger than this may be open country with roads all round it, m². */
+const OPEN_BLOCK_M2 = 40_000;
+
+/** The land of the blocks that fields keep off: all of a block in town, but only the lots of a large
+ * one, which may be a piece of country between the motorway and the main roads. */
+export function builtLand(blocks: Block[], parcels: Parcel[]): Ring[] {
+  const large = blocks.map((b) => b.areaM2 > OPEN_BLOCK_M2);
+  return [...blocks.filter((_, k) => !large[k]).map((b) => b.outer), ...parcels.filter((p) => large[p.block]).map((p) => p.outer)];
+}
+
+/** Whether a park lot is one, and not country that a park only touches. */
+export function mostlyPark(p: Parcel, zoneAt: (x: number, y: number) => number): boolean {
+  if (p.areaM2 < OPEN_BLOCK_M2) return true;
+  const [x0, y0, x1, y1] = boundsOf(p.outer);
+  let n = 0, park = 0;
+  for (let y = y0 + 10; y < y1; y += 20) for (let x = x0 + 10; x < x1; x += 20) {
+    if (!pointInRing([x, y], p.outer)) continue;
+    n++;
+    if (zoneAt(x, y) === ZONE.park) park++;
+  }
+  return park >= 0.5 * n;
 }
 
 export function layCountryside(o: CountryInput, rng: Rng): Countryside {
@@ -150,7 +177,17 @@ export function layCountryside(o: CountryInput, rng: Rng): Countryside {
     let parts: MultiPolygon = [[ring]];
     try {
       if (wet) parts = difference([ring], o.water as MultiPolygon);
-      if (cut.length && parts.length) parts = difference(parts, ...(cut as MultiPolygon));
+      if (cut.length && parts.length) {
+        const land = parts;
+        parts = difference(land, ...(cut as MultiPolygon));
+        // Many lots side by side can confuse the clipper, which then misses some: one at a time.
+        const missed = () => cut.some(([r]) => { const c = ringCentroid(r); return pointInRing(c, r) && parts.some((q) => pointInRing(c, q[0]) && !q.slice(1).some((x) => pointInRing(c, x))); });
+        if (missed()) {
+          parts = land;
+          for (const r of cut) if (parts.length) parts = difference(parts, [r] as MultiPolygon);
+          if (missed()) return 0;
+        }
+      }
     } catch { return 0; } // numerical trouble in the clipper: left as rough grass
     let got = 0;
     for (const rings of parts) {
