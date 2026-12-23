@@ -45,7 +45,7 @@ import { buildEuroDensity, farOut, gridLanes, planEuroOldTown, withinWalls } fro
 import { addVillages, buildEuroRoads, layGates } from "./euro/network";
 import { siteCastleAndMall, siteShops, stationTrees } from "./euro/landmarks";
 import { siteFarms } from "./euro/farms";
-import { layCountryside, withFieldTrees } from "./euro/countryside";
+import { builtLand, layCountryside, mostlyPark, withFieldTrees } from "./euro/countryside";
 import { buildEuroZoning } from "./euro/zoning";
 import { buildEuroBuildings, euroLotRule } from "./euro/buildings";
 import { siteSquares, townHall } from "./euro/squares";
@@ -303,7 +303,7 @@ export const STAGES: readonly Stage[] = [
       const euro = isEuro(ctx.params) ? withinWalls(ot!) : null;
       const ruleAt = euro ? euroLotRule(c.density!, ot!, ctx.params.population) : (zone: number, x: number, y: number) =>
         ot && (zone === ZONE.mixed || zone === ZONE.cbd) && insideOldTown(ot, x, y) ? OLD_TOWN_LOT : PARCEL_RULES[zone];
-      c.parcels = buildParcels(c.blocks, zoneAt, ctx.rng("parcels"), ruleAt, (x, y) => t.water[cellIndex(t, x, y)] !== WATER.land).filter((p) => !(c.blocks![p.block].edge && outside.has(p.zone)) && !(euro && p.zone === ZONE.rural));
+      c.parcels = buildParcels(c.blocks, zoneAt, ctx.rng("parcels"), ruleAt, (x, y) => t.water[cellIndex(t, x, y)] !== WATER.land).filter((p) => !(c.blocks![p.block].edge && outside.has(p.zone)) && !(euro && (p.zone === ZONE.rural || (p.zone === ZONE.park && !mostlyPark(p, plain)))));
       // The middles of old-town blocks are shared gardens.
       const closedBlock = new Set<number>([ZONE.mixed, ZONE.resHigh, ZONE.resLow]);
       if (euro) c.parcels.push(...courtyards(c.blocks, c.parcels, (b) => { const p = ringCentroid(b.outer); return !b.edge && closedBlock.has(plain(p[0], p[1])); }));
@@ -497,7 +497,7 @@ export const STAGES: readonly Stage[] = [
         const land = layCountryside({
           taken, cols, rows, w, h, roads: ctx.scratch.streets!, water: (ctx.scratch.water ?? []).map((v) => v.rings), woods: ctx.params.euro.woods,
           used: [
-            ...c.blocks!.map((b) => b.outer), ...c.transport!.reserved, ...roadStrips(ctx.scratch.streets!, true),
+            ...builtLand(c.blocks!, c.parcels!), ...c.transport!.reserved, ...roadStrips(ctx.scratch.streets!, true),
             ...(c.interchanges ?? []).flatMap((ic) => ic.infields), ...[c.campus?.site, c.golf?.site].filter((r): r is Ring => !!r).map((r) => grownSite(r, 4)),
             ...(c.oldTown ? [c.oldTown.outline] : []), ...c.waterfront!.promenades.map((p) => p.ring), ...c.waterfront!.beaches.map((b) => b.ring), ...c.buildings!.filter((b) => b.parcel < 0).map((b) => b.outer),
           ],

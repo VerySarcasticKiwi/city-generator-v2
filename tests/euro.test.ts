@@ -242,4 +242,22 @@ describe("switching the town style", () => {
     expect(back).toEqual({ ...DEFAULT_PARAMS, population: 80_000 });
     expect("euro" in back).toBe(false);
   });
+
+  // Fields once kept off whole street blocks, and country between a motorway and the main roads is one.
+  it("leaves no stretch of open country bare", () => {
+    const c = generateCity(euro({ seed: 3551892835, population: 25_000, areaKm2: 15, water: "coast", terrainRoughness: 0.3 }));
+    const used = [...c.parcels!.map((p) => p.outer), ...c.fields!.map((f) => f.rings[0]), ...c.forest!.patches.map((p) => p.rings[0]), ...c.transport!.reserved]
+      .map((r) => ({ r, x0: Math.min(...r.map((q) => q[0])), x1: Math.max(...r.map((q) => q[0])), y0: Math.min(...r.map((q) => q[1])), y1: Math.max(...r.map((q) => q[1])) }));
+    let bare = 0, all = 0;
+    for (const b of c.blocks!.filter((q) => q.areaM2 > 40_000)) {
+      const xs = b.outer.map((q) => q[0]), ys = b.outer.map((q) => q[1]);
+      for (let x = Math.min(...xs) + 10; x < Math.max(...xs); x += 20) for (let y = Math.min(...ys) + 10; y < Math.max(...ys); y += 20) {
+        if (!pointInRing([x, y], b.outer)) continue;
+        all++;
+        if (!used.some((u) => x >= u.x0 && x <= u.x1 && y >= u.y0 && y <= u.y1 && pointInRing([x, y], u.r))) bare++;
+      }
+    }
+    expect(all).toBeGreaterThan(1_000);
+    expect(bare / all).toBeLessThan(0.1);
+  });
 });
