@@ -229,6 +229,32 @@ function layOutSchool(b: Block, level: SchoolLevel, zone: number, rng: Rng, stri
   return null;
 }
 
+/** Blocks for a compact school, m². */
+const COMPACT_BLOCK_M2 = [4_200, 24_000] as const;
+
+/** A European secondary school: a front of three or four floors with two wings round a yard, and a
+ * gym where there is room. */
+function layOutCompact(b: Block, zone: number, floors: number): Plan | null {
+  const main = (w: number, d: number): Item => ({
+    w, d,
+    make: (L) => ({
+      parts: [school(rect(L, 0, w, 0, 15), 3.7 * floors + 1, floors), school(rect(L, 0, 14, 15, d), 3.7 * floors + 1, floors), school(rect(L, w - 14, w, 15, d), 3.7 * floors + 1, floors)],
+    }),
+  });
+  const gym = (w: number, d: number): Item => ({ w, d, make: (L) => ({ parts: [school(rect(L, 0, w, 0, d), 8, 1)] }) });
+  const slots: Slot[] = [
+    { required: true, options: [main(78, 44), main(64, 38), main(52, 34), main(46, 28)] },
+    { required: false, options: [gym(36, 20), gym(28, 16)], turn: true },
+    { required: true, options: [blacktop(34, 22), blacktop(24, 16), blacktop(16, 12)], turn: true, near: true },
+    { required: false, options: [lot(34, 18)], turn: true, near: true },
+  ];
+  for (const which of [0, 1, 2]) {
+    const f = frame(b, which), plan = f && pack(b, f, slots, "high", zone);
+    if (plan) return plan;
+  }
+  return null;
+}
+
 /** Weighted k-means: k catchment centres over points with weights. Starts from the heaviest
  * point, then repeatedly the point that adds most (weight × squared distance to the nearest
  * centre), so the result does not depend on random starts. */
@@ -273,6 +299,7 @@ export function siteSchools(api: SiteApi, parcels: Parcel[], params: CityParams,
   const pts = homes.map((p) => ringCentroid(p.outer));
   const w = homes.map((p, i) => p.areaM2 * Math.max(0, peopleAt(pts[i])));
   const counts = schoolCounts(params.population);
+  const euro = isEuro(params);
   // Biggest first: high schools need the largest blocks.
   for (const level of ["high", "middle", "elementary"] as SchoolLevel[]) {
     const [minM2, maxM2] = BLOCK_M2[level];
@@ -280,6 +307,23 @@ export function siteSchools(api: SiteApi, parcels: Parcel[], params: CityParams,
     // Schools of a level keep at least 500 m apart, however the catchments fall.
     const placed: P2[] = [];
     for (const c of centres) {
+      // An upper secondary school in Europe stands on a city block, without playing fields.
+      if (euro && level === "high") {
+        const near = api.blocksFor(...COMPACT_BLOCK_M2, HOME_ZONES, 0.7)
+          .map((b) => { const q = ringCentroid(b.outer); return { b, d: M.hypot(q[0] - c[0], q[1] - c[1]) }; })
+          .filter((x) => x.d <= REACH_M.high && !placed.some((q) => { const p = ringCentroid(x.b.outer); return M.hypot(q[0] - p[0], q[1] - p[1]) < MIN_APART_M; }))
+          .sort((p, q) => p.d - q.d || p.b.id - q.b.id);
+        let done = false;
+        for (const { b } of near.slice(0, 40)) {
+          const plan = layOutCompact(b, api.zoneOf(b), Math.min(params.population >= 40_000 ? 4 : 3, params.maxFloors));
+          if (!plan) continue;
+          api.claim(b, plan);
+          placed.push(plan.label);
+          done = true;
+          break;
+        }
+        if (done) continue;
+      }
       const cands = api.blocksFor(minM2, maxM2, SCHOOL_ZONES, 0.7)
         .map((b) => { const q = ringCentroid(b.outer); return { b, d: M.hypot(q[0] - c[0], q[1] - c[1]) }; })
         .filter((x) => x.d <= REACH_M[level])
@@ -288,7 +332,7 @@ export function siteSchools(api: SiteApi, parcels: Parcel[], params: CityParams,
       search: for (const strict of [true, false]) {
         for (const { b } of cands) {
           const zone = api.zoneOf(b);
-          const plan = layOutSchool(b, level, zone === ZONE.rural ? ZONE.suburban : zone, rng, strict, isEuro(params));
+          const plan = layOutSchool(b, level, zone === ZONE.rural ? ZONE.suburban : zone, rng, strict, euro);
           if (!plan || placed.some((q) => M.hypot(q[0] - plan.label[0], q[1] - plan.label[1]) < MIN_APART_M)) continue;
           api.claim(b, plan);
           placed.push(plan.label);

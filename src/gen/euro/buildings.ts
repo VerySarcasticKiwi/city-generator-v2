@@ -16,7 +16,7 @@
  * in a flat. The houses of the closed blocks go up or down until the city has just the room it needs. */
 
 import { type CityParams, type EuroParams } from "../../params";
-import { BUILDING_RULES, frontEdges, frontStrip, placeBehind, placeFacing, type Building, type BuildingKind, type RoofKind } from "../buildings";
+import { insideWithMargin, BUILDING_RULES, frontEdges, frontStrip, placeBehind, placeFacing, type Building, type BuildingKind, type RoofKind } from "../buildings";
 import type { DensityField } from "../density";
 import { clipHalfPlane, ringArea, ringCentroid, type P2, type Ring } from "../geom";
 import { homeCapacity, RESIDENTIAL_SHARE, shareOut } from "../homes";
@@ -46,12 +46,12 @@ const HOUSEHOLD: Partial<Record<BuildingKind, number>> = { house: 2.6, rowhouse:
 
 const LOT = {
   block: { frontageM: 20, maxDepthM: 42, minAreaM2: 220, maxAreaM2: 950 },
-  estate: { frontageM: 58, maxDepthM: 75, minAreaM2: 1_500, maxAreaM2: 6_500 },
+  estate: { frontageM: 84, maxDepthM: 80, minAreaM2: 1_900, maxAreaM2: 9_000 },
   /** A small town's main streets. */
   narrow: { frontageM: 11, maxDepthM: 36, minAreaM2: 130, maxAreaM2: 520 },
   terrace: { frontageM: 7.5, maxDepthM: 32, minAreaM2: 120, maxAreaM2: 340 },
   villa: { frontageM: 18, maxDepthM: 40, minAreaM2: 350, maxAreaM2: 950 },
-  works: { frontageM: 48, maxDepthM: 105, minAreaM2: 1_600, maxAreaM2: 8_500 },
+  works: { frontageM: 62, maxDepthM: 125, minAreaM2: 1_800, maxAreaM2: 14_000 },
   tower: { frontageM: 38, maxDepthM: 60, minAreaM2: 700, maxAreaM2: 3_200 },
 } satisfies Record<string, ParcelRule>;
 
@@ -82,10 +82,10 @@ export function euroLotRule(d: DensityField, ot: OldTown, population: number): (
 }
 
 const villaRule = { ...BUILDING_RULES[ZONE.suburban]!, front: [4, 7] as [number, number], side: 2.5, rear: 6, width: [9, 13] as [number, number], depth: [9, 13] as [number, number] };
-const estateRule = { ...BUILDING_RULES[ZONE.resHigh]!, front: [6, 14] as [number, number], side: 4, rear: 8, width: [36, 75] as [number, number], depth: [11, 14] as [number, number] };
+const estateRule = { ...BUILDING_RULES[ZONE.resHigh]!, front: [6, 14] as [number, number], side: 4, rear: 8, width: [48, 108] as [number, number], depth: [12, 15] as [number, number] };
 const towerRule = { ...BUILDING_RULES[ZONE.cbd]!, front: [2, 6] as [number, number], side: 3, width: [22, 42] as [number, number], depth: [20, 34] as [number, number] };
 
-const worksRule = { ...BUILDING_RULES[ZONE.industrial]!, front: [6, 12] as [number, number], side: 4, rear: 5, width: [20, 120] as [number, number], depth: [18, 90] as [number, number] };
+const worksRule = { ...BUILDING_RULES[ZONE.industrial]!, front: [6, 12] as [number, number], side: 4, rear: 5, width: [26, 130] as [number, number], depth: [24, 100] as [number, number] };
 
 /** Clay tiles on most detached houses, sRGB. */
 const HOUSE_TILES = [0xa9563c, 0x9c4d36, 0xb4623f, 0x8d4a3a, 0xa85a44, 0x7d4438, 0xb86a48];
@@ -173,6 +173,31 @@ function yardBuildings(lot: Parcel, depth: number, wingW: number, side: boolean,
   const wing = tidy(side ? clipHalfPlane(strip, at(s0 + (narrow ? 0.62 * (s1 - s0) : wingW), 0), [-u[0], -u[1]]) : clipHalfPlane(strip, at(s1 - (narrow ? 0.62 * (s1 - s0) : wingW), 0), u), 18);
   const shed = back - end > 7.5 ? tidy(clipHalfPlane(yard, at(0, back - 4.6), n), 16) : null;
   return { wing, shed };
+}
+
+/** Halls in one or two rows across a works plot. */
+function hallRows(lot: Parcel, rng: Rng): Ring[] {
+  const front = frontEdges(lot)[0];
+  if (!front) return [];
+  const [a, u] = front, n: P2 = [-u[1], u[0]];
+  const ss = lot.outer.map((p) => (p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1]), ts = lot.outer.map((p) => (p[0] - a[0]) * n[0] + (p[1] - a[1]) * n[1]);
+  const s0 = Math.min(...ss) + 5, wide = Math.max(...ss) - 5 - s0, deep = Math.max(...ts) - 5 - 9;
+  if (wide < 30 || deep < 22) return [];
+  const rows = deep > 66 ? 2 : 1, d = (deep - (rows - 1) * 15) / rows;
+  const columns = Math.max(1, Math.round(wide / rng.range(46, 72))), w = (wide - (columns - 1) * 9) / columns;
+  const out: Ring[] = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < columns; c++) {
+    const cs = s0 + c * (w + 9) + w / 2, ct = 9 + r * (d + 15) + d / 2, part = rng.range(0.82, 1);
+    for (let f = 1; f > 0.42; f *= 0.88) {
+      const hw = (w * f) / 2, hd = (d * f * part) / 2;
+      const at = (s: number, t: number): P2 => [a[0] + u[0] * (cs + s) + n[0] * (ct + t), a[1] + u[1] * (cs + s) + n[1] * (ct + t)];
+      const ring: Ring = [at(-hw, -hd), at(hw, -hd), at(hw, hd), at(-hw, hd)];
+      if (4 * hw * hd < 260 || !insideWithMargin(ring, lot.outer, 2)) continue;
+      out.push(ringArea(ring) < 0 ? ring.reverse() : ring);
+      break;
+    }
+  }
+  return out;
 }
 
 function convex(r: Ring): boolean {
@@ -285,7 +310,9 @@ export function buildEuroBuildings(
         put(ring, "office", "flat", floors, Math.min(cap, Math.max(8, floors)));
       }
     } else if (type === "works") {
-      // Halls side by side with yards between them: a second one wherever the first leaves room.
+      // One large hall, with a second wherever it leaves room, or rows of halls with yards between.
+      const rows = u < 0.62 ? hallRows(lot, rng) : [];
+      if (rows.length > 1) { for (const r of rows) put(r, "industrial", "flat", 1, 2); return; }
       const first = loose(worksRule);
       if (!first) return;
       put(first, "industrial", "flat", 1, 2);

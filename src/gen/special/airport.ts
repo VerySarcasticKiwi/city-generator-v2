@@ -49,6 +49,8 @@ export interface Airport {
   parking: Ring;
   /** The whole fenced field. */
   site: Ring;
+  /** A grass strip for gliders and light aircraft. */
+  grass?: true;
 }
 
 interface Layout {
@@ -68,6 +70,17 @@ interface Layout {
 
 /** How far from the tracks the road to a European airport may meet another, m. */
 const JUNCTION_OFF_RAIL_M = 30;
+
+/** Smallest European city with an airport for jets; the others have an airfield, most of them grass. */
+export const EURO_JET_MIN_POPULATION = 90_000;
+const GRASS_CHANCE = 0.65;
+
+/** The airfield of a European town: a strip of 900 m, with a shed or two by a small apron. */
+const GRASS_FIELD: Layout = {
+  L: 900, rw: 30, sep: 48, tw: 12,
+  apron: [-45, 75, 54, 84], terminal: [-12, 12, 84, 94], hangars: [[22, 46, 66, 84], [52, 74, 66, 84]], parking: [-42, 12, 98, 122],
+  t0: -45, t1: 128, overrun: 60,
+};
 
 /** Field layout for the town's size; `small` forces the general-aviation field. */
 export function airportLayout(population: number, small = false): Layout {
@@ -151,6 +164,12 @@ export function buildAirport(
   t: Terrain, d: DensityField, g: RoadGraph, bounds: Bounds, population: number, rail: RailPoint[], rng: Rng,
 ): AirportResult | null {
   if (population < AIRPORT_MIN_POPULATION) return null;
+  if (d.extent && population < EURO_JET_MIN_POPULATION) {
+    const grass = rng.next() < GRASS_CHANCE;
+    const site = placeAirport(t, d, g, bounds, grass ? GRASS_FIELD : airportLayout(population, true), [false, true, true], population, rail, rng);
+    if (site && grass) site.airport.grass = true;
+    return site;
+  }
   // Where even a graded regional field does not fit (small or rugged maps), the town gets the
   // shorter general-aviation field that smaller towns have, as many real towns of this size do.
   return placeAirport(t, d, g, bounds, airportLayout(population), [false, true, true], population, rail, rng)

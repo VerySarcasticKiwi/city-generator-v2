@@ -25,7 +25,7 @@ export interface LandmarkEntry {
 }
 
 export const LANDMARKS: readonly LandmarkEntry[] = [
-  { id: "airport", label: "Airport", group: "Transport", minPopulation: AIRPORT_MIN_POPULATION, note: "Needs about 2.5 km of dry land clear of highways and the railway, 1 to 6 km from downtown. Hilly towns get a graded field, and a smaller general-aviation field where a regional one does not fit." },
+  { id: "airport", label: "Airport", group: "Transport", minPopulation: AIRPORT_MIN_POPULATION, note: "Needs about 2.5 km of dry land clear of highways and the railway, 1 to 6 km from downtown. Hilly towns get a graded field, and a smaller general-aviation field where a regional one does not fit. European cities below 90,000 people get a small airfield." },
   { id: "buses", label: "Bus routes and stops", group: "Transport", minPopulation: BUS_MIN_POPULATION },
   { id: "port", label: "Port", group: "Transport", water: ["coast", "lake"], note: "Needs a coast or a lake with flat shore land." },
   { id: "schools", label: "Schools", group: "Public services", note: "Elementary schools in every town; a high school from 4,000 people, middle schools from 12,000." },
@@ -38,7 +38,7 @@ export const LANDMARKS: readonly LandmarkEntry[] = [
   { id: "stadium", label: "Stadium or arena", group: "Culture and sport", minPopulation: ARENA_MIN_POPULATION, note: "An arena from 25,000 people, a stadium from 60,000." },
   { id: "theatre", label: "Performing arts centre", group: "Culture and sport", minPopulation: THEATRE_MIN_POPULATION },
   { id: "golf", label: "Golf course", group: "Culture and sport", minPopulation: GOLF_9_MIN_POPULATION, note: "9 holes from 7,000 people, 18 from 20,000." },
-  { id: "mall", label: "Shopping mall", group: "Shops and industry", minPopulation: MALL_MIN_POPULATION, note: "Needs a highway exit." },
+  { id: "mall", label: "Shopping mall", group: "Shops and industry", minPopulation: MALL_MIN_POPULATION, note: "By a highway exit; in a European city by the station or the ring road." },
   { id: "garages", label: "Parking garages", group: "Shops and industry", minPopulation: GARAGE_MIN_POPULATION },
   { id: "powerPlant", label: "Power plant", group: "Shops and industry", minPopulation: PLANT_MIN_POPULATION },
   { id: "factories", label: "Factories", group: "Shops and industry", note: "Sawtooth-roofed factories on industrial land." },

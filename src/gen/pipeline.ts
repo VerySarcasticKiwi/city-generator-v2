@@ -43,6 +43,7 @@ import { distanceTransform, rasterizeRings } from "./raster";
 import { M } from "./dmath";
 import { buildEuroDensity, farOut, gridLanes, planEuroOldTown, withinWalls } from "./euro/site";
 import { addVillages, buildEuroRoads, layGates } from "./euro/network";
+import { siteCastleAndMall, siteShops, stationTrees } from "./euro/landmarks";
 import { siteFarms } from "./euro/farms";
 import { layCountryside, withFieldTrees } from "./euro/countryside";
 import { buildEuroZoning } from "./euro/zoning";
@@ -54,7 +55,7 @@ import { dressStreets } from "./euro/transit";
 import { ROUNDABOUT_VERGE_M, siteRoundabouts } from "./euro/roundabouts";
 import { oldTownLanes } from "./oldtown";
 import type { StreetPattern } from "./roads/local";
-import { addCloses, layCourses, lineParks, openRing } from "./euro/streets";
+import { addCloses, layCourses, lineParks, openRing, stationStreet } from "./euro/streets";
 import type { Pt } from "./roads/graph";
 
 interface StageContext {
@@ -227,7 +228,12 @@ export const STAGES: readonly Stage[] = [
           gates: c.transport!.gates,
           pattern: isEuro(ctx.params) ? EURO_STREETS : undefined,
           noJoin: isEuro(ctx.params) && c.transport!.rail ? onTrack(c.transport!.rail) : undefined,
-          finish: (g) => { if (c.oldTown?.ringless) openRing(g, c.oldTown); if (c.campus) c.campus.drive = connectDrive(g, c.campus); },
+          finish: (g) => {
+            if (c.oldTown?.ringless) openRing(g, c.oldTown);
+            const st = isEuro(ctx.params) ? c.transport!.rail?.station : null;
+            if (st) stationStreet(g, c.terrain!, st, barrierTest([...c.transport!.barriers, ...campusBarriers(c.campus ?? null)]));
+            if (c.campus) c.campus.drive = connectDrive(g, c.campus);
+          },
         },
       );
       c.roads = { nodes: g.nodes, edges: g.edges, ...(g.euro ? { euro: true } : {}) };
@@ -335,10 +341,17 @@ export const STAGES: readonly Stage[] = [
         const a = streets.nodes[e.a], b = streets.nodes[e.b];
         return distToSegment(p, [a.x, a.y], [b.x, b.y]) < specsOf(streets).arterial.rightOfWayM / 2 + 3;
       });
+      const station = c.transport!.rail?.station;
+      const euroSites = euro && ot ? {
+        ot, station: station ? ringCentroid(station.plaza) : null, onArterial, peopleAt,
+        heightAt: (p: P2) => heightAt(t, p[0], p[1]), far: (p: P2) => farOut(c.density!, p[0], p[1]),
+      } : null;
       const more = (api: SiteApi) => {
+        if (euroSites) siteCastleAndMall(api, ctx.params, euroSites, ctx.rng("euro-castle"));
         siteSchools(api, c.parcels!, ctx.params, peopleAt, ctx.rng("schools"));
         siteServices(api, c.parcels!, ctx.params, { onArterial, heightAt: (p) => heightAt(t, p[0], p[1]), centre: [centre.x, centre.y], bounds: c.bounds! }, ctx.rng("services"));
         siteCemeteries(api, c.parcels!, ctx.params, [centre.x, centre.y], ctx.rng("cemeteries"));
+        if (euroSites) siteShops(api, c.parcels!, ctx.params, euroSites);
       };
       const sites = siteLandmarks(c.blocks, c.parcels, c.interchanges ?? [], ctx.params, [centre.x, centre.y], ctx.rng, plantSite, more, euro ? (p) => insideOldTown(ot!, p[0], p[1]) : undefined);
       c.parcels = sites.parcels;
@@ -406,6 +419,7 @@ export const STAGES: readonly Stage[] = [
       for (const s of c.squares ?? []) all.push(...s.trees.map(([x, y]) => ({ x, y, r: 2.6, h: 7.5, kind: "deciduous" as const })));
       for (const r of c.roundabouts ?? []) if (r.island > 8) for (let k = 0; k < 5; k++) all.push({ x: r.x + 5.5 * M.cos(k * 1.2566), y: r.y + 5.5 * M.sin(k * 1.2566), r: 2.2, h: 6, kind: "deciduous" });
       c.trees = all.filter((tr) => !held(tr.x, tr.y) && !inChurch(tr.x, tr.y));
+      if (isEuro(ctx.params)) c.trees.push(...treesClearOfStreets(stationTrees(c.transport!.rail?.station ?? null), ctx.scratch.streets!));
     },
   },
   {

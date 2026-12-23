@@ -120,7 +120,7 @@ export function nightLights(city: City): Light[] {
   }
 
   const ap = city.transport.airport;
-  if (ap) {
+  if (ap && !ap.grass) {
     const [a, b] = ap.axis;
     const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
     const ux = (b[0] - a[0]) / len, uy = (b[1] - a[1]) / len, nx = -uy, ny = ux, hw = ap.widthM / 2 + 1.5;

@@ -83,7 +83,11 @@ const ALONG_ROAD_MAX_M = 100;
 export interface Rail {
   main: RailPoint[];
   sidings: P2[][];
-  station: { centre: P2; dir: P2; platform: Ring; building: Ring; plaza: Ring } | null;
+  station: { centre: P2; dir: P2; platform: Ring; building: Ring; plaza: Ring;
+    /** European stations: the platform across the tracks, the wings beside the hall, and the roofs
+     * over the platforms. */
+    across?: Ring[]; wings?: Ring[]; roofs?: Ring[];
+  } | null;
   yard: Ring | null;
   crossings: RoadCrossing[];
 }
@@ -179,7 +183,7 @@ export function buildRail(t: Terrain, d: DensityField, g: RoadGraph, bounds: Bou
 
   const main = profile(t, path, euro ? lifts(g, path, stop.score < 1000 ? stop.p : null) : undefined);
   // A line with no room for a station clear of the roads passes through without stopping.
-  const station = stop.score < 1000 ? buildStation(main, stop.p, centre) : null;
+  const station = stop.score < 1000 ? buildStation(main, stop.p, centre, euro) : null;
   const { sidings, yard } = buildYard(main, stop.p, centre, W, H, rng);
   return { main, sidings, station, yard, crossings: [] };
 }
@@ -411,7 +415,7 @@ function normalAt(m: Pt[], k: number): P2 {
 }
 
 /** A 200 m side platform and a 30 × 12 m depot on the downtown side, plus a forecourt. */
-function buildStation(main: RailPoint[], site: Pt, centre: Pt): Rail["station"] {
+function buildStation(main: RailPoint[], site: Pt, centre: Pt, euro = false): Rail["station"] {
   let k0 = 0, bd = Infinity;
   main.forEach((p, k) => {
     const dd = M.hypot(p.x - site.x, p.y - site.y);
@@ -436,8 +440,13 @@ function buildStation(main: RailPoint[], site: Pt, centre: Pt): Rail["station"] 
     dir: u,
     // Platform edge 1.6 m from the track centre (AREMA clearance for a low-level platform).
     platform: ccw(rect(-100, 100, 2.4, 9)),
-    building: ccw(rect(-15, 15, 13, 25)),
+    building: ccw(euro ? rect(-13, 13, 10, 25) : rect(-15, 15, 13, 25)),
     plaza: ccw(rect(-110, 110, 0, STATION_PLAZA_DEPTH_M)),
+    ...(euro ? {
+      across: [ccw(rect(-100, 100, -9, -2.4))],
+      wings: [ccw(rect(-42, -13, 11.5, 23)), ccw(rect(13, 42, 11.5, 23))],
+      roofs: [ccw(rect(-70, 70, 3.2, 8.4)), ccw(rect(-70, 70, -8.4, -3.2))],
+    } : {}),
   };
 }
 

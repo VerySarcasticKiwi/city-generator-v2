@@ -28,6 +28,8 @@ const C = {
   taxiway: 0x494b4e,
   apron: 0xbcb8af,
   parking: 0x5a5c5f,
+  mown: 0x9fc27a,
+  paving: 0xcfc6b6,
   white: 0xf4f4f0,
   yellow: 0xe8b923,
 };
@@ -64,8 +66,8 @@ export function buildTransportLayer(tr: Transport, off: boolean[] = []): { group
     if (r.yard) polygon(r.yard, Z.yard, out("yard", C.ballast));
     for (const s of r.sidings) ribbon(s, 2.2, Z.ballast, out("ballast", C.ballast));
     if (r.station) {
-      polygon(r.station.plaza, Z.plaza, out("plaza", C.plaza));
-      polygon(r.station.platform, Z.platform, out("platform", C.platform));
+      polygon(r.station.plaza, Z.plaza, out("plaza", r.station.across ? C.paving : C.plaza));
+      for (const p of [r.station.platform, ...(r.station.across ?? [])]) polygon(p, Z.platform, out("platform", C.platform));
     }
     for (const line of [...onGround, ...r.sidings]) {
       ribbon(line, 0.9, Z.rail - 0.01, out("railFar", C.railFar, "far"));
@@ -114,6 +116,7 @@ function airportMarks(a: Airport, out: (key: string, color: number, isDetail?: b
   polygon(a.site, Z.airfield, out("airfield", C.airfield));
   polygon(a.apron, Z.apron, out("apron", C.apron));
   polygon(a.parking, Z.apron, out("parking", C.parking));
+  if (a.grass) { grassStrip(a, out); return; }
   polygon(a.runway, Z.pave, out("runway", C.runway));
   polygon(a.taxiway, Z.pave, out("taxiway", C.taxiway));
   for (const l of a.links) polygon(l, Z.pave, out("taxiway", C.taxiway));
@@ -153,6 +156,16 @@ function airportMarks(a: Airport, out: (key: string, color: number, isDetail?: b
     const line = e0 >= e1 ? [mid(ring[0], ring[3]), mid(ring[1], ring[2])] : [mid(ring[0], ring[1]), mid(ring[2], ring[3])];
     ribbon(line, 0.08, Z.mark, yellow);
   }
+}
+
+/** A mown strip with white corner and side markers, and a mown way to the apron. */
+function grassStrip(a: Airport, out: (key: string, color: number) => number[]): void {
+  for (const r of [a.taxiway, ...a.links, a.runway]) polygon(r, Z.pave, out("mown", C.mown));
+  const [A, B] = a.axis, L = a.lengthM, hw = a.widthM / 2;
+  const u: P2 = [(B[0] - A[0]) / L, (B[1] - A[1]) / L], v: P2 = [-u[1], u[0]];
+  const box = (s0: number, s1: number, t0: number, t1: number) => polygon([[s0, t0], [s1, t0], [s1, t1], [s0, t1]].map(([s, t]): P2 => [A[0] + u[0] * s + v[0] * t, A[1] + u[1] * s + v[1] * t]), Z.mark, out("white", C.white));
+  for (let s = 0; s <= L; s += 90) for (const side of [-hw, hw - 1]) box(Math.min(s, L - 6), Math.min(s, L - 6) + 6, side, side + 1);
+  for (const s of [0, L - 1]) box(s, s + 1, -hw, hw);
 }
 
 /** Ties every 0.6 m (about 3,250 per mile, standard North American spacing), 2.6 m long. */

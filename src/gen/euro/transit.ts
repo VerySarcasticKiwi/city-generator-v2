@@ -98,6 +98,17 @@ function planTrams(city: City, rng: Rng): Buses {
   ends.sort((a, b) => a.th - b.th || a.n - b.n);
   const half = Math.floor(ends.length / 2);
   const stops: BusStop[] = [], routes: Buses["routes"] = [];
+  // One of the lines goes round by the main road nearest the station, if that is not far out of its way.
+  let via = -1, vd = Infinity;
+  if (st) nodes.forEach((q, n) => { const v = M.hypot(q.x - goal[0], q.y - goal[1]); if (adj[n].length >= 2 && reach.dist[n] < Infinity && v < vd) { vd = v; via = n; } });
+  const byStation = via >= 0 ? from(via) : null;
+  const wayBack = (n: number): number[] => { const ks: number[] = []; for (let v = n; v !== via && ks.length < 5000; ) { const k = byStation!.prev[v]; ks.push(k); v = edges[k].a === v ? edges[k].b : edges[k].a; } return ks; };
+  let calling = -1, least = 1100;
+  if (byStation) for (let i = 0; i < half; i++) {
+    const a = ends[i].n, b = ends[i + half].n, more = byStation.dist[a] + byStation.dist[b] - from(a).dist[b];
+    const first = new Set(wayBack(a));
+    if (more < least && !wayBack(b).some((k) => first.has(k))) { least = more; calling = i; }
+  }
   for (let i = 0; i < half; i++) {
     const a = ends[i].n, b = ends[i + half].n;
     const { prev, dist } = from(a);
@@ -106,6 +117,11 @@ function planTrams(city: City, rng: Rng): Buses {
     for (let v = b; v !== a && path.length < 5000; ) { const k = prev[v]; ks.push(k); v = edges[k].a === v ? edges[k].b : edges[k].a; path.push(v); }
     path.reverse();
     ks.reverse();
+    if (i === calling) {
+      ks.splice(0, ks.length, ...wayBack(a), ...wayBack(b).reverse());
+      path.splice(0, path.length, a);
+      for (const k of ks) { const v = path[path.length - 1]; path.push(edges[k].a === v ? edges[k].b : edges[k].a); }
+    }
     for (const k of ks) used.add(k);
     const pts = path.map((n): P2 => [nodes[n].x, nodes[n].y]);
     const lengthM = ks.reduce((s, k) => s + L(edges[k]), 0);
@@ -116,8 +132,9 @@ function planTrams(city: City, rng: Rng): Buses {
     let s = 0;
     path.forEach((n, j) => { if (j) s += L(edges[ks[j - 1]]); if (degree[n] >= 3) junctions.push(s); });
     const want = Math.max(2, Math.round(lengthM / TRAM_STOP_SPACING_M) + 1), step = (lengthM - 60) / (want - 1);
-    for (let j = 0; j < want; j++) {
-      const s0 = 30 + j * step;
+    // The stop at the station comes first, the others keep their distance from it.
+    const call = i === calling ? path.slice(1, path.indexOf(via) + 1).reduce((q, _, j) => q + L(edges[ks[j]]), 0) : -1;
+    for (const s0 of [...(call >= 0 ? [call] : []), ...Array.from({ length: want }, (_, j) => 30 + j * step)]) {
       for (const o of [0, 20, -20, 40, -40, 60, -60, 85, -85]) {
         const at = s0 + o;
         if (at < 20 || at > lengthM - 20 || junctions.some((q) => Math.abs(q - at) < 38)) continue;
@@ -134,6 +151,7 @@ function planTrams(city: City, rng: Rng): Buses {
         break;
       }
     }
+    if (call >= 0) { const order = own.map((q) => ({ q, at: nearestAlong(pts, stops[q]) })).sort((x, y) => x.at - y.at); own.splice(0, own.length, ...new Set(order.map((o) => o.q))); }
     routes.push({ number, name: "", path: pts, lengthM, stops: own });
   }
   for (const r of routes) {
@@ -142,6 +160,19 @@ function planTrams(city: City, rng: Rng): Buses {
   }
   for (const k of used) edges[k].variant = "tram";
   return { routes, stops };
+}
+
+/** How far along a line the point nearest to p lies, m. */
+function nearestAlong(pts: P2[], p: { x: number; y: number }): number {
+  let s = 0, best = 0, bd = Infinity;
+  for (let k = 0; k + 1 < pts.length; k++) {
+    const a = pts[k], b = pts[k + 1], l = M.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const u = Math.min(1, Math.max(0, ((p.x - a[0]) * (b[0] - a[0]) + (p.y - a[1]) * (b[1] - a[1])) / (l * l)));
+    const v = M.hypot(a[0] + u * (b[0] - a[0]) - p.x, a[1] + u * (b[1] - a[1]) - p.y);
+    if (v < bd) { bd = v; best = s + u * l; }
+    s += l;
+  }
+  return best;
 }
 
 function along(pts: P2[], at: number): { x: number; y: number; angle: number; seg: number } {

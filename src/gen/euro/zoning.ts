@@ -144,7 +144,9 @@ export function buildEuroZoning(
   // Works and warehouses at the edge of town.
   const worksScore = boxBlur(sample((k, x, y) =>
     far[k] < 0.62 ? -9 : 1.3 * far[k] + 1.2 * M.exp(-dRail[k] / 300) + 1.1 * M.exp(-dHwy[k] / 500) - 8 * slope[k] - 2 * village[k] + 0.9 * noise.fbm(x / 1300, y / 1300, 2)), cols, rows, Math.max(1, Math.round(160 / cellM)));
-  claim(Math.round(params.industrialShare * cityCells), ZONE.industrial, worksScore, -2);
+  // (In a very crowded city homes come first.)
+  const room = Math.min(1, Math.max(0.3, 1.7 - params.population / params.areaKm2 / 12_000));
+  claim(Math.round(params.industrialShare * room * cityCells), ZONE.industrial, worksScore, -2);
 
   // A retail park or two on the main roads in, near the motorway if there is one.
   if (params.population >= 20_000) {
