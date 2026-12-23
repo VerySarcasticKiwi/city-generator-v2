@@ -16,9 +16,10 @@
  * in a flat. The houses of the closed blocks go up or down until the city has just the room it needs. */
 
 import { type CityParams, type EuroParams } from "../../params";
-import { insideWithMargin, BUILDING_RULES, frontEdges, frontStrip, placeBehind, placeFacing, type Building, type BuildingKind, type RoofKind } from "../buildings";
+import { convexOverlap, insideWithMargin, BUILDING_RULES, frontEdges, frontStrip, placeBehind, placeFacing, type Building, type BuildingKind, type RoofKind } from "../buildings";
 import type { DensityField } from "../density";
-import { clipHalfPlane, ringArea, ringCentroid, type P2, type Ring } from "../geom";
+import { difference } from "../clip";
+import { boundsOf, clipHalfPlane, ringArea, ringCentroid, type P2, type Ring } from "../geom";
 import { homeCapacity, RESIDENTIAL_SHARE, shareOut } from "../homes";
 import { insideOldTown, type OldTown } from "../oldtown";
 import { farmBuildings } from "./farms";
@@ -52,7 +53,9 @@ const LOT = {
   terrace: { frontageM: 7.5, maxDepthM: 32, minAreaM2: 120, maxAreaM2: 340 },
   villa: { frontageM: 18, maxDepthM: 40, minAreaM2: 350, maxAreaM2: 950 },
   works: { frontageM: 62, maxDepthM: 125, minAreaM2: 1_800, maxAreaM2: 14_000 },
-  tower: { frontageM: 38, maxDepthM: 60, minAreaM2: 700, maxAreaM2: 3_200 },
+  tower: { frontageM: 46, maxDepthM: 60, minAreaM2: 900, maxAreaM2: 4_000 },
+  /** One building round a courtyard, where others stand house by house. */
+  court: { frontageM: 56, maxDepthM: 50, minAreaM2: 1_150, maxAreaM2: 3_800 },
 } satisfies Record<string, ParcelRule>;
 
 type Type = "town" | "block" | "narrow" | "estate" | "terrace" | "villa" | "tower" | "works" | "other";
@@ -70,20 +73,35 @@ function typeAt(zone: number, x: number, y: number, d: DensityField, walls: OldT
   }
 }
 
+/** Share of the closed blocks put up in one go, with one building round each courtyard, and the size of
+ * the patches they stand in, m. */
+const COURT_SHARE = 0.22, COURT_PATCH_M = 90;
+/** None where the whole map is this crowded, people per km²: every yard is needed for homes. */
+const COURT_MAX_PER_KM2 = 12_000;
+/** Least plot for one, m². */
+const COURT_MIN_M2 = 1_100;
+
+/** Whether the land here was built up by one owner at a time: patches, the same ones in every city. */
+function oneOwner(x: number, y: number): boolean {
+  let h = Math.imul(Math.floor(x / COURT_PATCH_M) + 7919, 0x9e3779b1) ^ Math.imul(Math.floor(y / COURT_PATCH_M) + 104_729, 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+  return ((h ^ (h >>> 13)) >>> 0) / 4294967296 < COURT_SHARE;
+}
+
 /** Old-town plots run deep into the block, behind a narrow front. */
 const TOWN_LOT: ParcelRule = { ...OLD_TOWN_LOT, maxDepthM: 42, maxAreaM2: 480 };
 
-export function euroLotRule(d: DensityField, ot: OldTown, population: number): (zone: number, x: number, y: number) => ParcelRule | undefined {
-  const walls = withinWalls(ot);
+export function euroLotRule(d: DensityField, ot: OldTown, population: number, areaKm2: number): (zone: number, x: number, y: number) => ParcelRule | undefined {
+  const walls = withinWalls(ot), roomy = population / areaKm2 < COURT_MAX_PER_KM2;
   return (zone, x, y) => {
     const type = typeAt(zone, x, y, d, walls, population);
-    return type === "town" ? TOWN_LOT : type === "other" ? PARCEL_RULES[zone] : LOT[type];
+    return type === "town" ? TOWN_LOT : type === "block" && roomy && oneOwner(x, y) ? LOT.court : type === "other" ? PARCEL_RULES[zone] : LOT[type];
   };
 }
 
 const villaRule = { ...BUILDING_RULES[ZONE.suburban]!, front: [4, 7] as [number, number], side: 2.5, rear: 6, width: [9, 13] as [number, number], depth: [9, 13] as [number, number] };
 const estateRule = { ...BUILDING_RULES[ZONE.resHigh]!, front: [6, 14] as [number, number], side: 4, rear: 8, width: [48, 108] as [number, number], depth: [12, 15] as [number, number] };
-const towerRule = { ...BUILDING_RULES[ZONE.cbd]!, front: [2, 6] as [number, number], side: 3, width: [22, 42] as [number, number], depth: [20, 34] as [number, number] };
+const towerRule = { ...BUILDING_RULES[ZONE.cbd]!, front: [2, 6] as [number, number], side: 3, width: [26, 58] as [number, number], depth: [20, 34] as [number, number] };
 
 const worksRule = { ...BUILDING_RULES[ZONE.industrial]!, front: [6, 12] as [number, number], side: 4, rear: 5, width: [26, 130] as [number, number], depth: [24, 100] as [number, number] };
 
@@ -120,6 +138,48 @@ function alongStreets(lot: Parcel, depth: number, corner: boolean): Ring[] {
   }
   if (!out.length) { const ring = onBend(lot, depth); if (ring) out.push(ring); }
   return out;
+}
+
+/** One building round a courtyard: along the front and both sides (or one, `ell`), open at the back. */
+function roundCourt(lot: Parcel, depth: number, ell: boolean): Ring | null {
+  const r = ringArea(lot.outer) < 0 ? [...lot.outer].reverse() : lot.outer, front = frontEdges(lot)[0];
+  if (!front || lot.holes.length || !convex(r)) return null;
+  const [, u] = front;
+  const [x0, y0, x1, y1] = boundsOf(r);
+  let court: Ring = [[x0 - 50, y0 - 50], [x1 + 50, y0 - 50], [x1 + 50, y1 + 50], [x0 - 50, y1 + 50]];
+  r.forEach((a, i) => {
+    const b = r[(i + 1) % r.length], l = M.hypot(b[0] - a[0], b[1] - a[1]);
+    if (l < 0.5) return;
+    const v: P2 = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], along = v[0] * u[0] + v[1] * u[1], across = v[0] * u[1] - v[1] * u[0];
+    if (along < -0.7 || (ell && across > 0.7)) return;
+    court = clipHalfPlane(court, [a[0] - v[1] * depth, a[1] + v[0] * depth], [-v[1], v[0]]);
+  });
+  if (court.length < 3) return null;
+  const inside = r.reduce<Ring>((c, a, i) => {
+    const b = r[(i + 1) % r.length];
+    return c.length < 3 ? c : clipHalfPlane(c, a, [-(b[1] - a[1]), b[0] - a[0]]);
+  }, court);
+  if (inside.length < 3 || Math.abs(ringArea(inside)) < 130 || width(inside) < 9) return null;
+  const parts = difference([r], [court]);
+  if (parts.length !== 1 || parts[0].length !== 1) return null;
+  const ring = parts[0][0];
+  return ringArea(ring) < 0 ? [...ring].reverse() : ring;
+}
+
+/** An L or U of flats on open ground, `w` along the street with wings `back` metres long. */
+function wingedSlab(lot: Parcel, w: number, back: number, deep: number, both: boolean): Ring | null {
+  for (const [a, u] of frontEdges(lot)) {
+    const n: P2 = [-u[1], u[0]], ss = lot.outer.map((p) => (p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1]);
+    const mid = (Math.min(...ss) + Math.max(...ss)) / 2;
+    for (const f of [1, 0.86, 0.74]) for (const off of [0, -8, 8]) {
+      const W = w * f, B = back * f, s0 = mid + off - W / 2;
+      if (B < deep + 12 || W < 2 * deep + 12) continue;
+      const p = (s: number, t: number): P2 => [a[0] + u[0] * (s0 + s) + n[0] * (8 + t), a[1] + u[1] * (s0 + s) + n[1] * (8 + t)];
+      const ring: Ring = both ? [p(0, 0), p(W, 0), p(W, B), p(W - deep, B), p(W - deep, deep), p(deep, deep), p(deep, B), p(0, B)] : [p(0, 0), p(W, 0), p(W, deep), p(deep, deep), p(deep, B), p(0, B)];
+      if (insideWithMargin(ring, lot.outer, 3)) return ringArea(ring) < 0 ? ring.reverse() : ring;
+    }
+  }
+  return null;
 }
 
 /** The front of a plot on a street that bends: straight across, as far back as the bend needs. */
@@ -200,6 +260,33 @@ function hallRows(lot: Parcel, rng: Rng): Ring[] {
   return out;
 }
 
+/** Works plots with less of their land built on than this get more halls wherever they fit. */
+const WORKS_MIN_COVER = 0.16;
+
+/** Halls on a plot of odd shape: the largest that fit anywhere on it, clear of those already there. */
+function fillWorks(lot: Parcel, there: Ring[]): Ring[] {
+  const front = frontEdges(lot)[0], out: Ring[] = [];
+  if (!front) return out;
+  const [a, u] = front, n: P2 = [-u[1], u[0]];
+  const ss = lot.outer.map((p) => (p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1]), ts = lot.outer.map((p) => (p[0] - a[0]) * n[0] + (p[1] - a[1]) * n[1]);
+  const s0 = Math.min(...ss), s1 = Math.max(...ss), t0 = Math.min(...ts), t1 = Math.max(...ts);
+  let built = there.reduce((s, r) => s + Math.abs(ringArea(r)), 0);
+  for (const [w, d] of [[72, 44], [44, 66], [50, 32], [30, 44], [32, 22], [20, 28]]) {
+    for (let t = t0 + d / 2 + 4; t < t1 - d / 2; t += 9) for (let s = s0 + w / 2 + 4; s < s1 - w / 2; s += 9) {
+      if (built > WORKS_MIN_COVER * lot.areaM2 || out.length > 5) return out;
+      const box = (g: number): Ring => ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as P2[]).map(([i, k]) => {
+        const p = s + i * (w / 2 + g), q = t + k * (d / 2 + g);
+        return [a[0] + u[0] * p + n[0] * q, a[1] + u[1] * p + n[1] * q];
+      });
+      const ring = box(0), room = box(8);
+      if (!insideWithMargin(ring, lot.outer, 3) || [...there, ...out].some((r) => convexOverlap(room, r)) || lot.holes.some((h) => convexOverlap(room, h))) continue;
+      out.push(ringArea(ring) < 0 ? ring.reverse() : ring);
+      built += w * d;
+    }
+  }
+  return out;
+}
+
 function convex(r: Ring): boolean {
   let sign = 0;
   for (let i = 0; i < r.length; i++) {
@@ -231,7 +318,7 @@ export function buildEuroBuildings(
   const walls = withinWalls(ot);
   const out: (Building & { most: number; type: Type })[] = [];
   const limit = Math.min(euro.coreFloors, params.maxFloors);
-  const people = params.population;
+  const people = params.population, roomy = people / params.areaKm2 < COURT_MAX_PER_KM2;
   // Shares of the old-town houses with up to two, three and four floors; the rest have five. A limit
   // above the usual five lets every house go up with it.
   const core = people < 20_000 ? [0.5, 0.96, 1] : people < TOWERS_MIN_POPULATION ? [0.22, 0.8, 0.97] : [0.12, 0.65, 0.94];
@@ -268,10 +355,12 @@ export function buildEuroBuildings(
         if (shed) put(shed, "annex", roofFor(shed), 1, 1);
       }
     } else if (type === "block") {
-      const most = Math.min(cap, BLOCK_MAX_FLOORS);
+      const most = Math.min(cap, BLOCK_MAX_FLOORS + (roomy ? 0 : 1));
       // Each house was built on its own: a floor more or less than its neighbours.
       const usual = people < TOWERS_MIN_POPULATION || farOut(d, x, y) > 0.38 ? 3 : 4;
-      const wings = alongStreets(lot, rng.range(11.5, 14), true);
+      const deep = rng.range(11.5, 14), court = roomy && lot.areaM2 >= COURT_MIN_M2 ? roundCourt(lot, deep, u > 0.75) : null;
+      if (court) { put(court, "tenement", "flat", usual + (f < 0.7 ? 0 : 1), most); return; }
+      const wings = alongStreets(lot, deep, true);
       for (const ring of wings) put(ring, "tenement", u < 0.12 ? "flat" : roofFor(ring), usual + (f < 0.24 ? -1 : f < 0.78 ? 0 : 1), most);
       if (!wings.length) { const r = loose(villaRule); if (r) put(r, "house", "hip", 2, 3); }
       // Near the old town the yards have filled up too.
@@ -288,11 +377,13 @@ export function buildEuroBuildings(
       // Slabs one behind the other, all the same way round, with lawns between them.
       const tall = people < TOWERS_MIN_POPULATION ? 6 : 10, high = f >= 0.94;
       const floors = f < 0.4 ? 3 : f < 0.8 ? 4 : high ? tall : 5, gap = high ? 42 : 30;
+      const winged = !high && roomy && u < 0.6 ? wingedSlab(lot, 46 + 40 * (u / 0.6), 34 + 14 * f, 13, u < 0.3) : null;
+      if (winged) { put(winged, "apartment", "flat", floors, Math.min(cap, 8)); return; }
       const front = frontEdges(lot).find((e) => placeFacing(lot.outer, e, { ...estateRule, front: [8, 8] }, rng));
       for (let row = 0; front && row < 4; row++) {
         const ring = placeFacing(lot.outer, front, { ...estateRule, front: [8 + row * gap, 8 + row * gap] }, rng);
         if (!ring) break;
-        put(ring, "apartment", "flat", floors, Math.min(cap, Math.max(floors, 8)));
+        put(ring, "apartment", "flat", floors, Math.min(cap, Math.max(floors, roomy ? 8 : 14)));
       }
     } else if (type === "terrace") {
       const rows = alongStreets(lot, 9.5, false);
@@ -312,12 +403,13 @@ export function buildEuroBuildings(
     } else if (type === "works") {
       // One large hall, with a second wherever it leaves room, or rows of halls with yards between.
       const rows = u < 0.62 ? hallRows(lot, rng) : [];
-      if (rows.length > 1) { for (const r of rows) put(r, "industrial", "flat", 1, 2); return; }
-      const first = loose(worksRule);
-      if (!first) return;
-      put(first, "industrial", "flat", 1, 2);
-      const second = placeBehind(lot, first, worksRule, rng);
-      if (second) put(second, "industrial", "flat", 1, 2);
+      const halls = rows.length > 1 ? rows : [], first = halls.length ? null : loose(worksRule);
+      if (first) {
+        halls.push(first);
+        const second = placeBehind(lot, first, worksRule, rng);
+        if (second) halls.push(second);
+      }
+      for (const r of [...halls, ...fillWorks(lot, halls)]) put(r, "industrial", "flat", 1, 2);
     } else {
       const rule = BUILDING_RULES[lot.zone];
       if (rule?.kind === "farm") {
@@ -337,7 +429,7 @@ export function buildEuroBuildings(
     .filter(({ b }) => (b.kind === "tenement" || b.kind === "apartment" || (b.kind === "townhouse" && b.type === "narrow")) && !taken.has(b.parcel)).sort((a, b) => a.order - b.order);
   let housed = out.reduce((s, b) => s + usual(b), 0);
   const step = (b: (typeof out)[number], by: number) => { const was = usual(b); b.floors += by; housed += usual(b) - was; };
-  for (let k = 0; k < 5 && housed < people; k++) for (const { b } of flats) if (housed < people && b.floors < b.most) step(b, 1);
+  for (let k = 0; k < 11 && housed < people; k++) for (const { b } of flats) if (housed < people && b.floors < b.most) step(b, 1);
   for (let k = 0; k < 2; k++) for (let i = flats.length - 1; i >= 0 && housed > 1.05 * people; i--) if (flats[i].b.floors > (k ? 2 : 3)) step(flats[i].b, -1);
   const cap = out.map((b) => (taken.has(b.parcel) ? 0 : homeCapacity(b, b.floors)));
   const cellM2 = t.cellM * t.cellM;

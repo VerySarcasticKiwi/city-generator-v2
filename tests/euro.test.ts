@@ -5,7 +5,9 @@ import { cityFingerprint } from "../src/gen/fingerprint";
 import { farOut, withinWalls } from "../src/gen/euro/site";
 import { pointInRing } from "../src/gen/buildings";
 import { isWater } from "../src/gen/roads/field";
-import { distToSegment, ringCentroid, type P2 } from "../src/gen/geom";
+import { distToSegment, isConvex, ringCentroid, type P2 } from "../src/gen/geom";
+import { extractFaces } from "../src/gen/roads/faces";
+import { RoadGraph } from "../src/gen/roads/graph";
 import { ZONE } from "../src/gen/zoning";
 import { decodeShare, encodeShare } from "../src/share";
 import { buildRoadGeometry } from "../src/render/roads/geometry";
@@ -259,5 +261,40 @@ describe("switching the town style", () => {
     }
     expect(all).toBeGreaterThan(1_000);
     expect(bare / all).toBeLessThan(0.1);
+  });
+
+  // Eight real towns: 1.9 to 4.8% of buildings cover over 1,000 m², and a tenth of the blocks are under 700 to 1,700 m².
+  it("has large buildings and very small blocks among the rest", () => {
+    const big = cities.filter(([, c]) => c.params.population >= 20_000).map(([, c]) => {
+      const all = c.buildings.filter((b) => b.footprintM2 > 30 && !b.baseM);
+      return all.filter((b) => b.footprintM2 > 1_000).length / all.length;
+    });
+    expect(Math.min(...big)).toBeGreaterThan(0.013);
+    expect(big.reduce((a, b) => a + b) / big.length).toBeGreaterThan(0.018);
+    for (const [name, c] of cities) {
+      const g = new RoadGraph();
+      for (const n of c.roads.nodes) g.addNode(n);
+      for (const e of c.roads.edges) g.addEdge(e.a, e.b, e.cls, e.bridge);
+      const m2 = extractFaces(g).map((f) => f.area).filter((a) => a > 400 && a < 400_000).sort((a, b) => a - b);
+      expect(m2[Math.floor(m2.length / 10)], name).toBeLessThan(2_600);
+    }
+  });
+
+  it("builds round courtyards that stay open, clear of each other", () => {
+    const [, c] = cities[0];
+    const courts = c.buildings.filter((b) => (b.kind === "tenement" || b.kind === "apartment") && !isConvex(b.outer) && b.footprintM2 > 1_000);
+    expect(courts.length).toBeGreaterThan(20);
+    for (const b of courts) {
+      const [x, y] = ringCentroid(b.outer);
+      if (!pointInRing([x, y], b.outer)) expect(c.buildings.some((o) => o !== b && o.parcel === b.parcel && pointInRing([x, y], o.outer))).toBe(false);
+    }
+  });
+
+  it("leaves no large works plot empty", () => {
+    for (const [name, c] of cities) {
+      const used = new Set([...c.buildings.map((b) => b.parcel), ...c.landmarks.map((l) => l.parcel)]);
+      const lots = c.parcels.map((p, i) => ({ p, i })).filter(({ p }) => p.zone === ZONE.industrial && p.areaM2 > 9_000);
+      expect(lots.filter(({ i }) => !used.has(i)).length, name).toBeLessThanOrEqual(0.05 * lots.length + 1);
+    }
   });
 });

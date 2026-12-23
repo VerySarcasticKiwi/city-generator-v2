@@ -301,7 +301,7 @@ export const STAGES: readonly Stage[] = [
       // Inside old walls, narrow medieval plots.
       const ot = c.oldTown;
       const euro = isEuro(ctx.params) ? withinWalls(ot!) : null;
-      const ruleAt = euro ? euroLotRule(c.density!, ot!, ctx.params.population) : (zone: number, x: number, y: number) =>
+      const ruleAt = euro ? euroLotRule(c.density!, ot!, ctx.params.population, ctx.params.areaKm2) : (zone: number, x: number, y: number) =>
         ot && (zone === ZONE.mixed || zone === ZONE.cbd) && insideOldTown(ot, x, y) ? OLD_TOWN_LOT : PARCEL_RULES[zone];
       c.parcels = buildParcels(c.blocks, zoneAt, ctx.rng("parcels"), ruleAt, (x, y) => t.water[cellIndex(t, x, y)] !== WATER.land).filter((p) => !(c.blocks![p.block].edge && outside.has(p.zone)) && !(euro && (p.zone === ZONE.rural || (p.zone === ZONE.park && !mostlyPark(p, plain)))));
       // The middles of old-town blocks are shared gardens.

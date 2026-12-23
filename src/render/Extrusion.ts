@@ -9,7 +9,7 @@
 
 import * as THREE from "three";
 import type { Building, BuildingKind } from "../gen/buildings";
-import type { P2, Ring } from "../gen/geom";
+import { isConvex, type P2, type Ring } from "../gen/geom";
 import { FACADE_OF, TILE } from "./textures";
 
 /** Roof pitch for houses: 6 in 12, the common US pitch (about 27°). */
@@ -194,7 +194,8 @@ export function buildExtrusionGeometry(buildings: Building[], bases?: { z: Float
     if (b.roof === "flat" && ts === 1 && MANSARD.has(b.kind) && ring.length > 4) {
       // Corner houses and others of odd outline: a steep tiled roof on every side, flat on top.
       const m = centroidOf(ring), rise = 3.2, [sw, sh] = TILE["roof-tile"];
-      const top = ring.map((p): P2 => { const l = dist(p, m) || 1, k = Math.min(0.5, 3 / l); return [p[0] + (m[0] - p[0]) * k, p[1] + (m[1] - p[1]) * k]; });
+      const round = isConvex(ring);
+      const top = !round ? insetRing(ring, 2.6) : ring.map((p): P2 => { const l = dist(p, m) || 1, k = Math.min(0.5, 3 / l); return [p[0] + (m[0] - p[0]) * k, p[1] + (m[1] - p[1]) * k]; });
       c.setHex(pick(TILE_ROOF, i * 7 + 3), THREE.SRGBColorSpace);
       ring.forEach((p, k) => {
         const q = ring[(k + 1) % ring.length], a = top[k], z = top[(k + 1) % ring.length], L = dist(p, q);
@@ -202,6 +203,13 @@ export function buildExtrusionGeometry(buildings: Building[], bases?: { z: Float
         quad("roof-tile", v(p, 0, 0), v(q, L, 0), v(z, L, rise), v(a, 0, rise), c);
       });
       const tv = (p: P2): V => ({ p: [p[0], p[1], h + rise], uv: [p[0] / sw, p[1] / sh] });
+      if (!round) {
+        for (const t of THREE.ShapeUtils.triangulateShape(top.map(([x, y]) => new THREE.Vector2(x, y)), [])) {
+          const [p, q, r] = t.map((k) => top[k]), up = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]) >= 0;
+          tri("roof-tile", tv(p), tv(up ? q : r), tv(up ? r : q), c);
+        }
+        return;
+      }
       for (let k = 1; k + 1 < top.length; k++) tri("roof-tile", tv(top[0]), tv(top[k]), tv(top[k + 1]), c);
       return;
     }
@@ -294,6 +302,16 @@ export function buildExtrusion(buildings: Building[], material: (name: string) =
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   return { mesh, stats };
+}
+
+/** An anticlockwise ring with every side moved `m` inwards. */
+function insetRing(r: Ring, m: number): Ring {
+  return r.map((p, i) => {
+    const a = r[(i + r.length - 1) % r.length], b = r[(i + 1) % r.length], la = dist(a, p) || 1, lb = dist(p, b) || 1;
+    const na: P2 = [-(p[1] - a[1]) / la, (p[0] - a[0]) / la], nb: P2 = [-(b[1] - p[1]) / lb, (b[0] - p[0]) / lb];
+    const k = m / Math.max(0.35, 1 + na[0] * nb[0] + na[1] * nb[1]);
+    return [p[0] + (na[0] + nb[0]) * k, p[1] + (na[1] + nb[1]) * k];
+  });
 }
 
 function centroidOf(r: Ring): P2 {

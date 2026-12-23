@@ -59,7 +59,7 @@ export function euroNames(city: City, base: CityNames, rng: Rng): CityNames {
     const pools = zone === ZONE.industrial ? [WORKS] : f < 0.55 ? [PEOPLE, PEOPLE, CITIES, LAND, SAINTS] : [PLANTS, LAND, PLANTS, PEOPLE, CITIES];
     return nm.take(() => { const pool = nm.pick(pools), w = nm.pick(pool); return `${ofSaint(w)} ${nm.pick(suffix)}`; }, 40)
       ?? nm.take(() => `${nm.pick(["Upper", "Lower", "New", "Old", "Little", "Great", "North", "South", "East", "West"])} ${nm.pick([...PLANTS, ...LAND, ...PEOPLE, ...CITIES])} ${nm.pick(["Street", "Lane", "Road"])}`, 200)
-      ?? `Street ${renamed.size + 1}`;
+      ?? `Street ${renamed.size + lanes.size + 1}`;
   };
   const motorway = `A${rng.int(1, 9)}`;
   const arterial = (s: NamedStreet): string => {
@@ -81,17 +81,26 @@ export function euroNames(city: City, base: CityNames, rng: Rng): CityNames {
     return nm.take(() => `${nm.pick(CITIES)} ${nm.pick(["Avenue", "Road", "Road"])}`, 30) ?? nm.take(() => `${nm.pick(PEOPLE)} Avenue`, 60) ?? `Route ${rng.int(200, 990)}`;
   };
   const longest = [...base.streets].sort((a, b) => b.lengthM - a.lengthM);
+  // Lanes keep their old-town names, one to each: pieces of one lane share it, and a lane elsewhere that
+  // drew the same name gets another.
+  const lanes = new Map<NamedStreet, string>();
+  const touch = (a: NamedStreet, b: NamedStreet) => a.path.some((p) => b.path.some((q) => M.hypot(p[0] - q[0], p[1] - q[1]) < 25));
   for (const s of longest) {
+    if (s.cls === "lane") {
+      const same = [...lanes].find(([o]) => o.name === s.name && touch(o, s));
+      const n = s.name.replace(/ St$/, " Street").replace(/^Saint (\w+)/, (_, w: string) => ofSaint(`St. ${w}`));
+      lanes.set(s, same ? same[1] : nm.claim(n) ? n : local(s));
+      continue;
+    }
     const key = `${s.cls}|${s.name}`;
     if (renamed.has(key)) continue;
     if (s.cls === "highway") renamed.set(key, motorway);
     else if (s.cls === "ramp") renamed.set(key, s.name.replace(/^(I-|US )\d+/, motorway));
     else if (s.cls === "arterial") renamed.set(key, arterial(s));
-    else if (s.cls === "lane") { const n = s.name.replace(/ St$/, " Street").replace(/^Saint (\w+)/, (_, w: string) => ofSaint(`St. ${w}`)); nm.claim(n); renamed.set(key, n); }
     else renamed.set(key, local(s));
   }
   const streets = base.streets.map((s): NamedStreet => ({
-    ...s, name: renamed.get(`${s.cls}|${s.name}`)!, ...(s.shield ? { shield: { kind: "motorway", ref: motorway } } : {}),
+    ...s, name: lanes.get(s) ?? renamed.get(`${s.cls}|${s.name}`)!, ...(s.shield ? { shield: { kind: "motorway", ref: motorway } } : {}),
   }));
 
   // Places.
