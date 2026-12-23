@@ -71,7 +71,7 @@ export function separateLevels(g: RoadGraph, crossings: RoadCrossing[] = []): vo
     const u = Math.min(1, M.hypot(c.x - A.x, c.y - A.y) / Math.max(1e-6, M.hypot(B.x - A.x, B.y - A.y)));
     const rise = zFor(A, cls) * (1 - u) + zFor(B, cls) * u - c.z;
     const limited = cls === "highway" || cls === "ramp";
-    c.kind = rise < -LEVEL_CROSSING_M ? "underpass" : limited || rise > LEVEL_CROSSING_M ? "overpass" : "level";
+    c.kind = c.apart ? (rise > 2 ? "overpass" : "underpass") : rise < -LEVEL_CROSSING_M ? "underpass" : limited || rise > LEVEL_CROSSING_M ? "overpass" : "level";
     at.push({ a: A, b: B, cls, u, lo: c.kind === "overpass" ? c.z + OVER_RAIL_M : c.kind === "level" ? c.z : -Infinity, hi: c.kind === "underpass" ? c.z - UNDER_RAIL_M : c.kind === "level" ? c.z : Infinity });
   }
   if (!over.length && !at.length) return;

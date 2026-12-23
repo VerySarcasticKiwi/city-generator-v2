@@ -11,17 +11,18 @@ const RAMP_CLEARANCE_M = 15 + 10 + 3;
 const RAMP_CLEARANCE_MIN_M = 15 + 5;
 import type { OldTown } from "../oldtown";
 import type { DensityField } from "../density";
-import type { Terrain } from "../terrain";
+import { WATER, type Terrain } from "../terrain";
 import type { Bounds } from "../types";
 import type { Rng } from "../rng";
-import { RoadGraph, filterEdges, segIntersect, type Pt } from "../roads/graph";
+import { RoadGraph, components, filterEdges, segIntersect, type Pt } from "../roads/graph";
 import { assignElevations } from "../roads/elevation";
 import { tidyArterialEnds } from "../roads/primary";
 import type { P2, Ring } from "../geom";
-import { buildRail, corridorChunks, RAIL_ROW_M, type Rail, type RoadCrossing } from "./rail";
+import { buildRail, corridorChunks, FRONTAGE_OFFSET_M, RAIL_ROW_M, type Rail, type RoadCrossing } from "./rail";
 import { clearOldTown } from "../euro/network";
 import { buildAirport, type Airport } from "./airport";
-import { buildPort, type Port } from "./port";
+import { buildPort, type Port, type PortResult } from "./port";
+import { buildHarbour, CONTAINER_PORT_MIN_POPULATION } from "../euro/harbour";
 
 export interface Transport {
   rail: Rail | null;
@@ -69,7 +70,9 @@ function layTransport(
     if (ap.access) g.addSegment(ap.access[0], ap.access[1], "arterial");
     changed = true;
   }
-  const pr = !allow("port") ? null : buildPort(t, d, g, bounds, population, rail?.main ?? [], ap ? [ap.airport.site] : [], rng("port"));
+  const pr = !allow("port") ? null
+    : ot && d.extent ? euroPort(t, d, g, bounds, population, ot, rail?.main ?? [], ap ? [ap.airport.site] : [], rng)
+    : buildPort(t, d, g, bounds, population, rail?.main ?? [], ap ? [ap.airport.site] : [], rng("port"));
   if (pr) {
     if (pr.cut.size) g = filterEdges(g, (k) => !pr.cut.has(k));
     if (pr.access) g.addSegment(pr.access[0], pr.access[1], "arterial");
@@ -99,7 +102,8 @@ function layTransport(
   if (interchanges.length) assignElevations(g, t);
   // A motorway past a European city that no exit fits on lies beyond the map instead.
   else if (d.extent) g = filterEdges(g, (k) => g.edges[k].cls !== "highway");
-  if (rail) rail.crossings = crossings(g, rail);
+  if (rail && d.extent) g = cornersByTrack(g, rail);
+  if (rail) rail.crossings = crossings(g, rail, !!d.extent);
 
   const reserved: Ring[] = [];
   const barriers: [Pt, Pt][] = [];
@@ -117,10 +121,60 @@ function layTransport(
   return { transport: { rail, airport: ap?.airport ?? null, port: pr?.port ?? null, reserved, barriers, gates }, roads: g, interchanges };
 }
 
+/** A container port in a big enough city on the coast, a small harbour elsewhere; no port that no
+ * road reaches. */
+function euroPort(t: Terrain, d: DensityField, g: RoadGraph, bounds: Bounds, population: number, ot: OldTown, rail: Rail["main"], avoid: Ring[], rng: (name: string) => Rng): PortResult | null {
+  const joined = (cut: ReadonlySet<number>) => {
+    const left = cut.size ? filterEdges(g, (k) => !cut.has(k)) : g, { comp } = components(left);
+    let town = -1, bd = Infinity;
+    left.nodes.forEach((n, v) => { const r = M.hypot(n.x - ot.centre[0], n.y - ot.centre[1]); if (comp[v] >= 0 && r < bd) { bd = r; town = comp[v]; } });
+    if (left === g) return (v: number) => comp[v] === town;
+    const own = new Set(left.nodes.filter((_, v) => comp[v] === town).map((n) => `${n.x},${n.y}`));
+    return (v: number) => own.has(`${g.nodes[v].x},${g.nodes[v].y}`);
+  };
+  const sea = population >= CONTAINER_PORT_MIN_POPULATION && t.water.includes(WATER.sea);
+  return (sea ? buildPort(t, d, g, bounds, population, rail, avoid, rng("port"), joined) : null)
+    ?? buildHarbour(t, d, g, bounds, population, ot, rail, avoid, joined(new Set()), rng("euro-harbour"));
+}
+
 const pt = (p: P2): Pt => ({ x: p[0], y: p[1] });
 
+/** Puts a corner on every main road where the street along the tracks will meet it, so that the two
+ * join there and not on the railway bridge, which is straight from one to the other. */
+function cornersByTrack(g: RoadGraph, rail: Rail): RoadGraph {
+  const track: [Pt, Pt][] = rail.main.slice(1).map((q, k) => [rail.main[k], q]), near = nearLinesTest(track);
+  const at: Pt[] = [];
+  for (const e of g.edges) {
+    if (e.cls !== "arterial" || e.bridge) continue;
+    const a = g.nodes[e.a], b = g.nodes[e.b], l = M.hypot(b.x - a.x, b.y - a.y), n = Math.max(1, Math.ceil(l / 2));
+    let was = near(a, FRONTAGE_OFFSET_M);
+    for (let k = 1; k <= n; k++) {
+      const p = { x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n }, is = near(p, FRONTAGE_OFFSET_M);
+      if (is !== was) at.push(p);
+      was = is;
+    }
+  }
+  for (const p of at) {
+    const k = g.edgesNear(p.x - 1, p.y - 1, p.x + 1, p.y + 1).find((e) => g.edges[e].cls === "arterial" && distToSeg(p, g.nodes[g.edges[e].a], g.nodes[g.edges[e].b]) < 0.2);
+    if (k === undefined) continue;
+    const e = g.edges[k];
+    if ([e.a, e.b].every((v) => M.hypot(g.nodes[v].x - p.x, g.nodes[v].y - p.y) > 3)) g.splitEdge(k, p);
+  }
+  const drop = new Set<number>();
+  g.nodes.forEach((q, v) => {
+    if (g.adj[v].length !== 2 || !near(q, FRONTAGE_OFFSET_M - 1) || g.adj[v].some((k) => g.edges[k].cls !== "arterial" || g.edges[k].bridge)) return;
+    const [k, m] = g.adj[v], w = g.edges[m].a === v ? g.edges[m].b : g.edges[m].a, u = g.edges[k].a === v ? g.edges[k].b : g.edges[k].a;
+    if (u === w || g.hasEdge(u, w)) return;
+    g.reattach(k, v, w);
+    g.adj[w] = g.adj[w].filter((x) => x !== m);
+    g.adj[v] = [];
+    drop.add(m);
+  });
+  return drop.size ? filterEdges(g, (k) => !drop.has(k)) : g;
+}
+
 /** Road crossings of the main line, one per road edge and place. */
-function crossings(g: RoadGraph, rail: Rail): RoadCrossing[] {
+function crossings(g: RoadGraph, rail: Rail, apart: boolean): RoadCrossing[] {
   const out: RoadCrossing[] = [];
   const m = rail.main;
   for (let k = 0; k < m.length - 1; k++) {
@@ -131,7 +185,7 @@ function crossings(g: RoadGraph, rail: Rail): RoadCrossing[] {
       if (!hit) continue;
       const x = A.x + hit.t * (B.x - A.x), y = A.y + hit.t * (B.y - A.y);
       if (out.some((c) => c.edge === e && M.hypot(c.x - x, c.y - y) < 1)) continue;
-      out.push({ x, y, z: A.z + hit.t * (B.z - A.z), kind: isLimitedAccess(ed.cls) ? "overpass" : "level", edge: e });
+      out.push({ x, y, z: A.z + hit.t * (B.z - A.z), kind: isLimitedAccess(ed.cls) ? "overpass" : "level", edge: e, ...(apart && ed.cls === "arterial" ? { apart: true as const } : {}) });
     }
   }
   return out;

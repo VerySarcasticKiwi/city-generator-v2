@@ -8,7 +8,7 @@
  *  - High-rises only in the business district. */
 
 import { naturalMaxFloors, type CityParams, type EuroParams } from "../../params";
-import { BUILDING_RULES, frontEdges, frontStrip, placeFacing, type Building, type BuildingKind, type RoofKind } from "../buildings";
+import { BUILDING_RULES, frontEdges, frontStrip, placeBehind, placeFacing, type Building, type BuildingKind, type RoofKind } from "../buildings";
 import type { DensityField } from "../density";
 import { clipHalfPlane, ringArea, ringCentroid, type P2, type Ring } from "../geom";
 import { homeCapacity, RESIDENTIAL_SHARE, shareOut } from "../homes";
@@ -35,10 +35,11 @@ const LOT = {
   estate: { frontageM: 58, maxDepthM: 75, minAreaM2: 1_500, maxAreaM2: 6_500 },
   terrace: { frontageM: 7.5, maxDepthM: 32, minAreaM2: 120, maxAreaM2: 340 },
   villa: { frontageM: 18, maxDepthM: 40, minAreaM2: 350, maxAreaM2: 950 },
+  works: { frontageM: 48, maxDepthM: 105, minAreaM2: 1_600, maxAreaM2: 8_500 },
   tower: { frontageM: 38, maxDepthM: 60, minAreaM2: 700, maxAreaM2: 3_200 },
 } satisfies Record<string, ParcelRule>;
 
-type Type = "town" | "block" | "estate" | "terrace" | "villa" | "tower" | "other";
+type Type = "town" | "block" | "estate" | "terrace" | "villa" | "tower" | "works" | "other";
 
 function typeAt(zone: number, x: number, y: number, d: DensityField, walls: OldTown): Type {
   switch (zone) {
@@ -47,6 +48,7 @@ function typeAt(zone: number, x: number, y: number, d: DensityField, walls: OldT
     case ZONE.resLow: return "terrace";
     case ZONE.suburban: return "villa";
     case ZONE.cbd: return "tower";
+    case ZONE.industrial: return "works";
     default: return "other";
   }
 }
@@ -62,6 +64,8 @@ export function euroLotRule(d: DensityField, ot: OldTown): (zone: number, x: num
 const villaRule = { ...BUILDING_RULES[ZONE.suburban]!, front: [4, 7] as [number, number], side: 2.5, rear: 6, width: [9, 13] as [number, number], depth: [9, 13] as [number, number] };
 const estateRule = { ...BUILDING_RULES[ZONE.resHigh]!, front: [6, 14] as [number, number], side: 4, rear: 8, width: [36, 75] as [number, number], depth: [11, 14] as [number, number] };
 const towerRule = { ...BUILDING_RULES[ZONE.cbd]!, front: [2, 6] as [number, number], side: 3, width: [22, 42] as [number, number], depth: [20, 34] as [number, number] };
+
+const worksRule = { ...BUILDING_RULES[ZONE.industrial]!, front: [6, 12] as [number, number], side: 4, rear: 5, width: [20, 120] as [number, number], depth: [18, 90] as [number, number] };
 
 /** Clay tiles on most detached houses, sRGB. */
 const HOUSE_TILES = [0xa9563c, 0x9c4d36, 0xb4623f, 0x8d4a3a, 0xa85a44, 0x7d4438, 0xb86a48];
@@ -125,6 +129,9 @@ export function buildEuroBuildings(
   const walls = withinWalls(ot);
   const out: (Building & { most: number; type: Type; want: number })[] = [];
   const limit = Math.min(euro.coreFloors, params.maxFloors);
+  // Two to four floors in a small town, three to five in a city. A limit above the usual five lets
+  // every house go up with it.
+  const low = params.population < 15_000 ? 2 : 3, extra = Math.max(0, euro.coreFloors - 5);
   const towers = Math.max(6, Math.round(Math.min(params.maxFloors, 0.75 * naturalMaxFloors(params.population))));
   const values = parcels.filter((p) => p.zone === ZONE.cbd).map((p) => valueAt(p)).sort((a, b) => a - b);
   function valueAt(p: Parcel): number { const c = ringCentroid(p.outer); return d.landValue[cellIndex(t, c[0], c[1])]; }
@@ -145,7 +152,7 @@ export function buildEuroBuildings(
     };
     const f = rng.next(), u = rng.next();
     if (type === "town") {
-      const floors = Math.min(limit, 3 + Math.floor(f * 3));
+      const floors = Math.min(limit, low + Math.floor(f * 3) + extra);
       for (const ring of alongStreets(lot, rng.range(9, 13), lot.areaM2 > 190)) put(ring, "townhouse", roofFor(ring), floors, limit);
     } else if (type === "block") {
       const most = Math.min(cap, BLOCK_MAX_FLOORS);
@@ -176,6 +183,13 @@ export function buildEuroBuildings(
         const floors = Math.round(5 + 3 * rank + Math.max(0, towers - 8) * M.pow(rank, 5) * rng.range(0.55, 1));
         put(ring, "office", "flat", floors, Math.min(cap, towers));
       }
+    } else if (type === "works") {
+      // Halls side by side with yards between them: a second one wherever the first leaves room.
+      const first = loose(worksRule);
+      if (!first) return;
+      put(first, "industrial", "flat", 1, 2);
+      const second = placeBehind(lot, first, worksRule, rng);
+      if (second) put(second, "industrial", "flat", 1, 2);
     } else {
       const rule = BUILDING_RULES[lot.zone];
       if (rule?.kind === "farm") {

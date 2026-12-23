@@ -6,6 +6,7 @@
 import type { City } from "../gen/types";
 import type { Crop } from "../gen/euro/countryside";
 import type { P2, Ring } from "../gen/geom";
+import type { Boat } from "../gen/special/waterfront";
 import { ROAD_SPECS, type RoadClass } from "../gen/roads/classes";
 import { PARCEL_FILL } from "../render/ParcelLayer";
 import { PATH_WIDTH_M } from "../gen/special/parks";
@@ -85,6 +86,11 @@ export function citySVG(city: City, opts: { labels?: boolean } = {}): string {
   const fill = (rings: Ring[], color: string) => (rings.length ? [`<path d="${rings.map((r) => d(r)).join("")}" fill="${color}"/>`] : []);
   const stroke = (paths: P2[][], color: string, w: number) => (paths.length ? [`<path d="${paths.map((p) => d(p, false)).join("")}" fill="none" stroke="${color}" stroke-width="${n1(w)}" stroke-linecap="round" stroke-linejoin="round"/>`] : []);
 
+  const boat = (b: Boat) => {
+    const c = Math.cos(b.heading), s = Math.sin(b.heading), L = b.lengthM / 2, B = b.beamM / 2;
+    const at = (u: number, v: number): P2 => [b.x + u * c - v * s, b.y + u * s + v * c];
+    return `<path d="${d([at(L, 0), at(L * 0.3, B), at(-L, B * 0.8), at(-L, -B * 0.8), at(L * 0.3, -B)])}" fill="#f6f6f2" stroke="#7d8892" stroke-width="0.2"/>`;
+  };
   const wf = city.waterfront;
   if (wf && (wf.beaches.length || wf.promenades.length || wf.marina)) {
     g("waterfront", [
@@ -92,13 +98,12 @@ export function citySVG(city: City, opts: { labels?: boolean } = {}): string {
       ...fill(wf.promenades.map((p) => p.ring), "#d8d0c0"),
       ...fill(wf.marina?.breakwater ?? [], "#8f8b84"),
       ...fill(wf.marina?.docks ?? [], "#b99c73"),
-      ...(wf.marina?.boats ?? []).map((b) => {
-        const c = Math.cos(b.heading), s = Math.sin(b.heading), L = b.lengthM / 2, B = b.beamM / 2;
-        const at = (u: number, v: number): P2 => [b.x + u * c - v * s, b.y + u * s + v * c];
-        return `<path d="${d([at(L, 0), at(L * 0.3, B), at(-L, B * 0.8), at(-L, -B * 0.8), at(L * 0.3, -B)])}" fill="#f6f6f2" stroke="#7d8892" stroke-width="0.2"/>`;
-      }),
+      ...(wf.marina?.boats ?? []).map(boat),
     ]);
   }
+
+  const port = city.transport.port;
+  if (port?.harbour) g("harbour", [...fill([port.site], "#b5aa98"), ...fill([port.wharf, ...port.piers], "#c9c0ae"), ...fill([port.harbour.slipway], "#8d8a83"), ...port.harbour.boats.map(boat)]);
 
   const pk = city.parks;
   g("parks", [

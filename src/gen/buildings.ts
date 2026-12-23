@@ -236,7 +236,7 @@ const SECOND_SHED_LOT_M2 = 5_000;
 
 /** A second building on the lot, behind the first (from the same street side), with a 15 m
  * truck court between them; null if there is no room. */
-function placeBehind(lot: Parcel, first: Ring, rule: Rule, rng: Rng): Ring | null {
+export function placeBehind(lot: Parcel, first: Ring, rule: Rule, rng: Rng): Ring | null {
   for (const front of frontEdges(lot)) {
     const [a, u] = front;
     const n: P2 = [-u[1], u[0]];

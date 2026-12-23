@@ -69,7 +69,7 @@ export function cityGeoJSON(city: City): string {
     add("transport", polygon(a.site), { kind: "airport" });
     add("transport", polygon(a.runway), { kind: "runway", length_m: Math.round(a.lengthM), width_m: a.widthM });
   }
-  if (city.transport.port) add("transport", polygon(city.transport.port.site), { kind: "port" });
+  if (city.transport.port) add("transport", polygon(city.transport.port.site), { kind: city.transport.port.harbour ? "harbour" : "port" });
   for (const l of city.landmarks ?? []) add("landmark", polygon(l.site), { kind: l.kind });
   if (city.golf) {
     add("landmark", polygon(city.golf.site), { kind: "golf", holes: city.golf.holes.length });

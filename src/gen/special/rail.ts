@@ -5,14 +5,15 @@
  * vertical profile is fitted to the ground with cuts, fills and bridges so no step is steeper than
  * that. The station sits on a straight stretch 300 to 700 m from the main centre (where most US
  * towns grew around the depot). Local streets never cross the line; arterials cross at grade with
- * signals and highways pass over or under it. */
+ * signals and highways pass over or under it. (European lines are never crossed at grade by a main
+ * road.) */
 
 import { insideOldTown, nearOldTown, type OldTown } from "../oldtown";
 import type { DensityField } from "../density";
 import type { Terrain } from "../terrain";
 import type { Bounds } from "../types";
 import type { Rng } from "../rng";
-import type { RoadGraph, Pt } from "../roads/graph";
+import { segIntersect, type RoadGraph, type Pt } from "../roads/graph";
 import { heightAt, isWater, waterSurfaceAt } from "../roads/field";
 import { resample, route, smooth } from "../roads/route";
 import { distToSegment, type P2, type Ring } from "../geom";
@@ -62,7 +63,17 @@ export interface RoadCrossing {
   kind: "level" | "overpass" | "underpass";
   /** Road edge id in the primary graph. */
   edge: number;
+  /** Never at grade: the road goes over or under, whatever the ground does (European main roads). */
+  apart?: true;
 }
+
+/** European main lines carry fast trains and cross main roads on bridges. The line is lifted this
+ * far on an embankment where a main road passes under it, and the road dips for the rest, m. */
+const LIFT_M = 4.5;
+/** Grade of the ramps up to such a bridge: the rest of the limit is left for the ground. */
+const LIFT_GRADE = 0.016;
+/** A railway bridge stays this far from a junction, m. */
+const JUNCTION_CLEAR_M = 26;
 
 /** The railway keeps this far outside an old town's walls, clear of the ring road there, m. */
 const OLD_TOWN_CLEAR_M = 50;
@@ -124,6 +135,11 @@ export function buildRail(t: Terrain, d: DensityField, g: RoadGraph, bounds: Bou
     }
     return c;
   };
+  // European lines bridge main roads between their junctions, never at one.
+  const euro = !!d.extent;
+  const junctions = euro ? g.nodes.filter((_, n) => g.adj[n].length >= 3) : [];
+  const offJunctions = (cost: (x: number, y: number) => number, r: number) => (x: number, y: number) =>
+    junctions.some((q) => Math.abs(q.x - x) < r && Math.abs(q.y - y) < r) ? 12 + cost(x, y) : cost(x, y);
   const lay = (berth: number, cost?: (x: number, y: number) => number): Pt[] => {
     const avoid = ot || hubs.length ? (x: number, y: number) => (!!ot && nearOldTown(ot, x, y, berth)) || nearHub(x, y) : undefined;
     const opts = { cellM: 40, maxGrade: RAIL_MAX_GRADE * 1.75, waterCost: 6, densityAvoid: 1.2, avoid, avoidCost: 40, cost };
@@ -136,11 +152,11 @@ export function buildRail(t: Terrain, d: DensityField, g: RoadGraph, bounds: Bou
   };
   // Easing the curves can pull the line under a road it follows, or in towards the walls it
   // rounds. Then it is laid again with a wider berth, and the first line clear of both is kept.
-  const fault = (p: Pt[]) => longestAlongRoad(g, p) + (ot ? RAIL_STEP_M * p.filter((q) => nearOldTown(ot, q.x, q.y, OLD_TOWN_CLEAR_M * 0.7)).length : 0);
-  let path = lay(0), worst = fault(path);
+  const fault = (p: Pt[]) => longestAlongRoad(g, p) + 300 * junctions.filter((q) => p.some((r) => M.hypot(r.x - q.x, r.y - q.y) < JUNCTION_CLEAR_M)).length + (ot ? RAIL_STEP_M * p.filter((q) => nearOldTown(ot, q.x, q.y, OLD_TOWN_CLEAR_M * 0.7)).length : 0);
+  let path = euro ? lay(0, offJunctions(() => 1, 60)) : lay(0), worst = fault(path);
   for (const [berth, dear] of ot ? [[OLD_TOWN_CLEAR_M, 0.4], [130, 1], [230, 1], [350, 1]] : [[0, 0.4], [0, 1]]) {
     if (worst <= ALONG_ROAD_MAX_M) break;
-    const again = lay(berth, besideRoads(dear)), f = fault(again);
+    const again = lay(berth, euro ? offJunctions(besideRoads(dear), 60 + 25 * dear) : besideRoads(dear)), f = fault(again);
     if (f < worst) [path, worst] = [again, f];
   }
   // A station clear of the roads already laid, looking farther out when the planned ring has none.
@@ -155,11 +171,26 @@ export function buildRail(t: Terrain, d: DensityField, g: RoadGraph, bounds: Bou
   // The platform itself (±100 m) stays exactly on the snapped line.
   path = easeCurves(straightenAt(path, stop.p, 110), stop.p, 110, Math.ceil(100 / RAIL_STEP_M));
 
-  const main = profile(t, path);
+  const main = profile(t, path, euro ? lifts(g, path, stop.score < 1000 ? stop.p : null) : undefined);
   // A line with no room for a station clear of the roads passes through without stopping.
   const station = stop.score < 1000 ? buildStation(main, stop.p, centre) : null;
   const { sidings, yard } = buildYard(main, stop.p, centre, W, H, rng);
   return { main, sidings, station, yard, crossings: [] };
+}
+
+/** How far each point of the line is lifted for the main roads that pass under it. */
+function lifts(g: RoadGraph, path: Pt[], stop: Pt | null): number[] {
+  const at: { k: number; m: number }[] = [];
+  for (let k = 0; k + 1 < path.length; k++) {
+    const A = path[k], B = path[k + 1];
+    for (const e of g.edgesNear(Math.min(A.x, B.x), Math.min(A.y, B.y), Math.max(A.x, B.x), Math.max(A.y, B.y))) {
+      if (g.edges[e].cls !== "arterial" || !segIntersect(A, B, g.nodes[g.edges[e].a], g.nodes[g.edges[e].b])) continue;
+      // Down to the ground again before the platforms.
+      const room = stop ? M.hypot(stop.x - A.x, stop.y - A.y) - 130 : Infinity;
+      at.push({ k, m: Math.max(0, Math.min(LIFT_M, room * LIFT_GRADE)) });
+    }
+  }
+  return path.map((_, k) => Math.max(0, ...at.map((c) => c.m - Math.max(0, Math.abs(k - c.k) - 1) * RAIL_STEP_M * LIFT_GRADE)));
 }
 
 /** Longest stretch of a line that lies on the pavement of a road running the same way, m. */
@@ -338,7 +369,7 @@ function straightenAt(path: Pt[], site: Pt, half: number): Pt[] {
 
 /** Fits a vertical profile: follow the ground (smoothed), then clamp every step to the grade limit
  * in a forward and a backward pass. Bridges over water, and viaducts where fill passes 8 m. */
-export function profile(t: Terrain, path: Pt[]): RailPoint[] {
+export function profile(t: Terrain, path: Pt[], lift?: number[]): RailPoint[] {
   const n = path.length;
   const wet = path.map((p) => isWater(t, p.x, p.y));
   const ground = path.map((p) => heightAt(t, p.x, p.y));
@@ -347,7 +378,7 @@ export function profile(t: Terrain, path: Pt[]): RailPoint[] {
   const z = target.map((_, k) => {
     let s = 0, c = 0;
     for (let j = Math.max(0, k - win); j <= Math.min(n - 1, k + win); j++) { s += target[j]; c++; }
-    return Math.max(s / c, wet[k] ? target[k] : -Infinity);
+    return Math.max(s / c + (lift?.[k] ?? 0), wet[k] ? target[k] : -Infinity);
   });
   const step = (k: number) => M.hypot(path[k + 1].x - path[k].x, path[k + 1].y - path[k].y) * RAIL_MAX_GRADE * 0.999;
   for (let k = 1; k < n; k++) z[k] = Math.min(z[k - 1] + step(k - 1), Math.max(z[k - 1] - step(k - 1), z[k]));

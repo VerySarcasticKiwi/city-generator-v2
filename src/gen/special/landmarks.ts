@@ -547,7 +547,24 @@ export function addChurches(buildings: Building[], parcels: Parcel[], params: Ci
   return [...buildings.filter((_, k) => !drop.has(k)), ...add];
 }
 
-function churchOn(lot: Parcel): { nave: Ring; tower: Ring } | null {
+/** The church on a village green or in a village street, a good deal smaller: the tower towards the
+ * street and the nave behind it, or the nave along the street on a shallow lot. */
+export function villageChurchOn(lot: Parcel): { nave: Ring; tower: Ring } | null {
+  for (const [s, L, W, T] of [[4, 18, 9, 5.5], [2.5, 14, 8, 5], [1.5, 11, 6.5, 4.5]]) for (const [a, b] of [...lot.street].sort((p, q) => M.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]) - M.hypot(p[1][0] - p[0][0], p[1][1] - p[0][1]))) {
+    const len = M.hypot(b[0] - a[0], b[1] - a[1]);
+    if (len < W + 1) continue;
+    const u: P2 = [(b[0] - a[0]) / len, (b[1] - a[1]) / len], n: P2 = [-u[1], u[0]], m = len / 2;
+    const at = (su: number, sn: number): P2 => [a[0] + u[0] * su + n[0] * sn, a[1] + u[1] * su + n[1] * sn];
+    const rect = (u0: number, u1: number, n0: number, n1: number): Ring => [at(u0, n0), at(u1, n0), at(u1, n1), at(u0, n1)];
+    for (const [tower, nave] of [
+      [rect(m - T / 2, m + T / 2, s, s + T), rect(m - W / 2, m + W / 2, s + T, s + T + L)],
+      [rect(m + (L - T) / 2, m + (L + T) / 2, s, s + T), rect(m - (L + T) / 2, m + (L - T) / 2, s, s + W)],
+    ]) if (insideWithMargin(tower, lot.outer, 0.8) && insideWithMargin(nave, lot.outer, 0.8)) return { nave, tower };
+  }
+  return null;
+}
+
+export function churchOn(lot: Parcel): { nave: Ring; tower: Ring } | null {
   const fronts = lot.street.map(([a, b]) => ({ a, b, len: M.hypot(b[0] - a[0], b[1] - a[1]) })).filter((e) => e.len >= 16).sort((p, q) => q.len - p.len);
   for (const e of fronts) {
     const u: P2 = [(e.b[0] - e.a[0]) / e.len, (e.b[1] - e.a[1]) / e.len];

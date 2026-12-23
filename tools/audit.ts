@@ -13,6 +13,9 @@
  *    each other;
  *  - streets running along inside a highway's lanes, beaches under roads, highways through town
  *    without an exit, and arterials that stop in open land.
+ * For European cities, from their review of 2026-12-23:
+ *  - road junctions on the railway, main roads crossing it at grade, ports no road reaches, lots
+ *    under fields, cities without the business district asked for, villages without a church.
  * `auditCity` returns findings; tests/audit.test.ts fails on any. `npx tsx tools/audit.ts` runs it
  * over many seeds (SEEDS=30) and prints a tally. */
 
@@ -24,6 +27,7 @@ import { waterPolygons } from "../src/gen/waterOutline";
 import { ZONE } from "../src/gen/zoning";
 import { WATER } from "../src/gen/terrain";
 import { MALL_MIN_POPULATION } from "../src/gen/special/landmarks";
+import { BUSINESS_MIN_POPULATION } from "../src/gen/euro/zoning";
 import { allows, DEFAULT_PARAMS, normalizeParams } from "../src/params";
 import { generateCity } from "../src/gen/pipeline";
 
@@ -37,7 +41,8 @@ export type FindingKind =
   | "emptyPocket" | "highwayOverSea" | "roadThroughStation" | "buildingOnRoad" | "buildingInWater"
   | "deadEndNearMiss" | "downtownTooBig" | "downtownLabelOff" | "highwayJunction" | "bareIndustry" | "missingMall"
   | "noHomes" | "crowdedHouse" | "crowdedFlat" | "towerTooTall" | "deadCentre" | "centresTooClose"
-  | "roadUnderHighway" | "railOnRoad" | "beachOnRoad" | "noInterchange" | "looseArterials" | "sameName";
+  | "roadUnderHighway" | "railOnRoad" | "beachOnRoad" | "noInterchange" | "looseArterials" | "sameName"
+  | "junctionOnTrack" | "levelMainRoad" | "portWithoutRoad" | "lotUnderField" | "noBusinessDistrict" | "noVillageChurch";
 
 /** Built-up zones every part of which should be laid out in blocks. */
 const BUILT = new Set<number>([ZONE.cbd, ZONE.mixed, ZONE.resHigh, ZONE.resLow, ZONE.suburban, ZONE.commercial, ZONE.industrial]);
@@ -66,11 +71,15 @@ type Pt = [number, number];
 /** Rules a European city need not follow: it does without a mall where none fits, and its other
  * centres are low villages. */
 const AMERICAN_ONLY = new Set<FindingKind>(["missingMall", "deadCentre"]);
+/** Rules only European cities are built to. */
+const EUROPEAN_ONLY = new Set<FindingKind>(["junctionOnTrack", "levelMainRoad", "portWithoutRoad", "lotUnderField", "noBusinessDistrict", "noVillageChurch"]);
+/** A village has its church within this of its middle, m. */
+const CHURCH_WITHIN_M = 300;
 
 export function auditCity(c: City): Finding[] {
   const out: Finding[] = [];
   const add = (kind: FindingKind, at: Pt, detail: string) => {
-    if (c.params.euro && AMERICAN_ONLY.has(kind)) return;
+    if ((c.params.euro ? AMERICAN_ONLY : EUROPEAN_ONLY).has(kind)) return;
     out.push({ kind, at: [Math.round(at[0]), Math.round(at[1])], detail });
   };
   const N = c.roads.nodes, E = c.roads.edges;
@@ -211,6 +220,36 @@ export function auditCity(c: City): Finding[] {
       const a = P(e.a), q = P(e.b);
       const d = Math.min(...r.map((v) => distToSegment(v, a, q)));
       if (d < half(k) - 0.5 || pointInRing(a, r) || pointInRing(q, r) || crossesRing(a, q, r)) { add("buildingOnRoad", [cx, cy], `${b.kind} on a ${e.cls}`); break; }
+    }
+  }
+
+  if (c.params.euro) {
+    // --- Junctions on the railway, and main roads across it at grade ---
+    const main = c.transport.rail?.main ?? [];
+    for (let k = 0; k + 1 < main.length; k++) {
+      const a: Pt = [main[k].x, main[k].y], b: Pt = [main[k + 1].x, main[k + 1].y];
+      const at = new Set([...near(a[0], a[1]), ...near(b[0], b[1])].flatMap((e) => [E[e].a, E[e].b]));
+      for (const v of at) if (deg[v] >= 3 && distToSegment(P(v), a, b) < 12) add("junctionOnTrack", P(v), `${deg[v]} streets meet on the railway`);
+    }
+    for (const x of c.transport.rail?.crossings ?? []) {
+      const e = near(x.x, x.y).find((k) => distToSegment([x.x, x.y], P(E[k].a), P(E[k].b)) < 1);
+      if (e !== undefined && E[e].cls === "arterial" && x.kind === "level") add("levelMainRoad", [x.x, x.y], "main road crosses the railway at grade");
+    }
+    // --- Ports and harbours on a road ---
+    const port = c.transport.port;
+    if (port && !E.some((e) => port.site.some((p, i) => { const q = port.site[(i + 1) % 4]; return distToSegment(P(e.a), p, q) < 2 || distToSegment(P(e.b), p, q) < 2; }))) add("portWithoutRoad", port.site[0] as Pt, "no road ends at the port");
+    // --- Fields that run on under the houses ---
+    const boxes = (c.fields ?? []).map((f) => ({ f, x0: Math.min(...f.rings[0].map((p) => p[0])), x1: Math.max(...f.rings[0].map((p) => p[0])), y0: Math.min(...f.rings[0].map((p) => p[1])), y1: Math.max(...f.rings[0].map((p) => p[1])) }));
+    let under = 0, first: Pt | null = null;
+    for (const b of c.buildings) {
+      const [x, y] = [b.outer.reduce((s, p) => s + p[0], 0) / b.outer.length, b.outer.reduce((s, p) => s + p[1], 0) / b.outer.length];
+      if (boxes.some((q) => x > q.x0 && x < q.x1 && y > q.y0 && y < q.y1 && pointInRing([x, y], q.f.rings[0]) && !q.f.rings.slice(1).some((h) => pointInRing([x, y], h)))) { under++; first ??= [x, y]; }
+    }
+    if (first) add("lotUnderField", first, `${under} buildings stand on a field`);
+    // --- A business district where one was asked for, a church in every village ---
+    if (c.params.euro.business > 0.05 && c.params.population >= BUSINESS_MIN_POPULATION && !c.density.business) add("noBusinessDistrict", [c.density.centres[0].x, c.density.centres[0].y], "no business district");
+    if (allows(c.params, "churches")) for (const v of c.density.villages ?? []) {
+      if (!c.buildings.some((b) => b.kind === "church" && Math.hypot(b.outer[0][0] - v.x, b.outer[0][1] - v.y) < CHURCH_WITHIN_M)) add("noVillageChurch", [v.x, v.y], "village without a church");
     }
   }
 

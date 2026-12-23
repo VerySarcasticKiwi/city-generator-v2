@@ -6,6 +6,7 @@ import { farOut, withinWalls } from "../src/gen/euro/site";
 import { pointInRing } from "../src/gen/buildings";
 import { isWater } from "../src/gen/roads/field";
 import { distToSegment, ringCentroid, type P2 } from "../src/gen/geom";
+import { ZONE } from "../src/gen/zoning";
 import { decodeShare, encodeShare } from "../src/share";
 import { buildRoadGeometry } from "../src/render/roads/geometry";
 import { Inspector } from "../src/render/inspect";
@@ -122,6 +123,35 @@ describe("European cities", () => {
     expect(c.forest.areaM2).toBe(0);
     const old = c.buildings.filter((b) => pointInRing(ringCentroid(b.outer), c.oldTown!.outline) && !TOWERS.has(b.kind));
     expect(Math.max(...old.map((b) => b.floors))).toBe(3);
+  });
+
+  it("keep their business district however many ring roads they have", () => {
+    for (const rings of [1, 3]) {
+      const c = generateCity(euro({ seed: 3, population: 40_000, areaKm2: 26, water: "coast", euro: { rings } }), { until: "zoning" });
+      const cbd = c.zoning.zone.reduce((s, z) => s + (z === ZONE.cbd ? 1 : 0), 0) * (c.terrain.cellM / 1000) ** 2;
+      expect(cbd, `${rings} rings`).toBeGreaterThan(0.06);
+    }
+  });
+
+  it("crowd into the middle as the falloff slider goes up", () => {
+    const share = (densityFalloff: number) => {
+      const p = [...generateCity(euro({ seed: 1, population: 30_000, areaKm2: 20, densityFalloff }), { until: "density" }).density.people].filter((v) => v > 0.1).sort((a, b) => b - a);
+      return p.slice(0, Math.floor(p.length / 10)).reduce((s, v) => s + v, 0) / 30_000;
+    };
+    expect(share(1)).toBeGreaterThan(1.6 * share(0));
+  });
+
+  it("let old houses rise with a height limit above five floors", () => {
+    const c = generateCity(euro({ seed: 103, population: 8_000, areaKm2: 9, euro: { coreFloors: 8 } }));
+    const old = c.buildings.filter((b) => b.kind === "townhouse").map((b) => b.floors);
+    expect(Math.max(...old)).toBeGreaterThan(5);
+  });
+
+  it("give a small town by a lake a harbour, not a container port", () => {
+    const c = cities[2][1].transport.port!;
+    expect(c.harbour).toBeTruthy();
+    expect(c.cranes).toEqual([]);
+    expect(c.harbour!.boats.length).toBeGreaterThan(3);
   });
 
   it("are the same each time", () => {

@@ -47,7 +47,7 @@ export function buildWaterfrontLayer(wf: Waterfront | undefined): THREE.Group {
 /** Hull outline in boat coordinates (bow towards +x), unit length and beam. */
 const HULL: [number, number][] = [[0.5, 0], [0.36, 0.38], [0.15, 0.5], [-0.45, 0.48], [-0.5, 0.36], [-0.5, -0.36], [-0.45, -0.48], [0.15, -0.5], [0.36, -0.38]];
 
-function boats(list: Boat[]): THREE.Group {
+export function boats(list: Boat[]): THREE.Group {
   const g = new THREE.Group();
   if (!list.length) return g;
   const hullShape = new THREE.Shape(HULL.map(([x, y]) => new THREE.Vector2(x, y)));
