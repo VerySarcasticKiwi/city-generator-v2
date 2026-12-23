@@ -249,7 +249,7 @@ export function placeBehind(lot: Parcel, first: Ring, rule: Rule, rng: Rng): Rin
 }
 
 /** True if two convex rings overlap (separating axis test). */
-function convexOverlap(p: Ring, q: Ring): boolean {
+export function convexOverlap(p: Ring, q: Ring): boolean {
   for (const r of [p, q]) for (let i = 0; i < r.length; i++) {
     const a = r[i], b = r[(i + 1) % r.length];
     const ax: P2 = [-(b[1] - a[1]), b[0] - a[0]];

@@ -145,22 +145,27 @@ export function layCourses(ctx: StreetCtx, rings: Pt[][], q: Quarter): void {
 }
 
 /** Chance of a close in a block with room for one, by what stands there. */
-const CLOSE_CHANCE: Partial<Record<number, number>> = { [ZONE.suburban]: 0.95, [ZONE.resLow]: 0.9, [ZONE.resHigh]: 0.65, [ZONE.mixed]: 0.5 };
+const CLOSE_CHANCE: Partial<Record<number, number>> = { [ZONE.suburban]: 0.95, [ZONE.resLow]: 0.9, [ZONE.resHigh]: 0.8, [ZONE.mixed]: 0.6 };
 /** Blocks smaller than this have none; larger ones may have one more per this much, m². */
-const CLOSE_MIN_M2 = 7000, CLOSE_PER_M2 = 11_000;
+const CLOSE_MIN_M2 = 6000, CLOSE_PER_M2 = 9000;
 /** Length of a close, its distance from other streets at the end and on the way, and from corners, m. */
 const CLOSE_MIN_M = 44, CLOSE_MAX_M = 110, CLOSE_CLEAR_M = 34, CLOSE_SIDE_M = 28, CLOSE_CORNER_M = 24;
 
 /** Blocks of this size may have a narrow lane cut through them, and how many do, m². */
 const LANE_FROM_M2 = 4200, LANE_TO_M2 = 13_000, LANE_CHANCE = 0.55;
 
-/** Narrow lanes straight across the middle of some blocks, from one long side to the other. */
-function addLanes(ctx: StreetCtx, near: (p: Pt, r: number) => boolean): void {
+/** Blocks of this size may have a small one cut off at an end, how many do, and how long it is, m. */
+const END_FROM_M2 = 2300, END_TO_M2 = 24_000, END_CHANCE = 0.6, END_MIN_M = 23, END_MAX_M = 33;
+
+/** Narrow lanes straight across some blocks, from one long side to the other: through the middle, or
+ * (`ends`) near one end, which leaves one of the very small blocks every old town is dotted with. */
+function addLanes(ctx: StreetCtx, near: (p: Pt, r: number) => boolean, ends = false): void {
   const { g, t, z, rng } = ctx;
   for (const f of extractFaces(g)) {
-    if (f.area < LANE_FROM_M2 || f.area > LANE_TO_M2 || rng.next() > LANE_CHANCE) continue;
+    if (f.area < (ends ? END_FROM_M2 : LANE_FROM_M2) || f.area > (ends ? END_TO_M2 : LANE_TO_M2) || rng.next() > (ends ? END_CHANCE : LANE_CHANCE)) continue;
     const poly = f.nodes.map((v): [number, number] => [g.nodes[v].x, g.nodes[v].y]);
-    const { u, long, short, centre } = obb(poly), shift = rng.range(-0.14, 0.14) * long, skew = rng.range(-0.12, 0.12);
+    const { u, long, short, centre } = obb(poly), skew = rng.range(-0.12, 0.12);
+    const shift = ends ? (long / 2 - rng.range(END_MIN_M, END_MAX_M)) * (rng.next() < 0.5 ? 1 : -1) : rng.range(-0.14, 0.14) * long;
     if (long < 78) continue;
     const c = { x: centre[0] + u[0] * shift, y: centre[1] + u[1] * shift }, h = M.atan2(u[0], -u[1]) + skew;
     if (!(z.zone[cellIndex(t, c.x, c.y)] in CLOSE_CHANCE)) continue;
@@ -171,12 +176,12 @@ function addLanes(ctx: StreetCtx, near: (p: Pt, r: number) => boolean): void {
       if (!hit) return;
       const p = { x: A.x + hit.t * (B.x - A.x), y: A.y + hit.t * (B.y - A.y) };
       const e = g.adj[v].map((k) => g.edges[k]).find((q) => q.a === w || q.b === w);
-      hits.push({ p, ok: !!e && !e.bridge && (e.cls === "local" || e.cls === "arterial") });
+      hits.push({ p, ok: !!e && !e.bridge && (e.cls === "local" || e.cls === "arterial" || (ends && e.cls === "lane")) });
     });
     if (hits.length !== 2 || hits.some((q) => !q.ok || near(q.p, 12))) continue;
     const [p, q] = [hits[0].p, hits[1].p];
     // Clear of the corners at both ends, and of every other street.
-    if (f.nodes.some((v) => g.adj[v].length >= 3 && [p, q].some((o) => M.hypot(g.nodes[v].x - o.x, g.nodes[v].y - o.y) < 26))) continue;
+    if (f.nodes.some((v) => g.adj[v].length >= 3 && [p, q].some((o) => M.hypot(g.nodes[v].x - o.x, g.nodes[v].y - o.y) < (ends ? 21 : 26)))) continue;
     if ([0.25, 0.5, 0.75].some((s) => near({ x: p.x + s * (q.x - p.x), y: p.y + s * (q.y - p.y) }, 12))) continue;
     if (Math.abs(heightAt(t, p.x, p.y) - heightAt(t, q.x, q.y)) / M.hypot(p.x - q.x, p.y - q.y) > ROAD_SPECS.lane.maxGrade) continue;
     addLocal(ctx, p, q, "lane");
@@ -186,6 +191,8 @@ function addLanes(ctx: StreetCtx, near: (p: Pt, r: number) => boolean): void {
 /** Narrow lanes, and dead ends into the middle of the larger blocks. */
 export function addCloses(ctx: StreetCtx, near: (p: Pt, r: number) => boolean): void {
   addLanes(ctx, near);
+  // Not where the whole map is crowded: every street takes ground from homes.
+  if (ctx.params.population / ctx.params.areaKm2 < 12_000) addLanes(ctx, near, true);
   const { g, t, z, rng } = ctx;
   const faces = extractFaces(g).filter((f) => f.area > CLOSE_MIN_M2 && f.area < 400_000);
   // Where the edges were before any close was added: adding one splits an edge.
