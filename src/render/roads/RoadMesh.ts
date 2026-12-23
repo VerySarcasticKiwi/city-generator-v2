@@ -15,6 +15,10 @@ export const ROAD_COLORS: Record<Material, number> = {
   verge: 0xaec28f,
   median: 0x9fb57f,
   parapet: 0x55595f,
+  bike: 0xb5574a,
+  tram: 0x9db981,
+  rail: 0x55585c,
+  paving: 0xd3c5ae,
   "mark-white": 0xf5f5f0,
   "mark-yellow": 0xe9b32a,
 };
@@ -34,6 +38,9 @@ const SURFACE_TEXTURE: Partial<Record<Material, string>> = {
   sidewalk: "concrete",
   verge: "grass",
   median: "grass",
+  bike: "asphalt",
+  tram: "grass",
+  paving: "setts",
 };
 
 /** `texture` (browser only) supplies surface textures; UVs are world metres over the tile size.

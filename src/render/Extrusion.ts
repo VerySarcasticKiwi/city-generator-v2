@@ -28,6 +28,10 @@ const WALL: Record<BuildingKind, number[]> = {
   hangar: [0xd5d9dc, 0xc3c9ce],
   // Lime-washed plaster in the ochres, creams and pinks of old towns.
   townhouse: [0xe8d3a9, 0xd9a98c, 0xeee5cf, 0xc9d6cf, 0xdcb9a0, 0xf0e4c8, 0xd8c08f, 0xe6c7b6],
+  // Closed blocks of the 19th century: stucco and brick; terraces a shade lighter.
+  tenement: [0xe6d6b8, 0xd9bf98, 0xc98f74, 0xe9e1cd, 0xcdb79a, 0xb9785f, 0xdcd3c0, 0xe3c7a4],
+  rowhouse: [0xefe8d8, 0xe6dcc6, 0xc99a80, 0xf2eee4, 0xd8c7ab],
+  townhall: [0xc98f6c, 0xb97a5a],
   church: [0xcfc6b4, 0xc2b9a6],
   mall: [0xe3d8c6, 0xd8ccb8, 0xe9e1d3],
   garage: [0xc9c6c0, 0xbfbcb5],
@@ -54,6 +58,9 @@ const PITCHED_ROOF = [0x6b4a3a, 0x5a5f66, 0x7a3b2e, 0x3f4a56, 0x7c6a5a];
 /** Clay tile in old towns; slate on the church. */
 const TILE_ROOF = [0xa9563c, 0xb4623f, 0x9c4d36, 0xa85a44, 0xb86a48];
 const SLATE_ROOF = [0x4f5963];
+/** Kinds with the steep roofs of old towns. */
+const OLD_ROOF = new Set<BuildingKind>(["townhouse", "church", "townhall"]);
+const MANSARD = new Set<BuildingKind>(["townhouse", "tenement", "rowhouse"]);
 const FLAT_ROOF = [0x9da3a8, 0xa8adb1, 0x8f969c];
 const METAL_ROOF = [0x8d959c, 0x7f8a92, 0x9aa1a6];
 /** Height of the glazed band of each sawtooth, m. */
@@ -180,6 +187,20 @@ export function buildExtrusionGeometry(buildings: Building[], bases?: { z: Float
     }
 
     const pitched = b.roof !== "flat" && ring.length === 4 && ts === 1;
+    if (b.roof === "flat" && ts === 1 && MANSARD.has(b.kind) && ring.length > 4) {
+      // Corner houses and others of odd outline: a steep tiled roof on every side, flat on top.
+      const m = centroidOf(ring), rise = 3.2, [sw, sh] = TILE["roof-tile"];
+      const top = ring.map((p): P2 => { const l = dist(p, m) || 1, k = Math.min(0.5, 3 / l); return [p[0] + (m[0] - p[0]) * k, p[1] + (m[1] - p[1]) * k]; });
+      c.setHex(pick(TILE_ROOF, i * 7 + 3), THREE.SRGBColorSpace);
+      ring.forEach((p, k) => {
+        const q = ring[(k + 1) % ring.length], a = top[k], z = top[(k + 1) % ring.length], L = dist(p, q);
+        const v = (r: P2, s: number, up: number): V => ({ p: [r[0], r[1], h + up], uv: [s / sw, up / sh] });
+        quad("roof-tile", v(p, 0, 0), v(q, L, 0), v(z, L, rise), v(a, 0, rise), c);
+      });
+      const tv = (p: P2): V => ({ p: [p[0], p[1], h + rise], uv: [p[0] / sw, p[1] / sh] });
+      for (let k = 1; k + 1 < top.length; k++) tri("roof-tile", tv(top[0]), tv(top[k]), tv(top[k + 1]), c);
+      return;
+    }
     if (!pitched) {
       const [rw, rh] = TILE["roof-gravel"];
       const rv = (p: P2): V => ({ p: [p[0], p[1], h], uv: [p[0] / rw, p[1] / rh] });
@@ -200,8 +221,8 @@ export function buildExtrusionGeometry(buildings: Building[], bases?: { z: Float
     const short = side((s + 1) % 4);
     // Old-town roofs are steep (45°, the pitch of clay-tile roofs in northern Europe); a church
     // tower carries a spire.
-    const rise = (short / 2) * (b.pitch ?? (b.kind === "townhouse" || b.kind === "church" ? 1 : ROOF_PITCH));
-    const roofMat = b.kind === "townhouse" || b.kind === "church" ? "roof-tile" : "roof-shingle";
+    const rise = (short / 2) * (b.pitch ?? (OLD_ROOF.has(b.kind) ? 1 : b.kind === "tenement" || b.kind === "rowhouse" ? 0.75 : ROOF_PITCH));
+    const roofMat = OLD_ROOF.has(b.kind) || b.kind === "tenement" || b.kind === "rowhouse" ? "roof-tile" : "roof-shingle";
     const mid = (p: P2, q: P2): P2 => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
     let r0 = mid(D, A), r1 = mid(B, C);
     if (b.roof === "hip") {
@@ -223,7 +244,7 @@ export function buildExtrusionGeometry(buildings: Building[], bases?: { z: Float
         uv: [((p[0] - e0[0]) * ux + (p[1] - e0[1]) * uy) / sw, Math.hypot(-(p[0] - e0[0]) * uy + (p[1] - e0[1]) * ux, z - h) / sh],
       });
     };
-    c.setHex(pick(b.kind === "church" ? SLATE_ROOF : b.kind === "townhouse" ? TILE_ROOF : PITCHED_ROOF, i * 7 + 3), THREE.SRGBColorSpace);
+    c.setHex(pick(b.kind === "church" ? SLATE_ROOF : b.kind === "townhouse" || b.kind === "tenement" || b.kind === "rowhouse" || b.kind === "townhall" ? TILE_ROOF : PITCHED_ROOF, i * 7 + 3), THREE.SRGBColorSpace);
     const fAB = face(A, B), fCD = face(C, D);
     quad(roofMat, fAB(A, h), fAB(B, h), fAB(r1, top), fAB(r0, top), c);
     quad(roofMat, fCD(C, h), fCD(D, h), fCD(r0, top), fCD(r1, top), c);

@@ -15,7 +15,7 @@ const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
 const BUILDING: Record<string, string> = {
   house: "#c9bfae", apartment: "#a99c8a", office: "#6f7f8f", mixed: "#9a7d6a", retail: "#b8b2a6",
   industrial: "#9aa3ab", farm: "#a3876b", station: "#8f5f4a", terminal: "#8da0b0", hangar: "#a9b1b8",
-  townhouse: "#b0715a", church: "#8c8578", mall: "#b5a993", garage: "#9b9890", stadium: "#a7a49c", arena: "#8e98a3", theatre: "#b09a7c", college: "#a8705c", dorm: "#b2a08c", plant: "#a9aaa8", chimney: "#9a6a5a",
+  townhouse: "#b0715a", tenement: "#b98468", rowhouse: "#c4a084", townhall: "#a8623f", church: "#8c8578", mall: "#b5a993", garage: "#9b9890", stadium: "#a7a49c", arena: "#8e98a3", theatre: "#b09a7c", college: "#a8705c", dorm: "#b2a08c", plant: "#a9aaa8", chimney: "#9a6a5a",
   school: "#b98a5e", hospital: "#b7a3a8", fire: "#b5564a", watertower: "#9db3c4", chapel: "#8c8578", clubhouse: "#a98f6d",
 };
 /** Fills for the open ground of parks, schools, landmarks, the campus and the golf course. */

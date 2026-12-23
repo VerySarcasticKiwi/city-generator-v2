@@ -15,15 +15,18 @@ import type { RoadClass } from "../../gen/roads/classes";
 import { CLASS_RANK, CUL_DE_SAC_PAVED_RADIUS_M, ROAD_SPECS } from "../../gen/roads/classes";
 import { isLimitedAccess } from "../../gen/roads/interchanges";
 import type { P2 } from "../../gen/geom";
-import { CORNER_RADIUS_M, CROSS_SECTIONS, DASH_M, GAP_M, LINE_W, type Surface } from "./crossSections";
+import type { RoadVariant } from "../../gen/roads/graph";
+import { CORNER_RADIUS_M, CROSS_SECTIONS, DASH_M, GAP_M, LINE_W, sectionOf, type Surface } from "./crossSections";
 
 export type Material =
   | "asphalt-local" | "asphalt-arterial" | "asphalt-highway" | "asphalt-lane" | "asphalt-ramp"
   | "sidewalk" | "verge" | "median" | "parapet"
+  | "bike" | "tram" | "rail" | "paving"
   | "mark-white" | "mark-yellow";
 
 export interface Way {
   cls: RoadClass;
+  variant?: RoadVariant;
   nodes: number[];
   pts: P2[];
   /** Per segment: carried on a bridge. */
@@ -41,6 +44,7 @@ export interface Arm {
   /** Unit direction away from the junction. */
   dir: P2;
   cls: RoadClass;
+  variant?: RoadVariant;
   setback: number;
   /** Kerb points where the arm's pavement meets the junction polygon. */
   left: P2;
@@ -76,6 +80,10 @@ export interface RoadOptions {
   deckZ?: (w: Way, s: number, p: P2) => number;
   /** Open water and railway tracks: a highway's grass verge stops there. */
   noVerge?: (x: number, y: number) => boolean;
+  /** European streets: white markings, trams, bike lanes and closed lanes as the edges say. */
+  euro?: boolean;
+  /** Junctions drawn as roundabouts: outer edge of the carriageway and radius of the island. */
+  roundabouts?: { node: number; r: number; island: number }[];
 }
 
 /** Ramps lie just under the highway, so where one leaves the main line it runs out from under the
@@ -83,7 +91,7 @@ export interface RoadOptions {
 const Z_CLASS: Record<RoadClass, number> = { lane: 0.38, local: 0.4, arterial: 0.43, ramp: 0.46, highway: 0.5 };
 /** Highway embankment grass: above lots and rail land, below every road surface. */
 const Z_HIGHWAY_VERGE = 0.3;
-const Z_SURFACE: Record<Surface | "junction" | "mark", number> = { verge: 0, sidewalk: 0.002, median: 0.002, asphalt: 0.004, junction: 0.005, mark: 0.008 };
+const Z_SURFACE: Record<Surface | "junction" | "mark", number> = { verge: 0, sidewalk: 0.002, median: 0.002, asphalt: 0.004, bike: 0.004, tram: 0.004, paving: 0.004, rail: 0.0065, junction: 0.005, mark: 0.008 };
 const CURVE_STEPS = 6;
 /** Decks are drawn in pieces no longer than this, so they follow the road's profile, m. */
 const DECK_STEP_M = 5;
@@ -117,6 +125,8 @@ export function buildRoadGeometry(net: RoadNetwork, opts: RoadOptions = {}): Roa
   };
 
   const ways = buildWays(net);
+  const euro = !!opts.euro;
+  const circles = new Map((opts.roundabouts ?? []).map((r) => [r.node, r]));
   const P = (n: number): P2 => [net.nodes[n].x, net.nodes[n].y];
   const deg = new Uint16Array(net.nodes.length);
   const onHighway = new Uint8Array(net.nodes.length);
@@ -141,10 +151,15 @@ export function buildRoadGeometry(net: RoadNetwork, opts: RoadOptions = {}): Roa
     const arms: Arm[] = list.map(({ way, atStart }) => {
       const w = ways[way];
       const next = atStart ? w.pts[1] : w.pts[w.pts.length - 2];
-      return { way, atStart, dir: unit(sub(next, c)), cls: w.cls, setback: 0, left: c, right: c };
+      return { way, atStart, dir: unit(sub(next, c)), cls: w.cls, variant: w.variant, setback: 0, left: c, right: c };
     });
     arms.sort((a, b) => Math.atan2(a.dir[1], a.dir[0]) - Math.atan2(b.dir[1], b.dir[0]));
     const m = arms.length;
+    const circle = circles.get(node);
+    if (circle) {
+      roundabout(node, c, arms, circle);
+      continue;
+    }
     const hp = (a: Arm) => CROSS_SECTIONS[a.cls].halfPavement;
     const ho = (a: Arm) => CROSS_SECTIONS[a.cls].halfOuter;
     // Corner between arm i's left kerb and arm i+1's right kerb, at offsets hi and hj.
@@ -178,7 +193,7 @@ export function buildRoadGeometry(net: RoadNetwork, opts: RoadOptions = {}): Roa
 
     // Pavement: fan from the node (the polygon is star-shaped around it).
     const z = Math.max(...arms.map((a) => Z_CLASS[a.cls])) + Z_SURFACE.junction;
-    const mat = asphaltOf(arms.reduce((best, a) => (rank(a.cls) > rank(best) ? a.cls : best), arms[0].cls));
+    const mat = arms.every((a) => a.variant === "ped") ? "paving" : asphaltOf(arms.reduce((best, a) => (rank(a.cls) > rank(best) ? a.cls : best), arms[0].cls));
     for (let k = 0; k < pavement.length; k++) emit(mat, z, c, pavement[k], pavement[(k + 1) % pavement.length]);
 
     // Corner aprons between two kerbed arms.
@@ -190,13 +205,16 @@ export function buildRoadGeometry(net: RoadNetwork, opts: RoadOptions = {}): Roa
       const ob = add(add(c, mul(b.dir, b.setback)), mul(left(b.dir), -ho(b)));
       const oc = curve(oa, outer[i], ob, true);
       const za = Math.min(Z_CLASS[a.cls], Z_CLASS[b.cls]) + Z_SURFACE.sidewalk;
-      for (let k = 0; k + 1 < ia.length; k++) quad("sidewalk", za, ia[k], ia[k + 1], oc[k + 1], oc[k]);
+      const apron = a.variant === "ped" && b.variant === "ped" ? "paving" : "sidewalk";
+      for (let k = 0; k + 1 < ia.length; k++) quad(apron, za, ia[k], ia[k + 1], oc[k + 1], oc[k]);
     });
 
+    // Tram tracks run on through the junction.
+    if (euro) for (const [i, a] of arms.entries()) for (const b of arms.slice(i + 1)) if (isTram(a) && isTram(b)) tracks([add(c, mul(a.dir, a.setback)), c, add(c, mul(b.dir, b.setback))], z);
     // Crosswalks and stop bars where three or more streets meet.
     if (m >= 3) {
       for (const a of arms) {
-        if (isLimitedAccess(a.cls) || ways[a.way].lengthM < 2 * a.setback + 12) continue;
+        if (isLimitedAccess(a.cls) || a.variant === "ped" || ways[a.way].lengthM < 2 * a.setback + 12) continue;
         const h = hp(a), n = left(a.dir), zM = Z_CLASS[a.cls] + Z_SURFACE.mark;
         const at = (s: number, y: number) => add(add(c, mul(a.dir, a.setback + s)), mul(n, y));
         for (let y = -h + 0.6; y + 0.6 <= h - 0.4; y += 1.2) quad("mark-white", zM, at(0.6, y), at(3.6, y), at(3.6, y + 0.6), at(0.6, y + 0.6));
@@ -236,7 +254,7 @@ export function buildRoadGeometry(net: RoadNetwork, opts: RoadOptions = {}): Roa
 
   // Ribbons for each way's bands, then lane markings.
   ways.forEach((w) => {
-    const xs = CROSS_SECTIONS[w.cls];
+    const xs = sectionOf(w, euro);
     for (const run of groundRuns(w, w.trim[0], w.lengthM - w.trim[1], opts)) {
       const normals = miterNormals(run.pts);
       for (const band of xs.bands) {
@@ -244,7 +262,7 @@ export function buildRoadGeometry(net: RoadNetwork, opts: RoadOptions = {}): Roa
           const o1 = sign * band.from, o2 = sign * band.to;
           for (let k = 0; k + 1 < run.pts.length; k++) {
             const bridge = run.bridge[k];
-            const mat: Material = band.surface === "asphalt" ? asphaltOf(w.cls) : bridge && band.surface !== "median" ? "parapet" : band.surface;
+            const mat: Material = band.surface === "asphalt" ? asphaltOf(w.cls) : bridge && KERBSIDE.has(band.surface) ? "parapet" : band.surface;
             const z = Z_CLASS[w.cls] + Z_SURFACE[band.surface] + (w.lift ?? 0);
             const a = run.pts[k], b = run.pts[k + 1], na = normals[k], nb = normals[k + 1];
             quad(mat, z, add(a, mul(na, o1)), add(b, mul(nb, o1)), add(b, mul(nb, o2)), add(a, mul(na, o2)));
@@ -267,7 +285,7 @@ export function buildRoadGeometry(net: RoadNetwork, opts: RoadOptions = {}): Roa
       }
     }
   });
-  if (opts.spans && opts.deckZ) for (const w of ways) for (const s of opts.spans(w)) buildDeck(w, s, opts.deckZ, decks);
+  if (opts.spans && opts.deckZ) for (const w of ways) for (const s of opts.spans(w)) buildDeck(w, s, opts.deckZ, decks, euro);
 
   // Cul-de-sac turning circles at local dead ends.
   net.nodes.forEach((p, n) => {
@@ -285,7 +303,79 @@ export function buildRoadGeometry(net: RoadNetwork, opts: RoadOptions = {}): Roa
   });
 
   return { ways, junctions, tris, decks };
+
+  /** Rails along a line, over a junction. */
+  function tracks(line: P2[], z: number): void {
+    const n = miterNormals(line);
+    for (const t of [1.7, -1.7]) for (const rail of [0.7175, -0.7175]) for (let k = 0; k + 1 < line.length; k++) {
+      const o = (i: number, w: number) => add(line[i], mul(n[i], t + rail + w));
+      quad("rail", z + 0.0015, o(k, 0.09), o(k + 1, 0.09), o(k + 1, -0.09), o(k, -0.09));
+    }
+  }
+
+  /** A roundabout: a round carriageway with a planted island, each arm widening into it with a
+   * splitter island, a give-way line and a zebra crossing. */
+  function roundabout(node: number, c: P2, arms: Arm[], { r, island }: { r: number; island: number }): void {
+    const cls = arms.reduce((best, a) => (rank(a.cls) > rank(best) ? a.cls : best), arms[0].cls);
+    const mat = asphaltOf(cls), z = Math.max(...arms.map((a) => Z_CLASS[a.cls])) + Z_SURFACE.junction;
+    const low = Math.min(...arms.map((a) => Z_CLASS[a.cls])), zM = z + 0.003;
+    const N = 48, on = (th: number, rad: number): P2 => [c[0] + Math.cos(th) * rad, c[1] + Math.sin(th) * rad];
+    const ring = (m: Material, zz: number, r0: number, r1: number) => {
+      for (let k = 0; k < N; k++) {
+        const a = (k / N) * 2 * Math.PI, b = ((k + 1) / N) * 2 * Math.PI;
+        if (r0 <= 0) emit(m, zz, c, on(a, r1), on(b, r1));
+        else quad(m, zz, on(a, r0), on(a, r1), on(b, r1), on(b, r0));
+      }
+    };
+    ring("verge", low + Z_SURFACE.verge, r, r + 1.6);
+    ring("sidewalk", low + Z_SURFACE.sidewalk, r + 1.6, r + 4);
+    ring(mat, z, 0, r);
+    ring("sidewalk", zM, 0, island);
+    ring("median", zM + 0.001, 0, island - (island > 8 ? 1.6 : 0.8));
+    const pavement: P2[] = Array.from({ length: N }, (_, k) => on((k / N) * 2 * Math.PI, r));
+    for (const a of arms) {
+      const w = ways[a.way], h = CROSS_SECTIONS[a.cls].halfPavement, n = left(a.dir), limited = isLimitedAccess(a.cls);
+      const s = Math.min(Math.sqrt(Math.max(1, r * r - h * h)) - 0.3, 0.48 * w.lengthM);
+      a.setback = s;
+      w.trim[a.atStart ? 0 : 1] = s;
+      const at = (d: number, y: number) => add(add(c, mul(a.dir, d)), mul(n, y));
+      a.left = at(s, h);
+      a.right = at(s, -h);
+      const long = w.lengthM > 2 * s + 24;
+      const th = Math.atan2(a.dir[1], a.dir[0]), half = Math.asin(Math.min(1, h / r));
+      if (long) for (const side of [1, -1]) {
+        // The mouth opens towards the circle.
+        const from = at(s + 8, side * h), to = on(th + side * (half + 0.24), r), mid = at(s + 1.5, side * (h + 0.6));
+        const edge = [from, ...curve(from, mid, to), to];
+        for (let k = 0; k + 1 < edge.length; k++) emit(mat, z - 0.0005, at(s - 0.5, side * h * 0.9), edge[k], edge[k + 1]);
+      }
+      if (limited || !long || isTram(a)) {
+        if (isTram(a)) {
+          for (const y of [3.4]) quad("tram", zM + 0.0015, at(0, y), at(s + 0.4, y), at(s + 0.4, -y), at(0, -y));
+          tracks([c, at(s + 0.4, 0)], zM + 0.002);
+        }
+      } else {
+        const tip = a.cls === "arterial" ? 1.5 : 0.8;
+        // Splitter island, open where the zebra crosses.
+        quad("sidewalk", zM, at(s + 1.2, tip), at(s + 3.4, tip * 0.85), at(s + 3.4, -tip * 0.85), at(s + 1.2, -tip));
+        emit("sidewalk", zM, at(s + 6.8, tip * 0.7), at(s + 13, 0), at(s + 6.8, -tip * 0.7));
+      }
+      const inner = isTram(a) ? 3.8 : 0.4;
+      if (!limited && long) for (let y = -h + 0.6; y + 0.6 <= h - 0.4; y += 1.2) if (!isTram(a) || Math.abs(y + 0.3) > 3.6) quad("mark-white", zM, at(s + 3.7, y), at(s + 6.5, y), at(s + 6.5, y + 0.6), at(s + 3.7, y + 0.6));
+      // Give way to traffic on the circle: a broken line across the lanes that enter it (those on
+      // the left, seen from the middle: traffic keeps right).
+      for (let y = inner; y + 0.5 < h; y += 1) {
+        const p = Math.asin(Math.min(1, y / r)), q = Math.asin(Math.min(1, (y + 0.5) / r));
+        quad("mark-white", zM, on(th + p, r + 0.2), on(th + p, r - 0.3), on(th + q, r - 0.3), on(th + q, r + 0.2));
+      }
+    }
+    junctions.push({ node, arms, pavement });
+  }
 }
+
+const isTram = (a: { variant?: RoadVariant }): boolean => a.variant === "tram" || a.variant === "tram-bike";
+/** What turns into the bridge's edge beam on a flat map. */
+const KERBSIDE = new Set<Surface>(["verge", "sidewalk"]);
 
 /** The parts of a way between s0 and s1 that lie on the ground. */
 function groundRuns(w: Way, s0: number, s1: number, opts: RoadOptions): Run[] {
@@ -301,8 +391,8 @@ function groundRuns(w: Way, s0: number, s1: number, opts: RoadOptions): Run[] {
 
 /** A bridge: the roadway's bands and markings at their true height, a parapet along each edge and
  * a beam under it. Piers are added by whoever knows the ground (see ../structures). */
-function buildDeck(w: Way, span: Span, deckZ: NonNullable<RoadOptions["deckZ"]>, out: Map<Material, number[]>): void {
-  const xs = CROSS_SECTIONS[w.cls];
+function buildDeck(w: Way, span: Span, deckZ: NonNullable<RoadOptions["deckZ"]>, out: Map<Material, number[]>, euro = false): void {
+  const xs = sectionOf(w, euro);
   const run = densify(cut(w, span.from, span.to), DECK_STEP_M);
   if (run.pts.length < 2) return;
   const normals = miterNormals(run.pts);
@@ -317,8 +407,9 @@ function buildDeck(w: Way, span: Span, deckZ: NonNullable<RoadOptions["deckZ"]>,
     for (const band of xs.bands) for (const sign of [1, -1]) {
       // Left to right, so that both sides face up.
       const [o1, o2] = sign > 0 ? [band.from, band.to] : [-band.to, -band.from];
-      const mat: Material = band.surface === "asphalt" ? asphaltOf(w.cls) : band.surface === "median" ? "median" : "sidewalk";
-      face(mat, v(k, o1, 0), v(k + 1, o1, 0), v(k + 1, o2, 0), v(k, o2, 0));
+      const mat: Material = band.surface === "asphalt" ? asphaltOf(w.cls) : band.surface === "verge" ? "sidewalk" : band.surface;
+      const up = band.surface === "rail" ? 0.05 : 0;
+      face(mat, v(k, o1, up), v(k + 1, o1, up), v(k + 1, o2, up), v(k, o2, up));
     }
     for (const o of [ho, -ho]) {
       const e = o + Math.sign(o) * 0.35;
@@ -353,6 +444,7 @@ export function buildWays(net: RoadNetwork): Way[] {
   const through = (n: number, k: number): number => {
     const cls = net.edges[k].cls;
     const same = inc[n].filter((x) => net.edges[x].cls === cls);
+    if (inc[n].length === 2 && same.length === 2 && net.edges[same[0]].variant !== net.edges[same[1]].variant) return -1;
     if (inc[n].length === 2 && same.length === 2) return same[0] === k ? same[1] : same[0];
     if (net.nodes[n].overpass && same.length === 2 && (cls === "highway" || inc[n].length === 4)) return same[0] === k ? same[1] : same[0];
     // Two highways crossing: each carries straight on.
@@ -406,7 +498,7 @@ export function buildWays(net: RoadNetwork): Way[] {
     const pts = nodes.map((x) => [net.nodes[x].x, net.nodes[x].y] as P2);
     let L = 0;
     for (let i = 0; i + 1 < pts.length; i++) L += len(sub(pts[i + 1], pts[i]));
-    ways.push({ cls: e0.cls, nodes, pts, bridge: segs.map((s) => net.edges[s].bridge), lengthM: L, trim: [0, 0] });
+    ways.push({ cls: e0.cls, ...(e0.variant ? { variant: e0.variant } : {}), nodes, pts, bridge: segs.map((s) => net.edges[s].bridge), lengthM: L, trim: [0, 0] });
   });
   // Where two highways cross, the one with the later edge ids bridges the other.
   net.nodes.forEach((node, n) => {

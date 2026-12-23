@@ -48,7 +48,10 @@ export function buildBlocks(
   edgeDepth: (x: number, y: number) => number = () => EDGE_LOT_DEPTH_M,
   /** Rivers, lakes and sea (outer ring then islands): no block takes land under water. */
   water: Polygon[] = [],
+  /** Squares and roundabouts: taken out of the blocks, whose sides along them are frontage. */
+  open: Ring[] = [],
 ): Block[] {
+  const plazas = open.map((r) => ({ ring: closed(r), x0: Math.min(...r.map((p) => p[0])), y0: Math.min(...r.map((p) => p[1])), x1: Math.max(...r.map((p) => p[0])), y1: Math.max(...r.map((p) => p[1])) }));
   const wet = water.map((rings) => {
     const xs = rings[0].map((p) => p[0]), ys = rings[0].map((p) => p[1]);
     return { rings: rings.map(closed), x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
@@ -122,6 +125,7 @@ export function buildBlocks(
     const fx0 = Math.min(...xs), fy0 = Math.min(...ys), fx1 = Math.max(...xs), fy1 = Math.max(...ys);
     const heldHere = held.filter((h) => h.x1 > fx0 && h.x0 < fx1 && h.y1 > fy0 && h.y0 < fy1).map((h) => h.ring);
     for (const h of heldHere) cut.push([h]);
+    for (const h of plazas) if (h.x1 > fx0 && h.x0 < fx1 && h.y1 > fy0 && h.y0 < fy1) cut.push([h.ring]);
     // A highway the face does not touch can still pass close by: where a ramp leaves it, the land
     // beyond the ramp starts inside the highway's right-of-way.
     const passing = g.edgesNear(fx0 - 50, fy0 - 50, fx1 + 50, fy1 + 50).filter((k) => g.edges[k].cls === "highway" && !edges.has(k));
@@ -155,7 +159,7 @@ export function buildBlocks(
       blocks.push({ id: blocks.length, outer, holes: poly.slice(1).map((h) => openRing(h as Ring)), areaM2, frontage });
     }
   }
-  blocks.push(...edgeBlocks(g, hw, nodeR, deg, held, blocks.length, bounds, edgeDepth, wet));
+  blocks.push(...edgeBlocks(g, hw, nodeR, deg, held, blocks.length, bounds, edgeDepth, wet, plazas.map((p) => p.ring)));
   return blocks;
 }
 
@@ -166,6 +170,7 @@ function edgeBlocks(
   bounds?: { widthM: number; heightM: number },
   edgeDepth: (x: number, y: number) => number = () => EDGE_LOT_DEPTH_M,
   wet: Wet[] = [],
+  plazas: Ring[] = [],
 ): Block[] {
   const faces = extractFaces(g);
   const P = (n: number): P2 => [g.nodes[n].x, g.nodes[n].y];
@@ -233,6 +238,7 @@ function edgeBlocks(
     for (const b of bounded) if (b.x1 > x0 && b.x0 < x1 && b.y1 > y0 && b.y0 < y1) cut.push([b.ring]);
     const heldHere = held.filter((h) => h.x1 > x0 && h.x0 < x1 && h.y1 > y0 && h.y0 < y1).map((h) => h.ring);
     for (const h of heldHere) cut.push([h]);
+    for (const h of plazas) if (h.some(([x, y]) => x > x0 && x < x1 && y > y0 && y < y1)) cut.push([h]);
     // Bands of separate streets can meet; land already given to one is not given again.
     for (const d of done) if (d.x1 > x0 && d.x0 < x1 && d.y1 > y0 && d.y0 < y1) cut.push(...d.land);
     let land: MultiPolygon;

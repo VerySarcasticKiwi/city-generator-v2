@@ -30,13 +30,15 @@ export const LOT_LINES_MAX_MPP = 2.5;
 /** `covered` lots get no fill: their own ground layer covers them (school grounds). */
 export function buildParcelLayer(
   parcels: Parcel[], ground?: THREE.Texture, groundTileM = 20, built?: Set<number>, old?: (p: Parcel) => boolean, covered?: Set<number>,
+  /** A fill of its own for a lot (European gardens and courtyards), over the usual one. */
+  tint?: (p: Parcel) => number | undefined,
 ): { group: THREE.Group; lines: THREE.LineSegments } {
   const pos: number[] = [], col: number[] = [], line: number[] = [];
   const c = new THREE.Color();
   parcels.forEach((p, i) => {
     const garden = !!old && (p.zone === ZONE.cbd || p.zone === ZONE.mixed) && old(p);
     const parking = !garden && built && !built.has(i) && (p.zone === ZONE.cbd || p.zone === ZONE.mixed);
-    c.setHex(garden ? GARDEN : parking ? PARKING : PARCEL_FILL[p.zone] ?? 0xeeeeee, THREE.SRGBColorSpace);
+    c.setHex(tint?.(p) ?? (garden ? GARDEN : parking ? PARKING : PARCEL_FILL[p.zone] ?? 0xeeeeee), THREE.SRGBColorSpace);
     const contour = p.outer.map(([x, y]) => new THREE.Vector2(x, y));
     const holes = p.holes.map((h) => h.map(([x, y]) => new THREE.Vector2(x, y)));
     const all = [...contour, ...holes.flat()];

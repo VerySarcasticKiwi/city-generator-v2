@@ -27,6 +27,9 @@ export interface OldTown {
   outline: Ring;
   /** The market square (closed ring). */
   square: Ring;
+  /** European cities with a green belt: the line of the walls themselves. The belt lies between it
+   * and `outline`, which is then the line of the ring road. */
+  core?: Ring;
 }
 
 /** Old towns of 250 to 700 m radius: about 1 km across for a town of 40,000 today. */

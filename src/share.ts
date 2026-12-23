@@ -2,7 +2,7 @@
  * identical city (the generator is deterministic). Short keys keep links readable. An optional
  * view (2D/2.5D, centre, zoom, tilt, turn) brings the recipient to the same spot. */
 
-import { normalizeParams, type CityParams, type LandmarkId } from "./params";
+import { normalizeParams, type CityParams, type EuroParams, type LandmarkId } from "./params";
 
 /** Bump if the generator changes in a way that alters cities for the same parameters. Links carry
  * it, so a visitor with an older link is told why the city is not the one that was shared.
@@ -25,6 +25,12 @@ const KEYS: [keyof CityParams, string][] = [
   ["style", "style"],
 ];
 
+/** Settings of European cities; only their links carry them. */
+const EURO_KEYS: [keyof EuroParams, string][] = [
+  ["oldTown", "old"], ["coreFloors", "core"], ["greenBelt", "belt"], ["squares", "sq"], ["business", "biz"], ["mixedUse", "mix"],
+  ["rings", "rings"], ["roundabouts", "round"], ["trams", "trams"], ["bikeLanes", "bikes"], ["pedestrian", "ped"],
+];
+
 export interface SharedView {
   mode: "2d" | "3d";
   cx: number;
@@ -43,8 +49,9 @@ export function encodeShare(p: CityParams, view?: SharedView): string {
     if (key === "style" && p.style === "north-american") continue;
     q.set(short, String(p[key]));
   }
+  if (p.euro) for (const [key, short] of EURO_KEYS) q.set(short, String(p.euro[key]));
   // Landmarks the user left out; none (the default) adds nothing, so older links still match.
-  if (p.skip.length) q.set("no", p.skip.join(","));
+  if (p.skip.length || p.euro) q.set("no", p.skip.join(","));
   if (view) {
     q.set("view", view.mode);
     q.set("at", [view.cx, view.cy].map((n) => Math.round(n)).join(","));
@@ -66,8 +73,9 @@ export function decodeShare(search: string): { params: CityParams; view?: Shared
     if (v === null) continue;
     raw[key] = key === "water" || key === "style" ? v : Number(v);
   }
+  if (raw.style === "euro-city") raw.euro = Object.fromEntries(EURO_KEYS.flatMap(([key, short]) => (q.has(short) ? [[key, Number(q.get(short))]] : [])));
   const no = q.get("no");
-  if (no) raw.skip = no.split(",") as LandmarkId[];
+  if (no || (no === "" && raw.style === "euro-city")) raw.skip = no.split(",") as LandmarkId[];
   const params = normalizeParams(raw as Partial<CityParams>);
   const version = Number(q.get("v")) || SHARE_VERSION; // (hand-written links carry none)
   const mode = q.get("view");

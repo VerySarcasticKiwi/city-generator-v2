@@ -98,7 +98,7 @@ export function lineGeometry(net: RoadNetwork, cls: RoadClass, halfM: number, ha
   return g;
 }
 
-function lineMaterial(color: string, opacity: number, uMpp: { value: number }): THREE.ShaderMaterial {
+export function lineMaterial(color: string, opacity: number, uMpp: { value: number }): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: { uMpp, uColor: { value: new THREE.Color(color) }, uOpacity: { value: opacity } },
     vertexShader: /* glsl */ `

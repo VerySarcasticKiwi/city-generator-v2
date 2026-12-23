@@ -12,9 +12,10 @@
 import type { City } from "../gen/types";
 import type { Building, BuildingKind } from "../gen/buildings";
 import { pointInRing } from "../gen/buildings";
+import type { RoadVariant } from "../gen/roads/graph";
 import { convexHull, distToSegment, ringArea, ringCentroid, type P2, type Ring } from "../gen/geom";
 import { ROAD_SPECS, type RoadClass } from "../gen/roads/classes";
-import { ZONE, ZONE_LABELS, type ZoneId } from "../gen/zoning";
+import { ZONE, ZONE_LABELS, zoneLabel, type ZoneId } from "../gen/zoning";
 import type { LandmarkKind } from "../gen/special/landmarks";
 
 export interface InspectInfo {
@@ -28,18 +29,25 @@ export interface InspectInfo {
 }
 
 /** Kinds people live in; the rest only show jobs. */
-const HOMES = new Set<string>(["house", "apartment", "mixed", "townhouse", "farm", "dorm"]);
+const HOMES = new Set<string>(["house", "apartment", "mixed", "townhouse", "tenement", "rowhouse", "farm", "dorm"]);
 /** Gross floor area per job, by kind (typical planning ratios). */
-const M2_PER_JOB: Partial<Record<string, number>> = { office: 25, mixed: 40, retail: 50, mall: 50, industrial: 90, factory: 90 };
+const M2_PER_JOB: Partial<Record<string, number>> = { office: 25, townhall: 30, mixed: 40, retail: 50, mall: 50, industrial: 90, factory: 90 };
 
 export const BUILDING_LABEL: Record<BuildingKind, string> = {
   house: "House", apartment: "Apartment building", office: "Office building", mixed: "Shops with homes above",
-  retail: "Shop", industrial: "Industrial building", farm: "Farmhouse", townhouse: "Town house", church: "Church",
+  retail: "Shop", industrial: "Industrial building", farm: "Farmhouse", townhouse: "Town house", tenement: "Town block house", rowhouse: "Terraced house", townhall: "Town hall", church: "Church",
   mall: "Shopping mall", garage: "Parking garage", stadium: "Stadium", arena: "Arena", theatre: "Performing arts center",
   college: "University building", dorm: "Residence hall", school: "School", hospital: "Hospital", fire: "Fire station",
   watertower: "Water tower", chapel: "Cemetery chapel", clubhouse: "Golf clubhouse", plant: "Power plant",
   chimney: "Chimney", station: "Railroad station", terminal: "Airport terminal", hangar: "Hangar",
 };
+
+/** Street classes and layouts of European cities. */
+const EURO_STREET: Partial<Record<RoadClass, string>> = { highway: "Motorway", ramp: "Slip road", arterial: "Main road", local: "Residential street" };
+const VARIANT_NOTE: Record<RoadVariant, string> = {
+  tram: "Tram tracks in the middle", bike: "Protected bike lanes", "tram-bike": "Tram tracks and protected bike lanes", ped: "Closed to cars",
+};
+const SQUARE_NOTE = { market: "Market square", village: "Village square", town: "Town square" } as const;
 
 export const LANDMARK_LABEL: Record<LandmarkKind, string> = {
   mall: "Shopping mall", stadium: "Stadium", arena: "Arena", theatre: "Performing arts center", plant: "Power plant",
@@ -150,6 +158,26 @@ export class Inspector {
       const e = c.roads.edges[k], A = c.roads.nodes[e.a], B = c.roads.nodes[e.b];
       const d = distToSegment(p, [A.x, A.y], [B.x, B.y]);
       if (d <= ROAD_SPECS[e.cls].pavementM / 2 + 1 && d < bestD) { bestD = d; bestE = k; }
+    }
+    for (const st of c.trams?.stops ?? []) {
+      const ux = Math.cos(st.angle), uy = Math.sin(st.angle);
+      const along = (p[0] - st.x) * ux + (p[1] - st.y) * uy, across = (p[0] - st.x) * -uy + (p[1] - st.y) * ux;
+      if (Math.abs(along) > 15 || Math.abs(across) > 6.2) continue;
+      const ring = [[-15, -6.2], [15, -6.2], [15, 6.2], [-15, 6.2]].map(([a, b]): P2 => [st.x + ux * a - uy * b, st.y + uy * a + ux * b]);
+      return { kind: "landmark", title: st.name, subtitle: "Tram stop", rows: [[st.routes.length > 1 ? "Lines" : "Line", st.routes.map((n) => { const r = c.trams!.routes.find((q) => q.number === n); return r ? `${n} (${r.name})` : String(n); }).join(", ")]], outline: { ring, z: 0.9 } };
+    }
+    for (const sq of c.squares ?? []) {
+      if (!pointInRing(p, sq.ring)) continue;
+      const rows: [string, string][] = [["Area", area(Math.abs(ringArea(sq.ring)))]];
+      if (sq.fountain) rows.push(["Fountain", "Yes"]);
+      if (sq.parasols.length) rows.push(["Cafe tables", String(sq.parasols.length)]);
+      if (sq.stalls.length) rows.push(["Market stalls", String(sq.stalls.length)]);
+      return { kind: "landmark", title: sq.name ?? (sq.kind === "market" ? "Market Square" : SQUARE_NOTE[sq.kind]), subtitle: SQUARE_NOTE[sq.kind], rows, outline: { ring: sq.ring, z: 0.6 } };
+    }
+    for (const r of c.roundabouts ?? []) {
+      if (Math.hypot(r.x - p[0], r.y - p[1]) > r.r) continue;
+      const ring = Array.from({ length: 32 }, (_, k): P2 => [r.x + r.r * Math.cos((k / 16) * Math.PI), r.y + r.r * Math.sin((k / 16) * Math.PI)]);
+      return { kind: "street", title: "Roundabout", rows: [["Diameter", metres(2 * r.r)], ["Arms", String(c.roads.edges.filter((e) => e.a === r.node || e.b === r.node).length)]], outline: { ring, z: 0.62 } };
     }
     // Bus stops: the pair of kerbside stops either side of the street.
     for (const st of c.buses?.stops ?? []) {
@@ -269,7 +297,7 @@ export class Inspector {
     const street = this.streetNear(ringCentroid(b.outer), 80);
     if (street) rows.push(["Street", street]);
     const zone = b.parcel >= 0 ? c.parcels[b.parcel]?.zone : b.zone;
-    if (zone !== undefined && ZONE_LABELS[zone as ZoneId]) rows.push(["District", ZONE_LABELS[zone as ZoneId]]);
+    if (zone !== undefined && ZONE_LABELS[zone as ZoneId]) rows.push(["District", zoneLabel(zone as ZoneId, !!c.params.euro)]);
     return { kind: "building", title: name ?? label, subtitle: name ? label : undefined, rows, outline: { ring: b.outer, z: top(b) + 0.3 } };
   }
 
@@ -279,13 +307,22 @@ export class Inspector {
     const mid: P2 = [(A.x + B.x) / 2, (A.y + B.y) / 2];
     const named = this.namedStreetAt(mid, e.cls);
     const rows: [string, string][] = [];
-    rows.push(["Type", spec.label]);
+    const euro = !!c.params.euro;
+    const type = euro ? EURO_STREET[e.cls] ?? spec.label : spec.label;
+    rows.push(["Type", type]);
+    if (euro) {
+      const layout = e.variant ? VARIANT_NOTE[e.variant] : null;
+      if (layout) rows.push(["Layout", layout]);
+      if (e.variant !== "ped") rows.push(["Speed limit", `${e.cls === "highway" ? 130 : e.cls === "ramp" ? 60 : e.cls === "arterial" ? 50 : e.cls === "local" ? 30 : 20} km/h`]);
+      const trams = (c.trams?.routes ?? []).filter((r) => r.path.some((q, i) => i > 0 && [[A, B], [B, A]].some(([s, t]) => r.path[i - 1][0] === s.x && r.path[i - 1][1] === s.y && q[0] === t.x && q[1] === t.y)));
+      if (trams.length) rows.push(["Tram lines", trams.map((r) => r.number).join(", ")]);
+    }
     rows.push(["Rank", `${ROAD_RANK.indexOf(e.cls) + 1} of ${ROAD_RANK.length} (${RANK_NOTE[e.cls]})`]);
-    rows.push(["Lanes", String(spec.lanes)]);
+    if (!euro) rows.push(["Lanes", String(spec.lanes)]);
     rows.push(["Pavement", metres(spec.pavementM)]);
     rows.push(["Right-of-way", metres(spec.rightOfWayM)]);
     if (named) rows.push(["Length", length(named.lengthM)]);
-    if (named?.shield) rows.push(["Route", `${named.shield.kind === "interstate" ? "Interstate" : "US"} ${named.shield.ref}`]);
+    if (named?.shield) rows.push(["Route", named.shield.kind === "motorway" ? `Motorway ${named.shield.ref}` : `${named.shield.kind === "interstate" ? "Interstate" : "US"} ${named.shield.ref}`]);
     if (e.bridge) rows.push(["Bridge", "Yes"]);
     const on = (q: P2, n: { x: number; y: number }) => q[0] === n.x && q[1] === n.y;
     const buses = (c.buses?.routes ?? []).filter((r) => r.path.some((q, i) => i > 0 && ((on(r.path[i - 1], A) && on(q, B)) || (on(r.path[i - 1], B) && on(q, A)))));
@@ -299,7 +336,7 @@ export class Inspector {
       if (best !== null) rows.push(["Exit", String(best)]);
     }
     return {
-      kind: "street", title: named?.name ?? spec.label, subtitle: named ? spec.label : undefined, rows,
+      kind: "street", title: named?.name ?? type, subtitle: named ? type : undefined, rows,
       outline: { path: named?.path ?? [[A.x, A.y], [B.x, B.y]], z: 0.62 },
     };
   }

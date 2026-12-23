@@ -13,6 +13,7 @@
  * AIRPORT_MAX_EARTHWORK_M of cut or fill (then also closer to town), and the chosen field is levelled
  * into the terrain with a ramp of embankment around it. */
 
+import { farOut } from "../euro/site";
 import { isLimitedAccess } from "../roads/interchanges";
 import type { DensityField } from "../density";
 import { WATER, type Terrain } from "../terrain";
@@ -242,6 +243,8 @@ function placeAirport(
       for (let tt = lay.t0; tt <= lay.t1; tt += 40) {
         const [x, y] = toWorld(f, s, tt);
         if (isWater(t, x, y)) return null;
+        // A European city keeps its airport outside.
+        if (d.extent && farOut(d, x, y) < 1) return null;
         const h = heightAt(t, x, y);
         lo = Math.min(lo, h);
         hi = Math.max(hi, h);

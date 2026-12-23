@@ -8,7 +8,7 @@
 
 import type { City } from "../gen/types";
 import type { P2, Ring } from "../gen/geom";
-import { ZONE_LABELS } from "../gen/zoning";
+import { zoneLabel, type ZoneId } from "../gen/zoning";
 import { ROAD_SPECS } from "../gen/roads/classes";
 import { PATH_WIDTH_M } from "../gen/special/parks";
 import { waterPolygons } from "./water";
@@ -49,10 +49,10 @@ export function cityGeoJSON(city: City): string {
   for (const r of city.names?.waterLines ?? []) add("waterway", { type: "LineString", coordinates: r.path.map(ll) }, { name: r.name });
   // Woods as areas with a tree count; the trees in them are too many to list one by one.
   for (const p of city.forest?.patches ?? []) add("forest", polygon(p.rings[0], p.rings.slice(1)), { area_m2: Math.round(p.areaM2), trees_approx: Math.round((city.forest.trees.x.length * p.areaM2) / city.forest.areaM2) });
-  city.parcels.forEach((p, i) => add("lot", polygon(p.outer, p.holes), { id: i, zone: ZONE_LABELS[p.zone as keyof typeof ZONE_LABELS] ?? String(p.zone), area_m2: Math.round(p.areaM2) }));
+  city.parcels.forEach((p, i) => add("lot", polygon(p.outer, p.holes), { id: i, zone: zoneLabel(p.zone as ZoneId, !!city.params.euro) ?? String(p.zone), area_m2: Math.round(p.areaM2) }));
   for (const s of city.names?.streets ?? []) {
     add("road", { type: "LineString", coordinates: s.path.map(ll) }, {
-      name: s.name, class: s.cls, ...(s.shield ? { ref: s.shield.ref, network: s.shield.kind === "interstate" ? "US:I" : "US:US" } : {}),
+      name: s.name, class: s.cls, ...(s.shield ? { ref: s.shield.ref, network: s.shield.kind === "motorway" ? "motorway" : s.shield.kind === "interstate" ? "US:I" : "US:US" } : {}),
       width_m: ROAD_SPECS[s.cls].pavementM, length_m: Math.round(s.lengthM),
     });
   }

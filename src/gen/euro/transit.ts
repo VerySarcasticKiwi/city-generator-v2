@@ -1,0 +1,226 @@
+/** Trams, bike lanes and streets for walking.
+ *
+ *  - Tram lines run from one side of the city to the other along the main roads, past the old town
+ *    on its ring road, on tracks of their own in the middle of the street.
+ *  - Protected bike lanes run along main roads in the built-up area, between kerb and pavement.
+ *  - Old-town lanes nearest the market square are closed to cars.
+ *
+ * All of it is a mark on the streets (`RoadEdge.variant`): the streets keep their width. */
+
+import type { City } from "../types";
+import type { P2 } from "../geom";
+import { MinHeap } from "../heap";
+import { insideOldTown } from "../oldtown";
+import { Noise2D } from "../noise";
+import type { Rng } from "../rng";
+import type { RoadEdge } from "../roads/graph";
+import type { BusStop, Buses } from "../special/buses";
+import { M } from "../dmath";
+import { farOut, withinWalls } from "./site";
+
+/** One tram line per this many people at most. */
+export const PEOPLE_PER_TRAM_LINE = 12_000;
+export const TRAM_STOP_SPACING_M = 420;
+
+export function dressStreets(city: City, rng: Rng): Buses {
+  const trams = planTrams(city, rng);
+  bikeLanes(city, rng);
+  walkingStreets(city);
+  return trams;
+}
+
+function planTrams(city: City, rng: Rng): Buses {
+  const { roads, density: d } = city;
+  const euro = city.params.euro!;
+  const ot = city.oldTown!;
+  const lines = Math.min(euro.trams, Math.floor(city.params.population / PEOPLE_PER_TRAM_LINE));
+  const none: Buses = { routes: [], stops: [] };
+  if (lines < 1) return none;
+  const { nodes, edges } = roads;
+  const adj: number[][] = nodes.map(() => []);
+  edges.forEach((e, k) => { if (e.cls === "arterial") { adj[e.a].push(k); adj[e.b].push(k); } });
+  const degree = new Uint8Array(nodes.length);
+  for (const e of edges) { degree[e.a]++; degree[e.b]++; }
+  const L = (e: RoadEdge) => M.hypot(nodes[e.a].x - nodes[e.b].x, nodes[e.a].y - nodes[e.b].y);
+  const used = new Set<number>();
+  const from = (start: number) => {
+    const dist = new Float64Array(nodes.length).fill(Infinity), prev = new Int32Array(nodes.length).fill(-1);
+    const heap = new MinHeap();
+    dist[start] = 0;
+    heap.push(start, 0);
+    while (heap.size) {
+      const v = heap.pop()!;
+      for (const k of adj[v]) {
+        const e = edges[k], u = e.a === v ? e.b : e.a;
+        // Lines share track where they can, up to a point.
+        const c = dist[v] + L(e) * (used.has(k) ? 0.8 : 1);
+        if (c < dist[u] - 1e-9) { dist[u] = c; prev[u] = k; heap.push(u, c); }
+      }
+    }
+    return { dist, prev };
+  };
+  // The hub: where the ring road meets a main road, nearest the station if there is one.
+  const st = city.transport.rail?.station?.plaza;
+  const goal: P2 = st ? [st.reduce((s, p) => s + p[0], 0) / st.length, st.reduce((s, p) => s + p[1], 0) / st.length] : [ot.centre[0], ot.centre[1]];
+  const onRing = (n: number) => { const r = M.hypot(nodes[n].x - ot.centre[0], nodes[n].y - ot.centre[1]); return r < 1.5 * ot.radiusM; };
+  let hub = -1, hd = Infinity;
+  nodes.forEach((q, n) => { if (adj[n].length >= 3 && onRing(n)) { const v = M.hypot(q.x - goal[0], q.y - goal[1]); if (v < hd) { hd = v; hub = n; } } });
+  if (hub < 0) return none;
+  const reach = from(hub);
+  // Ends: junctions and bends of main roads near the edge of the built-up area, the villages and
+  // the business district first.
+  const wants = [...d.centres.slice(1), ...(d.business ? [d.business] : [])];
+  const near = nodes.map((q, n) => ({ n, f: farOut(d, q.x, q.y), th: M.atan2(q.y - ot.centre[1], q.x - ot.centre[0]), u: rng.next() })).filter(({ n, f }) => adj[n].length > 0 && reach.dist[n] < Infinity && f > 0.6 && f < 0.93);
+  const ends: { n: number; th: number }[] = [];
+  const apart = (a: number, b: number) => Math.abs(M.atan2(M.sin(a - b), M.cos(a - b)));
+  const take = (list: typeof near, score: (q: (typeof near)[number]) => number) => {
+    let best: (typeof near)[number] | null = null, bs = Infinity;
+    for (const q of list) {
+      if (ends.some((e) => apart(e.th, q.th) < 0.55)) continue;
+      const s = score(q);
+      if (s < bs) { bs = s; best = q; }
+    }
+    if (best) ends.push({ n: best.n, th: best.th });
+  };
+  for (const w of wants) if (ends.length < 2 * lines) take(near.filter((q) => M.hypot(nodes[q.n].x - w.x, nodes[q.n].y - w.y) < 900), (q) => M.hypot(nodes[q.n].x - w.x, nodes[q.n].y - w.y) - 500 * q.f);
+  while (ends.length < 2 * lines) {
+    const before = ends.length;
+    take(near, (q) => Math.abs(q.f - 0.85) + 0.3 * q.u - 0.4 * Math.min(1.2, ...ends.map((e) => apart(e.th, q.th))));
+    if (ends.length === before) break;
+  }
+  if (ends.length < 2) return none;
+  // Each end is paired with one across the city.
+  ends.sort((a, b) => a.th - b.th || a.n - b.n);
+  const half = Math.floor(ends.length / 2);
+  const stops: BusStop[] = [], routes: Buses["routes"] = [];
+  for (let i = 0; i < half; i++) {
+    const a = ends[i].n, b = ends[i + half].n;
+    const { prev, dist } = from(a);
+    if (!(dist[b] < Infinity)) continue;
+    const path: number[] = [b], ks: number[] = [];
+    for (let v = b; v !== a && path.length < 5000; ) { const k = prev[v]; ks.push(k); v = edges[k].a === v ? edges[k].b : edges[k].a; path.push(v); }
+    path.reverse();
+    ks.reverse();
+    for (const k of ks) used.add(k);
+    const pts = path.map((n): P2 => [nodes[n].x, nodes[n].y]);
+    const lengthM = ks.reduce((s, k) => s + L(edges[k]), 0);
+    const number = routes.length + 1;
+    const own: number[] = [];
+    // Stops, moved along to stay clear of junctions and bridges.
+    const junctions: number[] = [];
+    let s = 0;
+    path.forEach((n, j) => { if (j) s += L(edges[ks[j - 1]]); if (degree[n] >= 3) junctions.push(s); });
+    const want = Math.max(2, Math.round(lengthM / TRAM_STOP_SPACING_M) + 1), step = (lengthM - 60) / (want - 1);
+    for (let j = 0; j < want; j++) {
+      const s0 = 30 + j * step;
+      for (const o of [0, 20, -20, 40, -40, 60, -60, 85, -85]) {
+        const at = s0 + o;
+        if (at < 20 || at > lengthM - 20 || junctions.some((q) => Math.abs(q - at) < 38)) continue;
+        const spot = along(pts, at);
+        if (edges[ks[spot.seg]].bridge) continue;
+        const shared = stops.findIndex((q) => M.hypot(q.x - spot.x, q.y - spot.y) < 130);
+        if (shared >= 0) {
+          if (!stops[shared].routes.includes(number)) stops[shared].routes.push(number);
+          if (own[own.length - 1] !== shared) own.push(shared);
+        } else {
+          own.push(stops.length);
+          stops.push({ x: spot.x, y: spot.y, angle: spot.angle, offsetM: 3.4, routes: [number], shelter: true, name: stopName(city, spot.x, spot.y) });
+        }
+        break;
+      }
+    }
+    routes.push({ number, name: "", path: pts, lengthM, stops: own });
+  }
+  for (const r of routes) {
+    const a = stops[r.stops[0]]?.name ?? "", b = stops[r.stops[r.stops.length - 1]]?.name ?? "";
+    r.name = `${a} \u2013 ${b}`;
+  }
+  for (const k of used) edges[k].variant = "tram";
+  return { routes, stops };
+}
+
+function along(pts: P2[], at: number): { x: number; y: number; angle: number; seg: number } {
+  let s = at;
+  for (let k = 0; k + 1 < pts.length; k++) {
+    const a = pts[k], b = pts[k + 1], l = M.hypot(b[0] - a[0], b[1] - a[1]);
+    if (s <= l || k + 2 === pts.length) {
+      const u = Math.min(1, s / (l || 1));
+      return { x: a[0] + u * (b[0] - a[0]), y: a[1] + u * (b[1] - a[1]), angle: M.atan2(b[1] - a[1], b[0] - a[0]), seg: k };
+    }
+    s -= l;
+  }
+  return { x: pts[0][0], y: pts[0][1], angle: 0, seg: 0 };
+}
+
+/** Named after the square, station or street it stands by. */
+function stopName(city: City, x: number, y: number): string {
+  const st = city.transport.rail?.station?.plaza;
+  if (st && M.hypot(st[0][0] - x, st[0][1] - y) < 280) return "Main Station";
+  let best = "", bd = 90;
+  for (const s of city.names.streets) {
+    if (s.cls === "highway" || s.shield) continue;
+    for (const [px, py] of s.path) { const v = M.hypot(px - x, py - y) + (s.cls === "arterial" ? 25 : 0); if (v < bd) { bd = v; best = s.name; } }
+  }
+  return best || "Tram stop";
+}
+
+/** Runs of edges between junctions, of one class. */
+function runs(city: City, cls: RoadEdge["cls"], ok: (e: RoadEdge) => boolean): { ks: number[]; x: number; y: number; len: number }[] {
+  const { nodes, edges } = city.roads;
+  const inc: number[][] = nodes.map(() => []);
+  edges.forEach((e, k) => { inc[e.a].push(k); inc[e.b].push(k); });
+  const seen = new Uint8Array(edges.length), out: { ks: number[]; x: number; y: number; len: number }[] = [];
+  edges.forEach((e0, k0) => {
+    if (seen[k0] || e0.cls !== cls || !ok(e0)) return;
+    const ks = [k0];
+    seen[k0] = 1;
+    for (const start of [e0.a, e0.b]) {
+      let v = start, k = k0;
+      while (inc[v].length === 2) {
+        const n = inc[v][0] === k ? inc[v][1] : inc[v][0], e = edges[n];
+        if (seen[n] || e.cls !== cls || !ok(e)) break;
+        seen[n] = 1;
+        ks.push(n);
+        v = e.a === v ? e.b : e.a;
+        k = n;
+      }
+    }
+    let x = 0, y = 0, len = 0;
+    for (const k of ks) { const A = nodes[edges[k].a], B = nodes[edges[k].b], l = M.hypot(B.x - A.x, B.y - A.y); x += ((A.x + B.x) / 2) * l; y += ((A.y + B.y) / 2) * l; len += l; }
+    out.push({ ks, x: x / (len || 1), y: y / (len || 1), len });
+  });
+  return out;
+}
+
+function bikeLanes(city: City, rng: Rng): void {
+  const share = city.params.euro!.bikeLanes;
+  const { edges } = city.roads;
+  // Whole streets in the built-up area, those nearer the centre first.
+  const list = runs(city, "arterial", () => true).map((r) => ({ ...r, f: farOut(city.density, r.x, r.y) })).filter((r) => r.f < 1.02);
+  // One side of the city is further along with them than another, but a street is not left in pieces.
+  const lean = new Noise2D(rng);
+  for (const r of list) r.f += 0.35 * lean.noise(r.x / 1500, r.y / 1500);
+  list.sort((a, b) => a.f - b.f || a.ks[0] - b.ks[0]);
+  const total = list.reduce((s, r) => s + r.len, 0);
+  let done = 0;
+  for (const r of list) {
+    if (done >= share * total - 1) break;
+    for (const k of r.ks) edges[k].variant = edges[k].variant === "tram" ? "tram-bike" : "bike";
+    done += r.len;
+  }
+}
+
+function walkingStreets(city: City): void {
+  const share = city.params.euro!.pedestrian, ot = city.oldTown!, walls = withinWalls(ot);
+  const { edges } = city.roads;
+  // From the market square outwards; the lane along the walls stays open for deliveries.
+  const list = runs(city, "lane", () => true).filter((r) => insideOldTown(walls, r.x, r.y)).map((r) => ({ ...r, d: M.hypot(r.x - ot.centre[0], r.y - ot.centre[1]) }));
+  list.sort((a, b) => a.d - b.d || a.ks[0] - b.ks[0]);
+  const total = list.reduce((s, r) => s + r.len, 0);
+  let done = 0;
+  for (const r of list) {
+    if (done >= share * total - 1) break;
+    for (const k of r.ks) edges[k].variant = "ped";
+    done += r.len;
+  }
+}

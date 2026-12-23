@@ -91,9 +91,23 @@ export interface StreetLimits {
   gates?: Pt[];
   /** An old town: laid out in its own lanes, and no ordinary street goes inside its walls. */
   oldTown?: OldTown | null;
+  /** Another street pattern than the North American one. */
+  pattern?: StreetPattern;
   /** Streets of the town's own, added once the layout is done and before elevations (the
    * campus drive). */
   finish?: (g: RoadGraph) => void;
+}
+
+export interface StreetPattern {
+  /** Which lines of the lattice each district keeps, where not as in GRID_EVERY. */
+  every: Partial<Record<number, [number, number]>>;
+  /** How readily a street that comes near another joins it rather than ending in a cul-de-sac. */
+  connect: number;
+  /** Size of a quarter, m: the city was built out a quarter at a time, each with a street pattern
+   * turned its own way, and the seams between them are streets too. */
+  quarterM: number;
+  /** Lays the old town's lanes. */
+  lanes: (ot: OldTown, rng: Rng, add: (a: Pt, b: Pt) => boolean) => void;
 }
 
 export function buildLocalStreets(
@@ -118,7 +132,7 @@ export function buildLocalStreets(
   const wobble = new Noise2D(rng);
   // The old town's lanes go in first: they are the oldest streets.
   if (ot) {
-    oldTownLanes(ot, rng, (a, b) => {
+    (limits.pattern?.lanes ?? oldTownLanes)(ot, rng, (a, b) => {
       if (segmentWet(t, a, b) || blocked(a, b)) return false;
       ctx.g.addSegment(a, b, "lane");
       return true;
@@ -127,15 +141,21 @@ export function buildLocalStreets(
   // The streets along the tracks go in first, so the grid gives way to them rather than the
   // other way round.
   for (const line of limits.frontage ?? []) addFrontage(ctx, line);
-  for (const rings of regions) addLattice(ctx, rings, gridZones, wobble);
+  const quarters = limits.pattern ? layQuarters(ctx, limits.pattern, gridZones) : null;
+  for (const rings of regions) {
+    if (quarters) for (const q of quarters) addLattice(ctx, rings, gridZones, wobble, limits.pattern!.every, q);
+    else addLattice(ctx, rings, gridZones, wobble);
+  }
 
+  const connect = limits.pattern?.connect ?? 0.12 + 0.4 * r;
   const organicZones: number[] = [ZONE.suburban];
   if (r < 0.85) {
     if (r < 0.5) organicZones.push(ZONE.resLow);
-    growSuburbs(ctx, organicZones, 0.12 + 0.4 * r);
+    growSuburbs(ctx, organicZones, connect);
   }
-  growPockets(ctx, 0.12 + 0.4 * r);
+  growPockets(ctx, connect);
   joinDangles(ctx);
+  if (limits.pattern) linkEnds(ctx);
   let g = dropAlongHighways(ctx.g);
   if (limits.near) g = trimNear(g, limits.near);
   g = keepComponentNear(pruneOpenCountry(pruneStubs(g, ctx.W, ctx.H), ctx), ctx.origin);
@@ -167,28 +187,82 @@ function primaryRegions(g: RoadGraph, bounds: Bounds): Pt[][][] {
 
 /* ---------------- Grid lattice ---------------- */
 
-function addLattice(ctx: Ctx, rings: Pt[][], gridZones: Set<number>, wobble: Noise2D): void {
+interface Quarter { x: number; y: number; theta: number; reach: number; holds: (p: Pt) => boolean }
+
+/** Splits the map into quarters round jittered points, each lined up with the main road nearest its
+ * middle, and lays a street along the seams between them. */
+function layQuarters(ctx: Ctx, pattern: StreetPattern, zones: Set<number>): Quarter[] {
+  const { g, rng, W, H, t, z } = ctx;
+  const S = pattern.quarterM, nx = Math.ceil(W / S), ny = Math.ceil(H / S);
+  const pts: { x: number; y: number; theta: number }[] = [];
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const p = { x: (i + 0.5 + rng.range(-0.32, 0.32)) * S, y: (j + 0.5 + rng.range(-0.32, 0.32)) * S };
+    // Square to the way out of town where no main road is near.
+    let theta = M.atan2(p.y - ctx.origin.y, p.x - ctx.origin.x) + rng.range(-0.3, 0.3), best = 0.6 * S;
+    for (const k of g.edgesNear(p.x - best, p.y - best, p.x + best, p.y + best)) {
+      const e = g.edges[k], A = g.nodes[e.a], B = g.nodes[e.b];
+      if (e.cls !== "arterial") continue;
+      const d = distToSeg(p, A, B);
+      if (d < best) { best = d; theta = M.atan2(B.y - A.y, B.x - A.x); }
+    }
+    pts.push({ ...p, theta });
+  }
+  const nearest = (p: Pt): number => {
+    const i0 = Math.floor(p.x / S), j0 = Math.floor(p.y / S);
+    let at = -1, bd = Infinity;
+    for (let j = Math.max(0, j0 - 2); j <= Math.min(ny - 1, j0 + 2); j++) for (let i = Math.max(0, i0 - 2); i <= Math.min(nx - 1, i0 + 2); i++) {
+      const q = pts[j * nx + i], d = (q.x - p.x) ** 2 + (q.y - p.y) ** 2;
+      if (d < bd) { bd = d; at = j * nx + i; }
+    }
+    return at;
+  };
+  const wander = new Noise2D(rng);
+  for (let a = 0; a < pts.length; a++) for (const [di, dj] of [[1, 0], [0, 1], [1, 1], [-1, 1]]) {
+    const i = (a % nx) + di, j = Math.floor(a / nx) + dj;
+    if (i < 0 || i >= nx || j >= ny) continue;
+    const b = j * nx + i, A = pts[a], B = pts[b];
+    const l = M.hypot(B.x - A.x, B.y - A.y), dir = { x: -(B.y - A.y) / l, y: (B.x - A.x) / l };
+    const run: Pt[] = [];
+    for (let s = -S; s <= S; s += SAMPLE_M) {
+      const w = 14 * wander.noise(s / 160, a * 1.7 + b * 0.3);
+      run.push({ x: (A.x + B.x) / 2 + dir.x * s + dir.y * w, y: (A.y + B.y) / 2 + dir.y * s - dir.x * w });
+    }
+    addStretches(ctx, run, dir, (p) => {
+      if (!zones.has(z.zone[cellIndex(t, p.x, p.y)])) return false;
+      const n = nearest(p);
+      if (n !== a && n !== b) return false;
+      const o = n === a ? B : A, q = pts[n];
+      return Math.abs(M.hypot(o.x - p.x, o.y - p.y) - M.hypot(q.x - p.x, q.y - p.y)) < 40;
+    });
+  }
+  return pts.map((p, k) => ({ ...p, reach: 1.15 * S, holds: (q) => nearest(q) === k }));
+}
+
+function addLattice(ctx: Ctx, rings: Pt[][], gridZones: Set<number>, wobble: Noise2D, own?: StreetPattern["every"], quarter?: Quarter): void {
   const { t, z, params } = ctx;
+  const origin = quarter ?? ctx.origin;
   const xs = rings.flat().map((p) => p.x), ys = rings.flat().map((p) => p.y);
-  const x0 = Math.max(0, Math.min(...xs)), x1 = Math.min(ctx.W, Math.max(...xs));
-  const y0 = Math.max(0, Math.min(...ys)), y1 = Math.min(ctx.H, Math.max(...ys));
+  const reach = quarter?.reach ?? Infinity;
+  const x0 = Math.max(0, Math.min(...xs), origin.x - reach), x1 = Math.min(ctx.W, Math.max(...xs), origin.x + reach);
+  const y0 = Math.max(0, Math.min(...ys), origin.y - reach), y1 = Math.min(ctx.H, Math.max(...ys), origin.y + reach);
+  if (x1 <= x0 || y1 <= y0) return;
   if (!regionHasZone(ctx, rings, gridZones, x0, y0, x1, y1)) return;
 
-  const theta = dominantAngle(rings.length > 1 ? rings.slice(1) : rings);
+  const theta = quarter ? quarter.theta : dominantAngle(rings.length > 1 ? rings.slice(1) : rings);
   const organic = Math.max(0, 0.6 - params.gridRegularity) / 0.6;
   for (let fam = 0; fam < 2; fam++) {
     const a = theta + fam * (Math.PI / 2);
     const dir = { x: M.cos(a), y: M.sin(a) };
     const nrm = { x: -dir.y, y: dir.x };
     const corners = [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x0, y: y1 }, { x: x1, y: y1 }];
-    const ns = corners.map((c) => (c.x - ctx.origin.x) * nrm.x + (c.y - ctx.origin.y) * nrm.y);
-    const ss = corners.map((c) => (c.x - ctx.origin.x) * dir.x + (c.y - ctx.origin.y) * dir.y);
+    const ns = corners.map((c) => (c.x - origin.x) * nrm.x + (c.y - origin.y) * nrm.y);
+    const ss = corners.map((c) => (c.x - origin.x) * dir.x + (c.y - origin.y) * dir.y);
     const sMin = Math.min(...ss) - 50, sMax = Math.max(...ss) + 50;
     for (let k = Math.ceil(Math.min(...ns) / MODULE_M); k * MODULE_M <= Math.max(...ns); k++) {
-      if (k % 8 === 0) continue; // an arterial runs here
+      if (k % 8 === 0 && !own) continue; // an arterial runs here
       const off = k * MODULE_M;
-      const A = { x: ctx.origin.x + nrm.x * off + dir.x * sMin, y: ctx.origin.y + nrm.y * off + dir.y * sMin };
-      const B = { x: ctx.origin.x + nrm.x * off + dir.x * sMax, y: ctx.origin.y + nrm.y * off + dir.y * sMax };
+      const A = { x: origin.x + nrm.x * off + dir.x * sMin, y: origin.y + nrm.y * off + dir.y * sMin };
+      const B = { x: origin.x + nrm.x * off + dir.x * sMax, y: origin.y + nrm.y * off + dir.y * sMax };
       const ts = ringCrossings(A, B, rings);
       for (let i = 0; i + 1 < ts.length; i += 2) {
         const len = (ts[i + 1] - ts[i]) * (sMax - sMin);
@@ -202,7 +276,8 @@ function addLattice(ctx: Ctx, rings: Pt[][], gridZones: Set<number>, wobble: Noi
         }
         addStretches(ctx, pts, dir, (p) => {
           const zone = z.zone[cellIndex(t, p.x, p.y)];
-          const every = gridZones.has(zone) ? GRID_EVERY[zone] : undefined;
+          const every = gridZones.has(zone) ? own?.[zone] ?? GRID_EVERY[zone] : undefined;
+          if (quarter && !quarter.holds(p)) return false;
           return !!every && ((k % every[fam]) + every[fam]) % every[fam] === 0;
         });
       }
@@ -607,6 +682,46 @@ function joinDangles(ctx: Ctx): void {
       if (hit && hit.t > 1e-6 && (!best || hit.t < best.t)) best = { t: hit.t, q: { x: P.x + (far.x - P.x) * hit.t, y: P.y + (far.y - P.y) * hit.t } };
     }
     if (best && !isWater(ctx.t, best.q.x, best.q.y)) addLocal(ctx, P, best.q);
+  }
+}
+
+/** Joins dead ends that stop side by side at the edge of town with a street across them, where they
+ * are no more than LINK_M apart: a European town ends in a street, not in a comb of cul-de-sacs. */
+const LINK_M = 150;
+function linkEnds(ctx: Ctx): void {
+  const { g } = ctx;
+  const ends: number[] = [];
+  g.nodes.forEach((_, v) => { if (g.degree(v) === 1 && g.edges[g.adj[v][0]].cls === "local") ends.push(v); });
+  const dir = (v: number): Pt => {
+    const e = g.edges[g.adj[v][0]], P = g.nodes[v], Q = g.nodes[e.a === v ? e.b : e.a], l = M.hypot(P.x - Q.x, P.y - Q.y) || 1;
+    return { x: (P.x - Q.x) / l, y: (P.y - Q.y) / l };
+  };
+  for (const v of ends) {
+    if (g.degree(v) !== 1) continue;
+    const P = g.nodes[v], h = dir(v);
+    const near: { u: number; d: number }[] = [];
+    // Other dead ends first, then any corner of a street close by.
+    for (const k of g.edgesNear(P.x - LINK_M, P.y - LINK_M, P.x + LINK_M, P.y + LINK_M)) for (const u of [g.edges[k].a, g.edges[k].b]) {
+      const Q = g.nodes[u], d = M.hypot(Q.x - P.x, Q.y - P.y);
+      if (u === v || d > LINK_M || d < MIN_GAP_M || near.some((o) => o.u === u) || g.edges[k].cls !== "local") continue;
+      // Across or ahead, never back along the street.
+      if (((Q.x - P.x) * h.x + (Q.y - P.y) * h.y) / d < -0.35) continue;
+      near.push({ u, d: d + (g.degree(u) === 1 ? 0 : 60) });
+    }
+    near.sort((a, b) => a.d - b.d || a.u - b.u);
+    for (const { u } of near.slice(0, 6)) {
+      const Q = g.nodes[u], l = M.hypot(Q.x - P.x, Q.y - P.y), t = { x: (Q.x - P.x) / l, y: (Q.y - P.y) / l };
+      const crosses = g.edgesNear(Math.min(P.x, Q.x), Math.min(P.y, Q.y), Math.max(P.x, Q.x), Math.max(P.y, Q.y)).some((k) => {
+        const e = g.edges[k];
+        return ![e.a, e.b].some((n) => n === u || n === v) && !!segIntersect(P, Q, g.nodes[e.a], g.nodes[e.b]);
+      });
+      if (crosses) continue;
+      const open = [0.25, 0.5, 0.75].every((f) => {
+        const p = { x: P.x + f * (Q.x - P.x), y: P.y + f * (Q.y - P.y) };
+        return !nearParallelRoad(g, p, t, MIN_GAP_M * 0.7) && ctx.z.zone[cellIndex(ctx.t, p.x, p.y)] !== ZONE.park;
+      });
+      if (open && addLocal(ctx, P, Q)) break;
+    }
   }
 }
 

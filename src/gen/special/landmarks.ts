@@ -119,6 +119,8 @@ export function siteLandmarks(
   plantSite: (p: P2) => { score: number; water: boolean; rail: boolean } = () => ({ score: 0, water: false, rail: false }),
   /** More block landmarks sited after these (schools), given the free blocks. */
   more?: (site: SiteApi) => void,
+  /** Ground no landmark takes a block of (a European old town). */
+  keepOff?: (p: P2) => boolean,
 ): LandmarkSites {
   const byBlock = new Map<number, number[]>();
   parcels.forEach((p, i) => {
@@ -128,6 +130,7 @@ export function siteLandmarks(
   const used = new Set<number>();
   /** Blocks of the right size whose lots are mostly in the given zones. */
   const blocksFor = (minM2: number, maxM2: number, zones: Set<number>, share = 0.8) => blocks.filter((b) => {
+    if (keepOff?.(ringCentroid(b.outer))) return false;
     if (b.edge || used.has(b.id) || lotBlocks.has(b.id) || b.areaM2 < minM2 || b.areaM2 > maxM2) return false;
     const lots = byBlock.get(b.id) ?? [];
     if (!lots.length) return false;
