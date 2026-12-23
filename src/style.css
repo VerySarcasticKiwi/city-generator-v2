@@ -241,3 +241,6 @@ body.night #view-controls button[aria-pressed="true"] { background: #d8dee6; col
 body.night #scale-bar { color: #b4bcc7; }
 body.night #scale-bar .bar { border-color: #d8dee6; }
 body.night #legend .title, body.night #legend .cats li { color: #d8dee6; }
+
+/* Settings that belong to the other town style are left out. */
+details[hidden], .field[hidden] { display: none; }

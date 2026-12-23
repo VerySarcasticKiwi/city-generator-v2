@@ -502,13 +502,15 @@ export function addInterchanges(
   keepOutTight: (p: Pt) => boolean = keepOut,
   /** Gets the road edges the ramps replace: the end of a street that stopped at the highway. */
   closed: number[] = [],
+  /** People/km² at a crossing worth an exit. */
+  minDensity = EXIT_MIN_DENSITY,
 ): Interchange[] {
   const cand: { x: number; score: number }[] = [];
   g.nodes.forEach((n, x) => {
     const cls = g.adj[x].map((e) => g.edges[e].cls);
     if (cls.length !== 4 || cls.filter((c) => c === "highway").length !== 2 || cls.filter((c) => c === "arterial").length !== 2) return;
     const dens = densityAt(t, d, n.x, n.y);
-    if (dens >= EXIT_MIN_DENSITY) cand.push({ x, score: dens });
+    if (dens >= minDensity) cand.push({ x, score: dens });
   });
   cand.sort((a, b) => b.score - a.score || a.x - b.x);
   // Spacing applies along each route; exits on two highways that cross may sit close together.

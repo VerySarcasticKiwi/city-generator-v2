@@ -21,7 +21,7 @@ export interface NamedStreet {
   name: string;
   cls: RoadClass;
   /** Text for a route shield (highways only), e.g. "25". */
-  shield?: { kind: "interstate" | "us"; ref: string };
+  shield?: { kind: "interstate" | "us" | "motorway"; ref: string };
   /** Centreline through the chain of road edges, world metres. */
   path: P2[];
   lengthM: number;

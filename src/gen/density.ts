@@ -27,6 +27,11 @@ export interface DensityField {
   landValue: Float32Array;
   /** Density gradient b, per km. */
   gradientPerKm: number;
+  /** European cities: how far the city reaches from its centre, m, in evenly spaced directions
+   * counter-clockwise from east. */
+  extent?: number[];
+  /** European cities: the middle of the business district. */
+  business?: { x: number; y: number };
 }
 
 /** Slider 0..1 to density gradient b (per km). Measured North American values run from about

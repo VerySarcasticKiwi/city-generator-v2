@@ -24,6 +24,8 @@ export type BuildingKind =
   | "house" | "apartment" | "office" | "mixed" | "retail" | "industrial" | "farm"
   // Old towns: terraced town houses and the church on the market square.
   | "townhouse" | "church"
+  // European cities (euro/buildings.ts): houses of closed blocks, terraces, the town hall.
+  | "tenement" | "rowhouse" | "townhall"
   // Landmarks (special/landmarks.ts).
   | "mall" | "garage" | "stadium" | "arena" | "theatre"
   // University campus (special/campus.ts): academic halls, library and tower; residence halls.
@@ -61,7 +63,7 @@ export interface Building {
   roofHex?: number;
 }
 
-interface Rule {
+export interface Rule {
   kind: BuildingKind;
   front: [number, number];
   side: number;
@@ -257,7 +259,7 @@ function convexOverlap(p: Ring, q: Ring): boolean {
   return true;
 }
 
-function placeFacing(r: Ring, front: [P2, P2], rule: Rule, rng: Rng, minFront = 0): Ring | null {
+export function placeFacing(r: Ring, front: [P2, P2], rule: Rule, rng: Rng, minFront = 0): Ring | null {
   const [a, u] = front;
   const n: P2 = [-u[1], u[0]]; // inward for counter-clockwise rings
   let s0 = Infinity, s1 = -Infinity, depth = 0;
@@ -295,7 +297,7 @@ function placeFacing(r: Ring, front: [P2, P2], rule: Rule, rng: Rng, minFront = 
 }
 
 /** The part of a lot within `depth` of its street side, with near-straight corners removed. */
-function frontStrip(r: Ring, front: [P2, P2], depth: number): Ring | null {
+export function frontStrip(r: Ring, front: [P2, P2], depth: number): Ring | null {
   const [a, u] = front;
   const n: P2 = [-u[1], u[0]];
   const t = (p: P2) => (p[0] - a[0]) * n[0] + (p[1] - a[1]) * n[1] - depth;
@@ -330,7 +332,7 @@ function frontStrip(r: Ring, front: [P2, P2], depth: number): Ring | null {
 }
 
 /** The lot's street sides, longest first, as start point and unit direction. */
-function frontEdges(lot: Parcel): [P2, P2][] {
+export function frontEdges(lot: Parcel): [P2, P2][] {
   return lot.street
     .map(([a, b]) => ({ a, b, len: M.hypot(b[0] - a[0], b[1] - a[1]) }))
     .filter((e) => e.len > 1)

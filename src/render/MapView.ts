@@ -17,6 +17,8 @@ import { MAX_EXPORT_PIXELS, Relief, SUN } from "./relief";
 import { isWater } from "../gen/roads/field";
 import { buildParkingMarks, parkingAreas } from "./parking";
 
+import { buildSquareLayer, buildSquares3d, SQUARES_MAX_MPP } from "./SquareLayer";
+import { buildEuroOverlay } from "./euroOverlay";
 import { buildParcelLayer, LOT_LINES_MAX_MPP } from "./ParcelLayer";
 import { buildBuildingLayer } from "./BuildingLayer";
 import { buildExtrusion } from "./Extrusion";
@@ -34,6 +36,7 @@ import { buildBusLayer, buildBusStops3d, BUS_STOPS_MAX_MPP } from "./BusLayer";
 import { canvasMeasure, drawLabels, layoutLabels } from "./labels";
 import { distToSegment, ringCentroid, type P2 } from "../gen/geom";
 import { insideOldTown } from "../gen/oldtown";
+import { ZONE } from "../gen/zoning";
 
 /** Parking stalls (2.75 m apart) show below this many metres per pixel. */
 const PARKING_MARKS_MAX_MPP = 0.8;
@@ -91,6 +94,8 @@ export class MapView {
   private roadOverlay: RoadOverlay | null = null;
   private busOverlay: BusOverlay | null = null;
   private busStops2d: THREE.Group | null = null;
+  /** Furniture of European squares, seen from above. */
+  private squares2d: THREE.Group | null = null;
   private busStops3d: THREE.Group | null = null;
   private busStops: THREE.Group | null = null;
   private lotLines: THREE.LineSegments | null = null;
@@ -275,7 +280,7 @@ export class MapView {
     const ot = city.oldTown;
     const old = ot ? (p: { outer: P2[] }) => insideOldTown(ot, ...ringCentroid(p.outer)) : undefined;
     const grounds = new Set((city.landmarks ?? []).filter((l) => l.ground.some((g) => g.kind === "lawn")).map((l) => l.parcel));
-    const lots = buildParcelLayer(city.parcels, this.tex("ground"), TILE.ground[0], new Set(city.buildings.map((b) => b.parcel)), old, grounds);
+    const lots = buildParcelLayer(city.parcels, this.tex("ground"), TILE.ground[0], new Set(city.buildings.map((b) => b.parcel)), old, grounds, city.params.euro ? euroTint : undefined);
     this.lotLines = lots.lines;
     this.cityGroup.add(lots.group);
     this.cityGroup.add(buildInfieldLayer((city.interchanges ?? []).flatMap((ic) => ic.infields)));
@@ -287,7 +292,12 @@ export class MapView {
     this.parkingMarks = new THREE.Group();
     this.parkingMarks.add(buildParkingMarks(parkingAreas(city.parcels, city.buildings, city.landmarks ?? [], city.campus ?? null, city.golf ?? null)));
     this.cityGroup.add(this.parkingMarks);
-    if (city.oldTown) this.cityGroup.add(pavedSquare(city.oldTown.square, this.tex("setts"), TILE.setts[0]));
+    this.squares2d = null;
+    if (city.params.euro) {
+      const sq = buildSquareLayer(city.squares ?? [], city.trams?.stops ?? [], this.tex("setts"), TILE.setts[0]);
+      this.squares2d = sq.flat2d;
+      this.cityGroup.add(sq.ground, sq.flat2d);
+    } else if (city.oldTown) this.cityGroup.add(pavedSquare(city.oldTown.square, this.tex("setts"), TILE.setts[0]));
     const transport = buildTransportLayer(city.transport);
     this.railDetail = [transport.detail];
     this.railFar = [transport.far];
@@ -312,7 +322,7 @@ export class MapView {
     this.lights3d = [];
     this.levels = null;
     this.setupSun(w, h);
-    const roads = buildRoadMesh(city.roads, (n) => this.tex(n), (n) => TILE[n], { noVerge: noVerge(city) });
+    const roads = buildRoadMesh(city.roads, (n) => this.tex(n), (n) => TILE[n], { noVerge: noVerge(city), ...euroRoads(city) });
     this.roadMarkings = [roads.markings];
     this.cityGroup.add(roads.group);
     this.lines2d = [roads.group, transport.group];
@@ -381,7 +391,7 @@ export class MapView {
     const wet = (x: number, y: number) => isWater(city.terrain, x, y);
     const levels = new RoadLevels(city.roads, surface, wet);
     this.levels = levels;
-    const roads = buildRoadMesh(city.roads, (n) => this.tex(n), (n) => TILE[n], { ...levels.options, noVerge: noVerge(city) });
+    const roads = buildRoadMesh(city.roads, (n) => this.tex(n), (n) => TILE[n], { ...levels.options, noVerge: noVerge(city), ...euroRoads(city) });
     this.roadMarkings.push(roads.markings);
     this.bridgeMarkings = roads.deckMarkings;
     this.lines3d = [roads.group];
@@ -413,6 +423,7 @@ export class MapView {
     this.solid.add(...this.bridges);
 
     this.solid.add(buildGraveStones(city.landmarks ?? [], at), buildPlaygroundKit(city.parks, at), buildGolfPins(city.golf ?? null, at));
+    if (city.params.euro) this.solid.add(buildSquares3d(city.squares ?? [], city.trams?.stops ?? [], at));
     this.busStops3d = buildBusStops3d(city.buses?.stops ?? [], at);
     this.solid.add(this.busStops3d);
     const port = city.transport.port;
@@ -426,7 +437,7 @@ export class MapView {
   /** Whether roads are drawn whole on the ground: in 2D, and under the road and bus overlays, which
    * colour whole routes, bridges included. */
   private wholeRoads(): boolean {
-    return this.mode !== "3d" || this.overlayKind === "roads" || this.overlayKind === "buses";
+    return this.mode !== "3d" || this.overlayKind === "roads" || this.overlayKind === "buses" || this.overlayKind === "euro";
   }
 
   private applyMode(): void {
@@ -435,6 +446,7 @@ export class MapView {
     if (!is3d) this.relief?.release();
     this.updateTreeLod();
     if (this.busStops2d) this.busStops2d.visible = !is3d;
+    if (this.squares2d) this.squares2d.visible = !is3d;
     if (this.port2d) this.port2d.visible = !is3d;
     if (this.trees2d) this.trees2d.visible = !is3d;
     if (this.relief) this.relief.shadows.visible = !this.nightOn;
@@ -589,6 +601,14 @@ export class MapView {
         categories: buses.routes.map((r) => ({ label: `${r.number}  ${r.name}`, color: routeColor(r.number), note: `${(r.lengthM / 1000).toFixed(1)} km, ${r.stops.length} stops`, linePx: 4 })),
       };
     }
+    if (this.city && kind === "euro") {
+      const { overlay, legend } = buildEuroOverlay(this.city);
+      this.busOverlay = overlay;
+      overlay.setMpp(this.state.mpp);
+      this.cityGroup.add(overlay.group);
+      this.requestRender();
+      return legend;
+    }
     if (this.city && kind === "roads") {
       const t = this.city.terrain;
       this.roadOverlay = buildRoadOverlay(this.city.roads, t.cols * t.cellM, t.rows * t.cellM);
@@ -605,7 +625,7 @@ export class MapView {
       return null;
     }
     const t = this.city.terrain;
-    const img = overlayImage(this.city, kind as Exclude<OverlayKind, "none" | "roads" | "buses">);
+    const img = overlayImage(this.city, kind as Exclude<OverlayKind, "none" | "roads" | "buses" | "euro">);
     const tex = new THREE.DataTexture(img.pixels, t.cols, t.rows, THREE.RGBAFormat);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.magFilter = THREE.LinearFilter;
@@ -809,6 +829,7 @@ export class MapView {
     this.roadOverlay?.setMpp(this.state.mpp);
     this.busOverlay?.setMpp(this.state.mpp);
     if (this.busStops) this.busStops.visible = mpp <= BUS_STOPS_MAX_MPP;
+    if (this.squares2d) this.squares2d.visible = this.mode !== "3d" && mpp <= SQUARES_MAX_MPP;
     if (this.lotLines) this.lotLines.visible = mpp <= LOT_LINES_MAX_MPP;
     if (this.buildingLines) this.buildingLines.visible = mpp <= LOT_LINES_MAX_MPP;
     for (const m of this.roadMarkings) m.visible = mpp <= MARKINGS_MAX_MPP;
@@ -991,6 +1012,16 @@ function noVerge(city: City): (x: number, y: number) => boolean {
     if (!near.has(`${Math.floor(x / C)},${Math.floor(y / C)}`)) return false;
     return main.some((p, k) => k > 0 && distToSegment([x, y], [main[k - 1].x, main[k - 1].y], [p.x, p.y]) < 6);
   };
+}
+
+/** How a European city's streets are drawn; nothing for the others. */
+function euroRoads(city: City): { euro?: boolean; roundabouts?: City["roundabouts"] } {
+  return city.params.euro ? { euro: true, roundabouts: city.roundabouts } : {};
+}
+
+/** Ground of European lots: gardens behind closed blocks and terraces, lawns round the estates. */
+function euroTint(p: { zone: number }): number | undefined {
+  return p.zone === ZONE.resHigh ? 0xc3d9a6 : p.zone === ZONE.resLow || p.zone === ZONE.suburban ? 0xcddcae : p.zone === ZONE.mixed ? 0xd6dab8 : undefined;
 }
 
 /** An old town's market square, paved in setts (drawn under the lanes round it). */

@@ -1,0 +1,227 @@
+/** Where a European city stands and how its people are spread.
+ *
+ * The old town stands on the bank of a river or lake if there is one (fresh water, power for mills
+ * and a moat), else by a harbour, on level ground. The city that grew round it is compact: dense
+ * right out to its edge and then open country, with the villages it swallowed as centres of their
+ * own. */
+
+import type { CityParams, EuroParams } from "../../params";
+import { slopes, slopeSuitability, distanceToWater, type Centre, type DensityField } from "../density";
+import { Noise2D } from "../noise";
+import type { OldTown } from "../oldtown";
+import { isWater } from "../roads/field";
+import type { Rng } from "../rng";
+import { WATER, type Terrain } from "../terrain";
+import type { Bounds } from "../types";
+import type { P2, Ring } from "../geom";
+import { M } from "../dmath";
+
+type Euro = CityParams & { euro: EuroParams };
+
+/** Directions the city's edge is measured in. */
+const SPOKES = 72;
+
+/** People per km² of built-up land: about 6,500 in a compact city, 2,300 in a spread-out one. */
+export function builtDensity(sprawl: number): number {
+  return 6_500 - 4_200 * sprawl;
+}
+
+/** Density from which land is part of the city, people/km². */
+export function euroUrbanThreshold(sprawl: number): number {
+  return 800 - 450 * sprawl;
+}
+
+/** Mean radius of the city for its people, m. */
+export function cityRadius(p: Pick<CityParams, "population" | "sprawl">): number {
+  return 1000 * Math.sqrt(p.population / (builtDensity(p.sprawl) * Math.PI));
+}
+
+/** Mean radius of the old walls, m, and the width of the park belt outside them. */
+export function wallSize(p: Euro, bounds: Bounds): { wallM: number; beltM: number } {
+  const usual = Math.min(700, 200 + 1.4 * Math.sqrt(p.population));
+  const wallM = Math.min(usual * (0.7 + 0.6 * p.euro.oldTown), 0.24 * Math.min(bounds.widthM, bounds.heightM));
+  const beltM = p.euro.greenBelt < 0.05 ? 0 : Math.min(25 + 65 * p.euro.greenBelt, 0.3 * wallM);
+  return { wallM, beltM };
+}
+
+/** Farthest from fresh water that still counts as standing by it, m. */
+const BY_WATER_M = 1500;
+
+function placeCentres(t: Terrain, p: Euro, bounds: Bounds, rng: Rng, slope: Float32Array, toWater: Float32Array): Centre[] {
+  const { cols, rows, cellM } = t;
+  const W = bounds.widthM, H = bounds.heightM, side = Math.min(W, H);
+  const { wallM, beltM } = wallSize(p, bounds);
+  const R = wallM + beltM, Rc = Math.min(cityRadius(p), 0.45 * side);
+  const land = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H && !isWater(t, x, y);
+  const k = (x: number, y: number) => Math.min(rows - 1, Math.floor(y / cellM)) * cols + Math.min(cols - 1, Math.floor(x / cellM));
+  /** Level dry ground within r, 0..1. */
+  const level = (x: number, y: number, r: number) => {
+    let s = 0, n = 0;
+    for (const f of [0.35, 0.7, 1]) for (let a = 0; a < 8; a++) {
+      const X = x + r * f * M.cos((a * Math.PI) / 4), Y = y + r * f * M.sin((a * Math.PI) / 4);
+      s += land(X, Y) ? slopeSuitability(slope[k(X, Y)]) : 0;
+      n++;
+    }
+    return s / n;
+  };
+  const best = (tries: number, score: (x: number, y: number) => number): P2 | null => {
+    let at: P2 | null = null, bs = -Infinity;
+    for (let i = 0; i < tries; i++) {
+      const x = rng.range(0, W), y = rng.range(0, H), u = rng.next();
+      if (!land(x, y)) continue;
+      const s = score(x, y) + 0.05 * u;
+      if (s > bs) { bs = s; at = [x, y]; }
+    }
+    return at;
+  };
+  // Close enough for the bank to be one side of the town, with the square still on dry land.
+  const bank = (d: number) => (p.water === "none" ? 0 : d < 0.45 * R ? d / (0.45 * R) - 0.5 : d < 0.95 * R ? 1 : Math.max(0, 1 - (d - 0.95 * R) / (BY_WATER_M - 0.95 * R)));
+  const room = Math.min(0.32 * side, Rc + 300);
+  const main = best(1500, (x, y) => {
+    const off = M.hypot((x - W / 2) / (W / 2), (y - H / 2) / (H / 2));
+    const edge = Math.min(x, y, W - x, H - y);
+    return level(x, y, R) + 0.7 * level(x, y, 0.8 * Rc) + 1.6 * bank(toWater[k(x, y)]) - 0.6 * off * off - 2 * Math.max(0, 1 - edge / room);
+  }) ?? [W / 2, H / 2];
+  const centres: Centre[] = [{ x: main[0], y: main[1], weight: 1, kind: "main" }];
+  const most = Math.min(p.centres, 1 + Math.floor(p.population / 5_000));
+  const ideal = Math.max(R + 700, 0.68 * Rc), apart = Math.max(900, 0.55 * Rc);
+  for (let s = 1; s < most; s++) {
+    const q = best(700, (x, y) => {
+      const d = M.hypot(x - main[0], y - main[1]);
+      if (Math.min(x, y, W - x, H - y) < 350 || d < R + 500 || centres.slice(1).some((c) => M.hypot(c.x - x, c.y - y) < apart)) return -Infinity;
+      return level(x, y, 300) + (toWater[k(x, y)] < 90 ? -1 : 0) - (1.2 * Math.abs(d - ideal)) / ideal;
+    });
+    if (!q || M.hypot(q[0] - main[0], q[1] - main[1]) > 1.8 * ideal) break;
+    centres.push({ x: q[0], y: q[1], weight: rng.range(0.4, 0.6), kind: "sub" });
+  }
+  return centres;
+}
+
+export function buildEuroDensity(t: Terrain, params: CityParams, bounds: Bounds, rng: Rng): DensityField {
+  const p = params as Euro;
+  const { cols, rows, cellM, water } = t;
+  const n = cols * rows, cellKm2 = (cellM / 1000) ** 2;
+  const slope = slopes(t), toWater = distanceToWater(t);
+  const centres = placeCentres(t, p, bounds, rng, slope, toWater);
+  const texture = new Noise2D(rng);
+  const people = new Float32Array(n), landValue = new Float32Array(n);
+  const urban = euroUrbanThreshold(p.sprawl) * cellKm2;
+  // A high plateau that ends at the city's edge, with a peak at the centre as sharp as the slider asks.
+  const peak = 0.25 + 0.6 * p.densityFalloff;
+  const shape = (r: number, Rc: number) => (1 - peak + peak * M.exp(-r / (0.42 * Rc))) / (1 + M.exp((r - 0.95 * Rc) / (0.09 * Rc)));
+  // Longer one way than another, as cities are that grew along their roads and valleys.
+  const lobe = new Noise2D(rng);
+  const c0 = centres[0];
+  const stretch = (x: number, y: number) => {
+    const dx = x - c0.x, dy = y - c0.y, l = M.hypot(dx, dy) || 1;
+    return 1 + 0.34 * lobe.noise((1.5 * dx) / l + 4, (1.5 * dy) / l + 4);
+  };
+  /** Fills the field for a city of radius Rc; returns the built-up area, km². */
+  const fill = (Rc: number): number => {
+    let total = 0, top = 0;
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+      const k = j * cols + i;
+      people[k] = landValue[k] = 0;
+      if (water[k] !== WATER.land) continue;
+      const x = (i + 0.5) * cellM, y = (j + 0.5) * cellM;
+      let d = 0;
+      centres.forEach((c, m) => { d += c.weight * shape(M.hypot(x - c.x, y - c.y), m ? 0.42 * Rc : Rc * stretch(x, y)); });
+      // The edge wanders: fingers along the valleys, fields reaching in between.
+      const v = d * slopeSuitability(slope[k]) * (1 + 0.3 * texture.fbm(x / 900, y / 900, 2));
+      people[k] = v;
+      total += v;
+      landValue[k] = d;
+      top = Math.max(top, d);
+    }
+    const f = p.population / (total || 1);
+    let area = 0;
+    for (let k = 0; k < n; k++) {
+      people[k] *= f;
+      if (people[k] >= urban) area += cellKm2;
+      landValue[k] /= top || 1;
+    }
+    return area;
+  };
+  // Water and hills take land from the circle: the city spreads until it has the area it needs, or
+  // reaches the edge of the map.
+  const want = p.population / builtDensity(p.sprawl), most = 0.62 * Math.min(bounds.widthM, bounds.heightM);
+  let Rc = Math.min(cityRadius(p), most);
+  for (let k = 0; k < 6 && fill(Rc) < want && Rc < most; k++) Rc = Math.min(most, Rc * 1.1);
+  // Farmland outside: a few people to the km², the rest live in the city.
+  let farms = 0, inTown = 0;
+  const farm = 12 * cellKm2;
+  for (let k = 0; k < n; k++) {
+    if (people[k] >= urban) inTown += people[k];
+    else { people[k] = Math.min(people[k], farm); farms += people[k]; }
+  }
+  if (inTown > 0) for (let k = 0; k < n; k++) if (people[k] >= urban) people[k] *= (p.population - farms) / inTown;
+
+  // How far the city reaches in each direction, smoothed.
+  const c = centres[0];
+  const raw = Array.from({ length: SPOKES }, (_, a) => {
+    const th = (a / SPOKES) * 2 * Math.PI;
+    let out = 300;
+    for (let r = 100; r < 1.6 * Rc + 400; r += 50) {
+      const x = c.x + r * M.cos(th), y = c.y + r * M.sin(th);
+      if (x < 0 || y < 0 || x >= bounds.widthM || y >= bounds.heightM) break;
+      if (people[Math.min(rows - 1, Math.floor(y / cellM)) * cols + Math.min(cols - 1, Math.floor(x / cellM))] >= urban) out = r;
+    }
+    return out;
+  });
+  let extent = raw;
+  for (let pass = 0; pass < 3; pass++) extent = extent.map((v, a) => (extent[(a + SPOKES - 1) % SPOKES] + 2 * v + extent[(a + 1) % SPOKES]) / 4);
+  return { centres, people, landValue, gradientPerKm: 1000 / (0.42 * Rc), extent };
+}
+
+/** Distance from the main centre to the edge of the city in direction `th`, m. */
+export function extentAt(d: DensityField, th: number): number {
+  const e = d.extent!, f = (((th / (2 * Math.PI)) % 1) + 1) % 1 * e.length, i = Math.floor(f) % e.length;
+  return e[i] * (1 - (f - Math.floor(f))) + e[(i + 1) % e.length] * (f - Math.floor(f));
+}
+
+/** How far out a point lies: 0 at the main centre, 1 at the edge of the city. */
+export function farOut(d: DensityField, x: number, y: number): number {
+  const dx = x - d.centres[0].x, dy = y - d.centres[0].y;
+  return M.hypot(dx, dy) / extentAt(d, M.atan2(dy, dx));
+}
+
+/** The old town: an irregular ring where the walls stood, stretched along the bank, a park belt
+ * outside it with the ring road round that, and the market square in the middle. `outline` is the
+ * line of the ring road, `core` the walls (left out where there is no belt between them). */
+export function planEuroOldTown(t: Terrain, d: DensityField, bounds: Bounds, params: CityParams, rng: Rng): OldTown {
+  const c = d.centres[0];
+  const { wallM, beltM } = wallSize(params as Euro, bounds);
+  const R = wallM + beltM;
+  const wave = [2, 3, 4, 5].map((k) => ({ k, a: rng.range(0.03, 0.1) / Math.sqrt(k - 1), p: rng.range(0, 2 * Math.PI) }));
+  const stretch = rng.range(0.74, 0.95), axis = rng.range(0, Math.PI);
+  const N = 64;
+  let radii: number[] = [];
+  for (let i = 0; i < N; i++) {
+    const th = (i / N) * 2 * Math.PI, cx = M.cos(th), sy = M.sin(th);
+    let r = (R * Math.sqrt(stretch) * (1 + wave.reduce((s, q) => s + q.a * M.sin(q.k * th + q.p), 0))) / M.hypot(M.cos(th - axis), M.sin(th - axis) / stretch);
+    // The nearest bank is as far as the town goes.
+    for (let s = 60; s < r + 40; s += 10) {
+      const x = c.x + s * cx, y = c.y + s * sy;
+      if (x < 60 || y < 60 || x > bounds.widthM - 60 || y > bounds.heightM - 60 || isWater(t, x, y)) { r = Math.max(110, s - 40); break; }
+    }
+    radii.push(r);
+  }
+  for (let pass = 0; pass < 4; pass++) radii = radii.map((r, i) => Math.min(r, (radii[(i + N - 1) % N] + 2 * r + radii[(i + 1) % N]) / 4));
+  const at = (r: number, i: number): P2 => [c.x + r * M.cos((i / N) * 2 * Math.PI), c.y + r * M.sin((i / N) * 2 * Math.PI)];
+  const outline: Ring = radii.map(at);
+  const core: Ring | undefined = beltM ? radii.map((r, i) => at(Math.max(85, r - beltM), i)) : undefined;
+  // Market square: four- or five-sided, 90 to 130 m across in a large town.
+  const inner = Math.min(...radii) - beltM;
+  const n = rng.int(4, 5), rot = rng.range(0, 2 * Math.PI), sr = Math.min(0.42 * inner, Math.min(72, 36 + 0.11 * Math.sqrt(params.population)) * rng.range(0.9, 1.15));
+  const square: Ring = [];
+  for (let i = 0; i < n; i++) {
+    const th = rot + ((i + rng.range(-0.12, 0.12)) / n) * 2 * Math.PI, r = sr * rng.range(0.88, 1.12);
+    square.push([c.x + r * M.cos(th), c.y + r * M.sin(th)]);
+  }
+  return { centre: [c.x, c.y], radiusM: R, outline, square, ...(core ? { core } : {}) };
+}
+
+/** The part of an old town inside its walls (everything within the ring road where there is no belt). */
+export function withinWalls(ot: OldTown): OldTown {
+  return ot.core ? { ...ot, outline: ot.core } : ot;
+}

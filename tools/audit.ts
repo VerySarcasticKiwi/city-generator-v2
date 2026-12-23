@@ -63,9 +63,16 @@ export const LOOSE_ARTERIALS_MAX = 3;
 
 type Pt = [number, number];
 
+/** Rules a European city need not follow: it does without a mall where none fits, and its other
+ * centres are low villages. */
+const AMERICAN_ONLY = new Set<FindingKind>(["missingMall", "deadCentre"]);
+
 export function auditCity(c: City): Finding[] {
   const out: Finding[] = [];
-  const add = (kind: FindingKind, at: Pt, detail: string) => out.push({ kind, at: [Math.round(at[0]), Math.round(at[1])], detail });
+  const add = (kind: FindingKind, at: Pt, detail: string) => {
+    if (c.params.euro && AMERICAN_ONLY.has(kind)) return;
+    out.push({ kind, at: [Math.round(at[0]), Math.round(at[1])], detail });
+  };
   const N = c.roads.nodes, E = c.roads.edges;
   const W = c.bounds.widthM, H = c.bounds.heightM;
   const P = (n: number): Pt => [N[n].x, N[n].y];

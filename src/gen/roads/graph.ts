@@ -24,7 +24,12 @@ export interface RoadEdge {
   b: number;
   cls: RoadClass;
   bridge: boolean;
+  /** How a European street is laid out within its class's width (src/gen/euro/transit.ts). */
+  variant?: RoadVariant;
 }
+
+/** Tram tracks in the middle, bike lanes along the kerbs, both, or closed to cars. */
+export type RoadVariant = "tram" | "bike" | "tram-bike" | "ped";
 
 export interface Pt {
   x: number;

@@ -1,0 +1,136 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_PARAMS, defaultsFor, normalizeParams, withStyle, type CityParams } from "../src/params";
+import { generateCity } from "../src/gen/pipeline";
+import { cityFingerprint } from "../src/gen/fingerprint";
+import { farOut, withinWalls } from "../src/gen/euro/site";
+import { pointInRing } from "../src/gen/buildings";
+import { isWater } from "../src/gen/roads/field";
+import { distToSegment, ringCentroid, type P2 } from "../src/gen/geom";
+import { decodeShare, encodeShare } from "../src/share";
+import { buildRoadGeometry } from "../src/render/roads/geometry";
+import { Inspector } from "../src/render/inspect";
+import { auditCity } from "../tools/audit";
+import type { City } from "../src/gen/types";
+
+type Raw = Partial<Omit<CityParams, "euro">> & { euro?: Partial<NonNullable<CityParams["euro"]>> };
+const euro = (raw: Raw): CityParams => normalizeParams({ style: "euro-city", ...raw } as Partial<CityParams>);
+
+const CASES: Raw[] = [
+  { seed: 100, population: 60_000, water: "river" },
+  { seed: 101, population: 100_000, areaKm2: 40, water: "coast", terrainRoughness: 0.2 },
+  { seed: 102, population: 25_000, areaKm2: 16, water: "lake", terrainRoughness: 0.5 },
+  { seed: 103, population: 8_000, areaKm2: 9, water: "none", terrainRoughness: 0.1 },
+  { seed: 105, population: 75_000, areaKm2: 50, water: "river", terrainRoughness: 0.4 },
+];
+const cities = CASES.map((raw): [string, City] => [`seed ${raw.seed}, ${raw.population} people, ${raw.water}`, generateCity(euro(raw))]);
+const TOWERS = new Set(["church", "townhall"]);
+
+describe.each(cities)("European city: %s", (_, c) => {
+  const ot = c.oldTown!, walls = withinWalls(ot).outline;
+  const N = c.roads.nodes;
+
+  it("has no layout faults", () => {
+    expect(auditCity(c).map((f) => `${f.kind} @${f.at.join(",")}: ${f.detail}`)).toEqual([]);
+  });
+
+  it("keeps the old town low", () => {
+    const old = c.buildings.filter((b) => pointInRing(ringCentroid(b.outer), walls));
+    expect(old.length).toBeGreaterThan(80);
+    for (const b of old) if (!TOWERS.has(b.kind)) expect(b.floors, b.kind).toBeLessThanOrEqual(c.params.euro!.coreFloors);
+  });
+
+  it("puts the tallest offices and homes in the business district", () => {
+    const b = c.density.business;
+    if (c.params.population < 15_000) { expect(b).toBeFalsy(); return; }
+    expect(farOut(c.density, b!.x, b!.y)).toBeGreaterThan(0.1);
+    expect(pointInRing([b!.x, b!.y], ot.outline)).toBe(false);
+    const tall = c.buildings.filter((x) => ["office", "apartment", "mixed", "tenement"].includes(x.kind)).sort((x, y) => y.heightM - x.heightM)[0];
+    const [x, y] = ringCentroid(tall.outer);
+    expect(Math.hypot(x - b!.x, y - b!.y)).toBeLessThan(500);
+  });
+
+  it("keeps motorways and their exits outside the city", () => {
+    for (const e of c.roads.edges) {
+      if (e.cls !== "highway" && e.cls !== "ramp") continue;
+      expect(farOut(c.density, N[e.a].x, N[e.a].y)).toBeGreaterThan(1);
+    }
+  });
+
+  it("keeps main roads out of the old town", () => {
+    const n = ot.outline.length;
+    for (const e of c.roads.edges) {
+      if (e.cls !== "arterial") continue;
+      const p: P2 = [(N[e.a].x + N[e.b].x) / 2, (N[e.a].y + N[e.b].y) / 2];
+      if (!pointInRing(p, ot.outline)) continue;
+      expect(Math.min(...ot.outline.map((q, i) => distToSegment(p, q, ot.outline[(i + 1) % n])))).toBeLessThan(12);
+    }
+  });
+
+  it("houses everybody", () => {
+    const housed = c.buildings.reduce((s, b) => s + b.residents, 0);
+    expect(Math.abs(housed - c.params.population) / c.params.population).toBeLessThan(0.02);
+  });
+
+  it("has a market square clear of buildings, and draws without broken numbers", () => {
+    const market = c.squares!.find((s) => s.kind === "market")!;
+    expect(market).toBeTruthy();
+    for (const b of c.buildings) if (!TOWERS.has(b.kind)) expect(pointInRing(ringCentroid(b.outer), market.ring)).toBe(false);
+    const g = buildRoadGeometry(c.roads, { euro: true, roundabouts: c.roundabouts });
+    for (const tris of Object.values(g.tris)) expect((tris as number[]).every(Number.isFinite)).toBe(true);
+  });
+
+  it("says what a square, a roundabout and a tram stop are", () => {
+    const at = (x: number, y: number) => new Inspector(c).at([x, y, 1000], [0, 0, -1]);
+    const r = c.roundabouts![0];
+    if (r) expect(at(r.x, r.y)?.title).toBe("Roundabout");
+    const st = c.trams?.stops[0];
+    if (st) expect(at(st.x, st.y)?.subtitle).toBe("Tram stop");
+  });
+});
+
+describe("European cities", () => {
+  it("stand by fresh water where there is any", () => {
+    for (const [, c] of cities) {
+      if (c.params.water !== "river" && c.params.water !== "lake") continue;
+      const [x, y] = c.oldTown!.centre, R = c.oldTown!.radiusM + 350;
+      let wet = false;
+      for (let r = 50; r <= R && !wet; r += 25) for (let k = 0; k < 48; k++) if (isWater(c.terrain, x + r * Math.cos(k * Math.PI / 24), y + r * Math.sin(k * Math.PI / 24))) { wet = true; break; }
+      expect(wet).toBe(true);
+    }
+  });
+
+  it("follow their sliders down to none", () => {
+    const c = generateCity(euro({ seed: 100, population: 40_000, areaKm2: 20, euro: { trams: 0, roundabouts: 0, bikeLanes: 0, pedestrian: 0, business: 0, squares: 1, coreFloors: 3, greenBelt: 0 } }));
+    expect(c.trams?.routes ?? []).toEqual([]);
+    expect(c.roundabouts).toEqual([]);
+    expect(c.roads.edges.filter((e) => e.variant)).toEqual([]);
+    expect(c.density.business ?? null).toBeNull();
+    expect(c.squares).toHaveLength(1);
+    const old = c.buildings.filter((b) => pointInRing(ringCentroid(b.outer), c.oldTown!.outline) && !TOWERS.has(b.kind));
+    expect(Math.max(...old.map((b) => b.floors))).toBe(3);
+  });
+
+  it("are the same each time", () => {
+    const p = euro({ seed: 103, population: 8_000, areaKm2: 9, water: "none", terrainRoughness: 0.1 });
+    expect(cityFingerprint(generateCity(p)).all).toBe(cityFingerprint(cities[3][1]).all);
+  });
+
+  it("keep every setting in a share link", () => {
+    const p = euro({ seed: 9, population: 33_000, water: "lake", skip: [], euro: { oldTown: 0.85, coreFloors: 7, trams: 5, rings: 3, business: 0 } });
+    expect(decodeShare(encodeShare(p))!.params).toEqual(p);
+    const q = defaultsFor("euro-city");
+    expect(decodeShare(encodeShare(q))!.params).toEqual(q);
+  });
+});
+
+describe("switching the town style", () => {
+  it("leaves no European setting behind and keeps what the user changed", () => {
+    const p = withStyle({ ...DEFAULT_PARAMS, population: 80_000 }, "euro-city");
+    expect(p.euro).toBeTruthy();
+    expect(p.population).toBe(80_000);
+    expect(p.centres).toBe(3);
+    const back = withStyle(p, "north-american");
+    expect(back).toEqual({ ...DEFAULT_PARAMS, population: 80_000 });
+    expect("euro" in back).toBe(false);
+  });
+});

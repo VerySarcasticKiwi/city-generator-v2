@@ -2,9 +2,9 @@
  * Orange, because blue already means water on this map. */
 
 import type { City } from "../gen/types";
-import { ZONE_LABELS, type ZoneId } from "../gen/zoning";
+import { zoneLabel, type ZoneId } from "../gen/zoning";
 
-export type OverlayKind = "none" | "density" | "landValue" | "zoning" | "roads" | "buses";
+export type OverlayKind = "none" | "density" | "landValue" | "zoning" | "roads" | "buses" | "euro";
 
 /** Orange ramp, light to dark, ending at a deep burnt orange. */
 const RAMP: [number, number, number][] = [
@@ -79,11 +79,11 @@ function zoningImage(city: City): OverlayImage {
     pixels,
     max: 1,
     unit: "",
-    categories: ZONE_ORDER.map((z) => ({ label: ZONE_LABELS[z], color: `rgb(${ZONE_COLORS[z].join(",")})` })),
+    categories: ZONE_ORDER.map((z) => ({ label: zoneLabel(z, !!city.params.euro), color: `rgb(${ZONE_COLORS[z].join(",")})` })),
   };
 }
 
-export function overlayImage(city: City, kind: Exclude<OverlayKind, "none" | "roads" | "buses">): OverlayImage {
+export function overlayImage(city: City, kind: Exclude<OverlayKind, "none" | "roads" | "buses" | "euro">): OverlayImage {
   if (kind === "zoning") return zoningImage(city);
   const { cols, rows, cellM } = city.terrain;
   const src = kind === "density" ? city.density.people : city.density.landValue;

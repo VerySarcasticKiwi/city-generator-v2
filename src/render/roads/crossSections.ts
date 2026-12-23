@@ -15,8 +15,9 @@
  *   beyond. */
 
 import { ROAD_SPECS, type RoadClass } from "../../gen/roads/classes";
+import type { RoadVariant } from "../../gen/roads/graph";
 
-export type Surface = "asphalt" | "sidewalk" | "verge" | "median";
+export type Surface = "asphalt" | "sidewalk" | "verge" | "median" | "bike" | "tram" | "rail" | "paving";
 
 export interface Band {
   surface: Surface;
@@ -110,6 +111,38 @@ export const CROSS_SECTIONS: Record<RoadClass, CrossSection> = {
     markings: [],
   },
 };
+
+/** European main roads and closed lanes, by variant. The widths are those of the class.
+ *
+ * - Plain: two lanes each way with a solid white centre line.
+ * - Bike lanes: one wide lane each way, then a kerb and a red bike lane 2.1 m wide each side.
+ * - Trams: two tracks of 1.435 m gauge in a grass bed 6.8 m wide in the middle.
+ * - Closed to cars: paved flat from house to house. */
+const KERB = { surface: "sidewalk", from: 6.6, to: 6.9 } as const, BIKE = { surface: "bike", from: 6.9, to: AH } as const;
+const TRACKS: Band[] = [
+  { surface: "tram", from: 0, to: 3.4 },
+  ...[1.7 - 0.7175, 1.7 + 0.7175].map((c): Band => ({ surface: "rail", from: c - 0.09, to: c + 0.09 })),
+];
+const WALK = CROSS_SECTIONS.arterial.bands.slice(1);
+const main = (bands: Band[], markings: MarkingLine[]): CrossSection => ({ ...CROSS_SECTIONS.arterial, bands: [...bands, ...WALK], markings });
+const EURO_ARTERIAL: Record<RoadVariant | "plain", CrossSection> = {
+  plain: main([{ surface: "asphalt", from: 0, to: AH }], [{ offset: 0, color: "white", dashed: false }, ...both(3.3, "white", true), ...both(6.7, "white", false)]),
+  bike: main([{ surface: "asphalt", from: 0, to: 6.6 }, KERB, BIKE], [{ offset: 0, color: "white", dashed: true }, ...both(4.2, "white", false)]),
+  tram: main([...TRACKS, { surface: "asphalt", from: 3.4, to: AH }], both(6.4, "white", true)),
+  "tram-bike": main([...TRACKS, { surface: "asphalt", from: 3.4, to: 6.6 }, KERB, BIKE], []),
+  ped: CROSS_SECTIONS.arterial,
+};
+const PED_LANE: CrossSection = { ...CROSS_SECTIONS.lane, bands: [{ surface: "paving", from: 0, to: ROAD_SPECS.lane.rightOfWayM / 2 }] };
+/** European motorway: as the American one, all lines white. */
+const whiteOnly = (x: CrossSection): CrossSection => ({ ...x, markings: x.markings.map((l) => ({ ...l, color: "white" })) });
+const EURO: Record<RoadClass, CrossSection> = { ...CROSS_SECTIONS, highway: whiteOnly(CROSS_SECTIONS.highway), arterial: EURO_ARTERIAL.plain };
+
+/** The cross-section of a street: American unless `euro`. */
+export function sectionOf(w: { cls: RoadClass; variant?: RoadVariant }, euro: boolean): CrossSection {
+  if (!euro) return CROSS_SECTIONS[w.cls];
+  if (w.cls === "arterial") return EURO_ARTERIAL[w.variant ?? "plain"];
+  return w.cls === "lane" && w.variant === "ped" ? PED_LANE : EURO[w.cls];
+}
 
 /** US standard broken line: 10 ft dash, 30 ft gap. */
 export const DASH_M = 3;

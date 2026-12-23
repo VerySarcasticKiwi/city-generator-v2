@@ -383,6 +383,29 @@ try {
   if (!/[?&]no=cemeteries%2Cchurches\b/.test(noLink)) fail(`share link misses the unchecked landmarks: ${noLink}`); else ok("share link keeps the unchecked landmarks");
   await page.click("#landmarks .bulk button");
 
+  // European style (test version): own sliders and overlay, gone again with the other styles.
+  const styleShown = () => page.evaluate(() => ({
+    sliders: document.querySelector("#sec-euro").checkVisibility(), overlay: !document.querySelector("#overlay option[value=euro]").hidden, euro: !!window.__map.city.params.euro,
+  }));
+  const regenerate = async () => {
+    await page.click("#generate");
+    await page.waitForFunction(() => /Generated/.test(document.querySelector("#progress-label")?.textContent ?? "") && !document.querySelector("#generate").disabled, null, { timeout: 120_000 });
+  };
+  const styleSelect = await page.evaluate(() => "#" + [...document.querySelectorAll("select")].find((s) => [...s.options].some((o) => o.value === "euro-city")).id);
+  const plain = await styleShown();
+  await page.selectOption(styleSelect, "euro-city");
+  await regenerate();
+  const european = await styleShown();
+  await page.selectOption("#overlay", "euro");
+  const euroLegend = await page.evaluate(() => document.querySelector("#legend").textContent);
+  await page.selectOption("#overlay", "none");
+  await page.selectOption(styleSelect, "north-american");
+  await regenerate();
+  const again = await styleShown();
+  if (plain.sliders || plain.overlay || plain.euro || !european.sliders || !european.overlay || !european.euro || again.sliders || again.overlay || again.euro) fail(`European style: ${JSON.stringify({ plain, european, again })}`);
+  else ok("European style brings its own sliders and overlay, and takes them away again");
+  if (!/bike lanes/i.test(euroLegend)) fail(`European overlay legend: ${euroLegend}`); else ok("European overlay lists its bike lanes");
+
   if (errors.length) fail(`page errors: ${errors.join(" | ")}`); else ok("no page errors");
 } catch (e) {
   fail(e.stack ?? String(e));

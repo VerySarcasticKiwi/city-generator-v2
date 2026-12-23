@@ -20,7 +20,7 @@ export interface Glyph { ch: string; x: number; y: number; angle: number; w: num
 
 export type PlacedLabel =
   | { type: "glyphs"; text: string; style: LabelStyle; glyphs: Glyph[] }
-  | { type: "shield"; kind: "interstate" | "us"; ref: string; x: number; y: number; w: number; h: number; scale: number }
+  | { type: "shield"; kind: "interstate" | "us" | "motorway"; ref: string; x: number; y: number; w: number; h: number; scale: number }
   | { type: "exit"; ref: string; x: number; y: number; w: number; h: number; scale: number };
 
 export interface LayoutOptions {
@@ -322,6 +322,23 @@ function drawShield(g: CanvasRenderingContext2D, s: Extract<PlacedLabel, { type:
     g.closePath();
   };
   g.save();
+  if (s.kind === "motorway") {
+    // A European motorway plate: a blue panel with a white rim.
+    g.beginPath();
+    g.roundRect(x0 - k, y0, w + 2 * k, h * 0.92, 3 * k);
+    g.fillStyle = "#1f4fa3";
+    g.fill();
+    g.lineWidth = 1.5 * k;
+    g.strokeStyle = "#ffffff";
+    g.stroke();
+    g.fillStyle = "#ffffff";
+    g.font = `700 ${11 * k}px ${FAMILY}`;
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText(s.ref, x, y);
+    g.restore();
+    return;
+  }
   g.lineWidth = 1.5 * k;
   outline();
   if (s.kind === "interstate") {

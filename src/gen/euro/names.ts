@@ -1,0 +1,166 @@
+/** Names for a European city. The usual naming runs first, so that a street keeps one name along its
+ * length and a park, a school or a station has its place; then every name is given a European one
+ * of the same kind. In English, so that the map reads the same for everybody. */
+
+import type { CityNames, NamedStreet, PlaceLabel } from "../names";
+import type { City } from "../types";
+import type { P2 } from "../geom";
+import type { Rng } from "../rng";
+import { cellIndex } from "../roads/field";
+import { ZONE } from "../zoning";
+import { M } from "../dmath";
+import { farOut } from "./site";
+
+const TOWN_A = ["Alten", "Brenn", "Dorn", "Eber", "Falken", "Grün", "Hohen", "Linden", "Marien", "Neuen", "Rosen", "Silber", "Stein", "Wald", "Weiden", "Burg", "Falk", "Lauter", "Kron", "Winter"];
+const TOWN_B = ["berg", "burg", "stadt", "feld", "au", "bach", "brück", "hafen", "tal", "stein"];
+const TOWN_WHOLE = ["Montclair", "Valmont", "Beauvallon", "Castelnuovo", "Roccaverde", "Villaluz", "Sankt Florin", "Santa Verena", "Dobrowa", "Kamienica", "Nowy Zamek", "Starograd", "Belgora", "Novigrad", "Lipowiec", "Brzegowo", "Vysoké", "Kaldvik", "Nyborg", "Osterholm", "Sandvika", "Veldhoven", "Zuiderdam", "Aldmere", "Corvina", "Tarnova", "Rivalta", "Pontevara", "Marbourg", "Saint-Aubin"];
+const VILLAGES = ["Altdorf", "Ostrov", "Lipa", "Beaulieu", "Neudorf", "Olszyna", "Borgo", "Vela", "Podgora", "Ulmen", "Zabrze", "Marnes", "Kirchau", "Sadova", "Lunde", "Molina", "Brod", "Hagen", "Celina", "Wierzby"];
+const PEOPLE = ["Copernicus", "Chopin", "Mozart", "Beethoven", "Curie", "Kepler", "Galileo", "Newton", "Darwin", "Pasteur", "Goethe", "Schiller", "Dante", "Petrarch", "Rembrandt", "Vermeer", "Rubens", "Dürer", "Cervantes", "Ibsen", "Grieg", "Sibelius", "Dvořák", "Smetana", "Liszt", "Bartók", "Verdi", "Vivaldi", "Bach", "Handel", "Erasmus", "Descartes", "Pascal", "Voltaire", "Balzac", "Zola", "Hugo", "Molière", "Leibniz", "Gauss", "Euler", "Linnaeus", "Nobel", "Volta", "Marconi", "Gutenberg", "Shakespeare", "Byron", "Kant", "Mendel", "Matejko", "Mickiewicz", "Andersen", "Monet", "Cézanne", "Klimt"];
+const CITIES = ["Vienna", "Prague", "Kraków", "Lisbon", "Porto", "Seville", "Turin", "Verona", "Geneva", "Basel", "Munich", "Dresden", "Leipzig", "Hamburg", "Bremen", "Ghent", "Bruges", "Antwerp", "Utrecht", "Delft", "Copenhagen", "Oslo", "Bergen", "Stockholm", "Helsinki", "Riga", "Tallinn", "Vilnius", "Warsaw", "Gdańsk", "Lviv", "Budapest", "Ljubljana", "Zagreb", "Trieste", "Graz", "Salzburg", "Lyon", "Nantes", "Strasbourg"];
+const PLANTS = ["Linden", "Chestnut", "Maple", "Oak", "Birch", "Poplar", "Willow", "Ash", "Elm", "Beech", "Hazel", "Rowan", "Acacia", "Juniper", "Lilac", "Rose", "Tulip", "Violet", "Lavender", "Jasmine", "Heather", "Cherry", "Apple", "Pear", "Plum", "Walnut", "Hawthorn", "Fern", "Ivy", "Clover"];
+const LAND = ["Meadow", "Garden", "Orchard", "Vineyard", "Mill", "Chapel", "Brook", "Hill", "Field", "Forest", "Spring", "Bridge", "Convent", "Tower", "Well", "Pond", "Quarry", "Windmill", "Shepherd", "Sunny", "Quiet", "Green", "Long", "Short", "Upper", "Lower", "Old School", "Station", "Barracks", "Brewery", "Brickworks", "Post", "Customs", "Artisan", "Gardener", "Miller", "Weaver", "Potter", "Baker", "Fisherman", "Forester", "Swallow", "Nightingale", "Stork", "Lark", "Skylark", "Falcon", "Deer", "Fox", "Hare"];
+const WORKS = ["Foundry", "Factory", "Steelworks", "Warehouse", "Textile", "Engine", "Turbine", "Cable", "Glassworks", "Papermill", "Tannery", "Goods Yard", "Industry", "Workshop", "Assembly", "Freight", "Machine", "Gasworks", "Cement", "Copper"];
+const SAINTS = ["St. Nicholas", "St. Anne", "St. Martin", "St. Catherine", "St. Florian", "St. Barbara", "St. James", "St. Michael", "St. Mary", "St. Peter", "St. Stephen", "St. Lawrence", "St. George", "St. Adalbert", "St. Hedwig", "St. Francis", "St. Clare", "St. Roch", "St. Ursula", "Holy Cross", "Holy Trinity", "All Saints", "Sacred Heart", "Corpus Christi"];
+const QUARTERS = ["Vineyards", "Mill Quarter", "Upper Town", "Gardens", "St. Anne", "St. Martin", "New Town", "Weavers' Quarter", "Castle Hill", "Orchards", "King's Meadow", "Linden Quarter", "Brewery Quarter", "St. Barbara", "Windmills", "Hillside", "Stone Bridge", "Abbey Fields", "Bastion", "Northern Quarter", "Rosengarten", "Belvedere", "Green Hills", "Long Meadow", "Birch Estate", "Sun Estate", "Garden City", "Old Brickworks", "Copernicus Estate", "Forest Edge", "Three Oaks", "Bird Estate"];
+
+/** "St. Anne's", "St. Nicholas'", "Holy Cross". */
+const ofSaint = (s: string): string => (/^St\./.test(s) ? (s.endsWith("s") ? `${s}'` : `${s}'s`) : s);
+
+/** Draws names, each only once. */
+class Pool {
+  private used = new Set<string>();
+  constructor(private rng: Rng) {}
+  claim(name: string): boolean {
+    if (this.used.has(name)) return false;
+    this.used.add(name);
+    return true;
+  }
+  take(make: () => string, tries = 30): string | null {
+    for (let k = 0; k < tries; k++) { const n = make(); if (this.claim(n)) return n; }
+    return null;
+  }
+  pick<T>(xs: readonly T[]): T { return this.rng.pick(xs); }
+}
+
+export function euroNames(city: City, base: CityNames, rng: Rng): CityNames {
+  const nm = new Pool(rng);
+  const t = city.terrain, d = city.density, ot = city.oldTown!;
+  const old = base.city;
+  const name = rng.next() < 0.5 ? nm.pick(TOWN_A) + nm.pick(TOWN_B) : nm.pick(TOWN_WHOLE);
+  const zoneAt = (p: P2) => city.zoning.zone[cellIndex(t, p[0], p[1])];
+
+  // Streets.
+  const renamed = new Map<string, string>();
+  const middle = (s: NamedStreet): P2 => s.path[s.path.length >> 1];
+  const local = (s: NamedStreet): string => {
+    const p = middle(s), zone = zoneAt(p), f = farOut(d, p[0], p[1]);
+    const suffix = s.lengthM < 130 ? ["Lane", "Lane", "Close", "Row"] : f > 0.75 ? ["Street", "Street", "Lane", "Road", "Way"] : ["Street", "Street", "Street", "Street", "Lane"];
+    if (/^(Railroad|Rail|Track|Depot|Front)/.test(s.name)) { const n = nm.take(() => nm.pick(["Station Street", "Railway Street", "Locomotive Street", "Platform Street", "Signal Street", "Junction Street"]), 8); if (n) return n; }
+    const pools = zone === ZONE.industrial ? [WORKS] : f < 0.55 ? [PEOPLE, PEOPLE, CITIES, LAND, SAINTS] : [PLANTS, LAND, PLANTS, PEOPLE, CITIES];
+    return nm.take(() => { const pool = nm.pick(pools), w = nm.pick(pool); return `${ofSaint(w)} ${nm.pick(suffix)}`; }, 40)
+      ?? nm.take(() => `${nm.pick(["Upper", "Lower", "New", "Old", "Little", "Great", "North", "South", "East", "West"])} ${nm.pick([...PLANTS, ...LAND, ...PEOPLE, ...CITIES])} ${nm.pick(["Street", "Lane", "Road"])}`, 200)
+      ?? `Street ${renamed.size + 1}`;
+  };
+  const motorway = `A${rng.int(1, 9)}`;
+  const arterial = (s: NamedStreet): string => {
+    const ringR = s.path.map((p) => M.hypot(p[0] - ot.centre[0], p[1] - ot.centre[1]));
+    const lo = Math.min(...ringR), hi = Math.max(...ringR);
+    let turn = 0;
+    for (let k = 1; k < s.path.length; k++) {
+      const a = M.atan2(s.path[k - 1][1] - ot.centre[1], s.path[k - 1][0] - ot.centre[0]), b = M.atan2(s.path[k][1] - ot.centre[1], s.path[k][0] - ot.centre[0]);
+      turn += M.atan2(M.sin(b - a), M.cos(b - a));
+    }
+    if (/^Airport/.test(s.name) && nm.claim("Airport Road")) return "Airport Road";
+    if (/^Harbor/.test(s.name) && nm.claim("Harbour Street")) return "Harbour Street";
+    if (hi < 1.7 * ot.radiusM && hi - lo < 0.9 * ot.radiusM && Math.abs(turn) > 0.5) return "Ring Boulevard";
+    // Round the city rather than out of it.
+    if (Math.abs(turn) > 0.45 && hi - lo < 0.5 * hi) {
+      const f = farOut(d, middle(s)[0], middle(s)[1]);
+      return city.params.euro!.rings > 2 && f < 0.55 ? "Middle Ring" : "Outer Ring";
+    }
+    return nm.take(() => `${nm.pick(CITIES)} ${nm.pick(["Avenue", "Road", "Road"])}`, 30) ?? nm.take(() => `${nm.pick(PEOPLE)} Avenue`, 60) ?? `Route ${rng.int(200, 990)}`;
+  };
+  const longest = [...base.streets].sort((a, b) => b.lengthM - a.lengthM);
+  for (const s of longest) {
+    const key = `${s.cls}|${s.name}`;
+    if (renamed.has(key)) continue;
+    if (s.cls === "highway") renamed.set(key, motorway);
+    else if (s.cls === "ramp") renamed.set(key, s.name.replace(/^(I-|US )\d+/, motorway));
+    else if (s.cls === "arterial") renamed.set(key, arterial(s));
+    else if (s.cls === "lane") { const n = s.name.replace(/ St$/, " Street").replace(/^Saint (\w+)/, (_, w: string) => ofSaint(`St. ${w}`)); nm.claim(n); renamed.set(key, n); }
+    else renamed.set(key, local(s));
+  }
+  const streets = base.streets.map((s): NamedStreet => ({
+    ...s, name: renamed.get(`${s.cls}|${s.name}`)!, ...(s.shield ? { shield: { kind: "motorway", ref: motorway } } : {}),
+  }));
+
+  // Places.
+  const parks = new Pool(rng);
+  let schools = 0, high = 0, church = 0, fire = 0;
+  const saints = [...SAINTS];
+  for (let k = saints.length - 1; k > 0; k--) { const m = Math.floor(rng.next() * (k + 1)); [saints[k], saints[m]] = [saints[m], saints[k]]; }
+  const place = (p: PlaceLabel): string => {
+    const n = p.name;
+    if (p.kind === "downtown") return "Old Town";
+    if (p.kind === "water") return n.replace(/^.* (River|Lake|Bay|Sound|Creek)$/, (_, w: string) => `${waters(w)}`);
+    if (p.kind === "park") {
+      const what = /Playground/.test(n) ? "Playground" : /Regional|Open Space/.test(n) ? "City Forest" : null;
+      return parks.take(() => `${nm.pick([...PLANTS, ...LAND, ...PEOPLE])} ${what ?? nm.pick(["Park", "Park", "Gardens", "Green"])}`, 60) ?? n;
+    }
+    if (p.kind === "district") {
+      const c = d.centres.slice(1).find((s) => M.hypot(s.x - p.x, s.y - p.y) < 700);
+      if (c && !villages.has(c)) { const v = nm.take(() => nm.pick(VILLAGES)); if (v) { villages.set(c, v); return v; } }
+      if (/Industrial|Business Park|Warehouse|Rail Yards|Foundry/.test(n)) return nm.take(() => `${nm.pick(WORKS)} ${nm.pick(["Quarter", "Industrial Estate"])}`) ?? n;
+      if (/^(Riverside|Lakeside)$/.test(n) && nm.claim(n)) return n;
+      return nm.take(() => nm.pick(QUARTERS), 40) ?? nm.take(() => `${nm.pick(PLANTS)} Estate`, 40) ?? n;
+    }
+    // Landmarks: by what they are.
+    if (/Elementary/.test(n)) return `Primary School No. ${++schools}`;
+    if (/(Middle|High) School|Academy/.test(n)) return `${PEOPLE[(high++ * 7 + 3) % PEOPLE.length]} Secondary School`;
+    if (/Church|Chapel|Our Lady|Episcopal|Baptist|Methodist|Cathedral|Tabernacle|Presbyterian|Lutheran|Temple|St\. /.test(n) && !/Hospital|Cemetery/.test(n)) {
+      const own = ofSaint(saints[church++ % saints.length]);
+      return church === 1 ? `${own} Cathedral` : `${own} Church`;
+    }
+    if (/Fire Station/.test(n)) return `Fire Station ${++fire}`;
+    if (/Cemetery|Memorial|Gardens of|Lawn/.test(n)) return nm.take(() => `${nm.pick([...PLANTS, ...LAND])} Cemetery`) ?? n;
+    if (/Mall|Galleria|Shopping|Town Center|Plaza/.test(n)) return nm.take(() => `Galeria ${nm.pick(["Nova", "Europa", "Victoria", "Centrum", "Solaris"])}`) ?? n;
+    if (/Hospital|Medical/.test(n)) return "University Hospital";
+    if (/University|College/.test(n)) return `University of ${name}`;
+    if (/Opera|Performing|Theat|Concert/.test(n)) return `${name} Opera`;
+    if (/Power|Generating|Energy/.test(n)) return `${name} Power Station`;
+    if (/Station$/.test(n)) return `${name} Main Station`;
+    if (/Airport|Airfield/.test(n) || /Field$/.test(n) && airfield(p)) return `${name} Airport`;
+    if (/Port|Harbor|Terminal|Marina|Dock/.test(n) && !/Fort|Newport/.test(n.replace(old, ""))) return n.replace(old, name).replace(/Harbor/g, "Harbour");
+    if (/Field|Stadium|Arena|Park|Coliseum|Center/.test(n)) return nm.take(() => nm.pick(["City Stadium", "Olympia Arena", "Municipal Arena"])) ?? n;
+    return n.replace(old, name);
+  };
+  const villages = new Map<object, string>();
+  const airfield = (p: PlaceLabel) => { const a = city.transport.airport?.site; return !!a && M.hypot(a[0][0] - p.x, a[0][1] - p.y) < 3000 && a.some((q) => M.hypot(q[0] - p.x, q[1] - p.y) < 1600); };
+  const water = new Map<string, string>();
+  const waters = (kind: string): string => {
+    let w = water.get(kind);
+    if (!w) water.set(kind, (w = kind === "River" || kind === "Creek" ? `River ${nm.pick(["Alba", "Vela", "Morava", "Lahn", "Sava", "Dora", "Isara", "Nida", "Warta", "Lys", "Aare", "Elda"])}`
+      : kind === "Lake" ? `Lake ${nm.pick(["Selene", "Marien", "Orta", "Balta", "Verena", "Mira"])}` : `${nm.pick(["Amber", "Northern", "St. Olaf's", "Silver"])} Bay`));
+    return w;
+  };
+  // The church on the market square is the cathedral, so it is named first.
+  const rank = (p: PlaceLabel) => (p.kind === "landmark" ? 1 + M.hypot(p.x - ot.centre[0], p.y - ot.centre[1]) / 1e6 : 0);
+  const order = base.places.map((p, i) => ({ p, i })).sort((a, b) => rank(a.p) - rank(b.p) || a.i - b.i);
+  const places = [...base.places];
+  for (const { p, i } of order) places[i] = { ...p, name: place(p), ...(p.kind === "downtown" ? { x: ot.centre[0], y: ot.centre[1] } : {}) };
+  if (d.business) places.push({ name: "Business District", kind: "district", x: d.business.x, y: d.business.y, sizeM: 450 });
+  const hall = city.buildings.find((b) => b.kind === "townhall");
+  if (hall) places.push({ name: "Town Hall", kind: "landmark", x: ot.centre[0], y: ot.centre[1], sizeM: 40 });
+  (city.squares ?? []).forEach((s, i) => {
+    if (s.kind === "market") return;
+    const c = s.kind === "village" ? d.centres.slice(1).find((q) => M.hypot(q.x - s.centre[0], q.y - s.centre[1]) < 320) : undefined;
+    const v = c && villages.get(c);
+    s.name = v ? `${v} Market` : nm.take(() => `${nm.pick(["Cathedral", "Castle", "Flower", "Corn", "Theatre", "Fountain", "Old Mint", "Abbey", "Poets'", "Grain", "Fish", "Wool"])} Square`) ?? `Square ${i}`;
+    places.push({ name: s.name, kind: "landmark", x: s.centre[0], y: s.centre[1], sizeM: 45 });
+  });
+  return {
+    ...base, city: name, streets, places,
+    waterLines: base.waterLines.map((w) => ({ ...w, name: waters("River") })),
+    ...(base.waterfront ? { waterfront: { promenades: base.waterfront.promenades.map((_, i) => (i ? `Promenade ${i + 1}` : "Promenade")), beaches: base.waterfront.beaches.map((_, i) => (i ? `Beach ${i + 1}` : "City Beach")), ...(base.waterfront.marina ? { marina: `${name} Marina` } : {}) } } : {}),
+  };
+}

@@ -24,6 +24,8 @@ export function homeCapacity(b: Pick<Building, "kind" | "zone" | "footprintM2">,
     case "house":
     case "farm": return Math.max(4, Math.min(HOUSE_MAX_RESIDENTS, area / 40));
     case "townhouse": return area / 30;
+    case "rowhouse": return Math.min(6, area / 30);
+    case "tenement":
     case "apartment":
     case "mixed":
     case "office": return (area * (RESIDENTIAL_SHARE[b.zone] ?? 0)) / 25;

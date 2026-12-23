@@ -16,6 +16,8 @@ import type { Campus } from "./special/campus";
 import type { GolfCourse } from "./special/golf";
 import type { Waterfront } from "./special/waterfront";
 import type { Forest } from "./special/forest";
+import type { Roundabout } from "./euro/roundabouts";
+import type { Square } from "./euro/squares";
 import type { Buses } from "./special/buses";
 
 /** World coordinates are metres. x grows east, y grows north, origin at the south-west corner. */
@@ -55,6 +57,12 @@ export interface City {
   forest: Forest;
   /** Bus routes and stops (none in small towns). */
   buses: Buses;
+  /** European cities: junctions laid out as roundabouts. */
+  roundabouts?: Roundabout[];
+  /** European cities: tram lines and stops, planned like the bus routes. */
+  trams?: Buses;
+  /** European cities: the civic squares. */
+  squares?: Square[];
   /** Names of the city, its streets, neighbourhoods, parks, water and landmarks. */
   names: CityNames;
 }

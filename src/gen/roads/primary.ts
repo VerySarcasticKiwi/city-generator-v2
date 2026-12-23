@@ -35,7 +35,7 @@ export const CORE_DENSITY = 1500;
 /** Longest water crossing an arterial will bridge, metres. */
 export const MAX_BRIDGE_M = 600;
 
-interface Ctx {
+export interface Ctx {
   t: Terrain;
   d: DensityField;
   W: number;
@@ -45,6 +45,8 @@ interface Ctx {
   ot: OldTown | null;
   /** Where two highways cross: kept clear of arterials for the cloverleaf built there later. */
   hubs: Pt[];
+  /** Ground highways are not laid on, instead of the old town (European cities: the whole city). */
+  keepOff?: (x: number, y: number) => boolean;
 }
 
 export function buildPrimaryRoads(t: Terrain, d: DensityField, bounds: Bounds, params: CityParams, rng: Rng, ot: OldTown | null = null): RoadGraph {
@@ -183,12 +185,13 @@ const MIN_CROSSING_DEG = 55;
 
 /** Routes a highway from `from` to `to` by way of `via`, then smooths and eases it into a freeway
  * alignment, resampled to the step it is laid at. */
-function alignHighway(ctx: Ctx, from: Pt, to: Pt, via: Pt): Pt[] {
+export function alignHighway(ctx: Ctx, from: Pt, to: Pt, via: Pt): Pt[] {
   const { W, H, d } = ctx;
     const ot = ctx.ot;
+    const keepOff = ctx.keepOff ?? (ot ? (x: number, y: number) => insideOldTown(ot, x, y) : undefined);
     const opts = {
       cellM: 40, maxGrade: ROAD_SPECS.highway.maxGrade * 0.8, waterCost: 8, densityAvoid: 1.5,
-      avoid: ot ? (x: number, y: number) => insideOldTown(ot, x, y) : undefined, avoidCost: 40,
+      avoid: keepOff, avoidCost: 40,
     };
     const path = [...route(ctx.t, d, from, via, W, H, opts), ...route(ctx.t, d, via, to, W, H, opts).slice(1)];
     // Highways are designed with long, gentle curves (design speed 100 km/h needs radii of ~400 m+),
@@ -221,7 +224,7 @@ function alignHighway(ctx: Ctx, from: Pt, to: Pt, via: Pt): Pt[] {
     };
     const legs = (q: Pt, k: number, cur: Pt[]) => Math.max(relief(cur[k - 1], q), relief(q, cur[k + 1]));
     const okEase = (q: Pt, k: number, cur: Pt[]) =>
-      q.x > 0 && q.y > 0 && q.x < W && q.y < H && !(ot && insideOldTown(ot, q.x, q.y)) &&
+      q.x > 0 && q.y > 0 && q.x < W && q.y < H && !keepOff?.(q.x, q.y) &&
       grade(q, cur[k - 1]) <= Math.max(easeGrade, grade(cur[k], cur[k - 1])) &&
       grade(q, cur[k + 1]) <= Math.max(easeGrade, grade(cur[k], cur[k + 1])) &&
       legs(q, k, cur) <= Math.max(HIGHWAY_EASE_RELIEF_M, legs(cur[k], k, cur));
@@ -317,7 +320,7 @@ const SNAP_M_ON_ROAD = 15;
 
 /** Steers a road outward, choosing at each step the heading with the gentlest grade that stays
  * close to the intended direction. */
-function walkAgent(ctx: Ctx, from: Pt, heading: number, steps: number): Pt[] {
+export function walkAgent(ctx: Ctx, from: Pt, heading: number, steps: number): Pt[] {
   const pts = [from];
   let h = heading, p = from;
   const drift = new Noise2D(ctx.rng);
@@ -360,7 +363,7 @@ interface GrowOptions {
 /** Walks a candidate polyline and keeps the stretches that pass local constraints:
  * inside the map, dense enough, passable grade (deflecting sideways if needed) and either on land
  * or a worthwhile bridge. Each kept run of 400 m or more becomes road. */
-function growAlong(ctx: Ctx, cand: Pt[], o: GrowOptions): void {
+export function growAlong(ctx: Ctx, cand: Pt[], o: GrowOptions): void {
   const { t, d, W, H } = ctx;
   // Terrain between consecutive nodes must already be within the arterial grade, so the road can
   // follow the ground without deep cuts.
@@ -429,7 +432,7 @@ function addRun(ctx: Ctx, run: { p: Pt; bridge: boolean }[]): void {
   }
 }
 
-function addPolyline(ctx: Ctx, pts: Pt[], cls: RoadClass): void {
+export function addPolyline(ctx: Ctx, pts: Pt[], cls: RoadClass): void {
   for (let k = 0; k < pts.length - 1; k++) {
     const a = pts[k], b = pts[k + 1];
     ctx.g.addSegment(a, b, cls, segmentWet(ctx.t, a, b));
@@ -440,7 +443,7 @@ function addPolyline(ctx: Ctx, pts: Pt[], cls: RoadClass): void {
 
 /** Arterials stop at the old town: they are cut at its walls, a ring road is laid on the line of
  * the walls, and cut ends nearby are joined to the ring (the old gates). */
-function ringOldTown(ctx: Ctx, ot: OldTown): void {
+export function ringOldTown(ctx: Ctx, ot: OldTown): void {
   const g0 = ctx.g;
   const inside = (n: number) => insideOldTown(ot, g0.nodes[n].x, g0.nodes[n].y);
   ctx.g = filterEdges(g0, (k) => g0.edges[k].cls === "highway" || (!inside(g0.edges[k].a) && !inside(g0.edges[k].b)));
@@ -476,7 +479,7 @@ function ringOldTown(ctx: Ctx, ot: OldTown): void {
 /* ---------------- Connectivity ---------------- */
 
 /** Makes sure every centre has a road node on it, joined to the network by a routed arterial. */
-function connectCentres(ctx: Ctx): RoadGraph {
+export function connectCentres(ctx: Ctx): RoadGraph {
   const { g, d, t } = ctx;
   for (const c of d.centres) {
     if (ctx.ot && insideOldTown(ctx.ot, c.x, c.y)) continue;
@@ -532,11 +535,11 @@ export function dropAlongHighways(g: RoadGraph): RoadGraph {
 
 /** Longest run of an arterial over water, m: 550 in a town of 10,000 or more, less in a smaller
  * one, which could not pay for it. A longer run also tends to follow the river, not cross it. */
-const longBridge = (population: number): number => Math.min(550, 150 + 4 * Math.sqrt(population));
+export const longBridge = (population: number): number => Math.min(550, 150 + 4 * Math.sqrt(population));
 
 /** Takes out arterials that run along a river or a shore on an endless bridge, where hardly
  * anything depends on them. */
-function dropLongBridges(g: RoadGraph, centres: Pt[], limitM: number): RoadGraph {
+export function dropLongBridges(g: RoadGraph, centres: Pt[], limitM: number): RoadGraph {
   const over = (k: number) => g.edges[k].bridge && g.edges[k].cls === "arterial";
   const seen = new Set<number>();
   let out = g;
@@ -567,7 +570,7 @@ function dropLongBridges(g: RoadGraph, centres: Pt[], limitM: number): RoadGraph
 }
 
 /** Drops stray fragments that never joined the main network. */
-function keepMainComponent(g: RoadGraph, ctx: Ctx): RoadGraph {
+export function keepMainComponent(g: RoadGraph, ctx: Ctx): RoadGraph {
   return keepComponentNear(g, ctx.d.centres[0]);
 }
 
@@ -820,7 +823,7 @@ function chaikin(p: Pt[], passes: number): Pt[] {
 
 /** Laplacian smoothing with fixed endpoints: each point moves halfway toward its neighbours' midpoint,
  * unless the move fails `ok` (for example, it would push a road off the shore into the water). */
-function relaxCurve(p: Pt[], iterations: number, ok: (q: Pt, k: number, cur: Pt[]) => boolean): Pt[] {
+export function relaxCurve(p: Pt[], iterations: number, ok: (q: Pt, k: number, cur: Pt[]) => boolean): Pt[] {
   let cur = p.map((q) => ({ ...q }));
   for (let n = 0; n < iterations; n++) {
     const next = cur.map((q) => ({ ...q }));
@@ -838,7 +841,7 @@ function relaxCurve(p: Pt[], iterations: number, ok: (q: Pt, k: number, cur: Pt[
 
 /** The two points where a line through p with direction dir leaves the W × H box. */
 /** Open water at p: sea or lake there and all round within `r`. Rivers are crossed, not avoided. */
-function openWaterNear(t: Terrain, p: Pt, r: number): boolean {
+export function openWaterNear(t: Terrain, p: Pt, r: number): boolean {
   for (const [dx, dy] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r], [r * 0.7, r * 0.7], [-r * 0.7, r * 0.7], [r * 0.7, -r * 0.7], [-r * 0.7, -r * 0.7]]) {
     const w = t.water[cellIndex(t, p.x + dx, p.y + dy)];
     if (w === WATER.sea || w === WATER.lake) return true;
@@ -870,7 +873,7 @@ export function landEnd(t: Terrain, e: Pt, other: Pt, W: number, H: number): Pt 
   return e;
 }
 
-function lineThroughBox(p: Pt, dir: Pt, W: number, H: number): [Pt, Pt] {
+export function lineThroughBox(p: Pt, dir: Pt, W: number, H: number): [Pt, Pt] {
   const ts: number[] = [];
   if (Math.abs(dir.x) > 1e-9) ts.push(-p.x / dir.x, (W - p.x) / dir.x);
   if (Math.abs(dir.y) > 1e-9) ts.push(-p.y / dir.y, (H - p.y) / dir.y);

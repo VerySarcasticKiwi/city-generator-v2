@@ -1,4 +1,4 @@
-import { NUMERIC_PARAMS, STYLE_OPTIONS, WATER_OPTIONS, MAX_SEED, naturalMaxFloors, normalizeParams, type CityParams, type LandmarkId } from "../params";
+import { EURO_PARAMS, NUMERIC_PARAMS, STYLE_OPTIONS, WATER_OPTIONS, MAX_SEED, naturalMaxFloors, normalizeParams, withStyle, type CityParams, type CityStyle, type EuroParams, type LandmarkId } from "../params";
 import { LANDMARKS, landmarkFits } from "../landmarkList";
 
 /** Builds the parameter form with native, keyboard-operable controls. */
@@ -65,7 +65,12 @@ export function buildParamForm(form: HTMLFormElement, initial: CityParams, onCha
   const style = document.createElement("select");
   for (const o of STYLE_OPTIONS) style.add(new Option(o.label, o.value));
   field("param-style", "Town style", style);
-  style.addEventListener("change", update);
+  // A style brings its own typical settings for whatever the user has not changed.
+  style.addEventListener("change", () => {
+    current = withStyle(current, style.value as CityStyle);
+    render();
+    onChange(current);
+  });
 
   // Water
   const water = document.createElement("select");
@@ -91,6 +96,25 @@ export function buildParamForm(form: HTMLFormElement, initial: CityParams, onCha
     field(`param-${def.key}`, def.label, input, output);
     input.addEventListener("input", update);
     sliders.set(def.key, { input, output, format: def.format });
+  }
+
+  // Settings only European cities have, shown with that style.
+  section("sec-euro", "European city");
+  const euroSection = body.parentElement!;
+  const euroSliders = new Map<keyof EuroParams, { input: HTMLInputElement; output: HTMLOutputElement; format: (v: number) => string }>();
+  for (const def of EURO_PARAMS) {
+    const input = document.createElement("input");
+    input.type = "range";
+    input.min = String(def.min);
+    input.max = String(def.max);
+    input.step = String(def.step);
+    input.title = def.note;
+    const output = document.createElement("output");
+    output.className = "value";
+    output.htmlFor.add(`param-euro-${def.key}`);
+    field(`param-euro-${def.key}`, def.label, input, output);
+    input.addEventListener("input", update);
+    euroSliders.set(def.key, { input, output, format: def.format });
   }
 
   // Landmark checklist: checked means "build it if the town is big enough and there is room".
@@ -169,6 +193,17 @@ export function buildParamForm(form: HTMLFormElement, initial: CityParams, onCha
       const lo = Number(s.input.min), hi = Number(s.input.max);
       s.input.style.setProperty("--fill", `${((v - lo) / (hi - lo)) * 100}%`);
     }
+    const euro = current.euro;
+    euroSection.hidden = !euro;
+    // European cities are not laid out on a grid.
+    sliders.get("gridRegularity")!.input.closest<HTMLElement>(".field")!.hidden = !!euro;
+    if (euro) for (const [key, s] of euroSliders) {
+      const v = euro[key], lo = Number(s.input.min), hi = Number(s.input.max);
+      s.input.value = String(v);
+      s.output.value = s.format(v);
+      s.input.setAttribute("aria-valuetext", s.format(v));
+      s.input.style.setProperty("--fill", `${((v - lo) / (hi - lo)) * 100}%`);
+    }
     let on = 0, possible = 0;
     for (const e of LANDMARKS) {
       const c = checks.get(e.id)!;
@@ -194,6 +229,11 @@ export function buildParamForm(form: HTMLFormElement, initial: CityParams, onCha
   function update() {
     const raw: Partial<CityParams> = { ...current, seed: Number(seed.value), water: water.value as CityParams["water"], style: style.value as CityParams["style"] };
     for (const [key, s] of sliders) (raw[key] as number) = Number(s.input.value);
+    if (current.euro) {
+      const euro = { ...current.euro };
+      for (const [key, s] of euroSliders) euro[key] = Number(s.input.value);
+      raw.euro = euro;
+    }
     raw.skip = [...checks].filter(([, c]) => !c.input.checked).map(([id]) => id);
     current = normalizeParams(raw);
     render();

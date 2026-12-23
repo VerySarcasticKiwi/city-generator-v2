@@ -169,6 +169,10 @@ async function generate() {
       map.setView({ cx: v.cx, cy: v.cy, mpp: v.mpp, tilt: v.tilt, bearing: v.bearing });
     }
     history.replaceState(null, "", shareUrl());
+    // Trams and bike lanes are only in European cities.
+    const euroOption = overlaySelect.querySelector<HTMLOptionElement>('option[value="euro"]')!;
+    euroOption.hidden = euroOption.disabled = !city.params.euro;
+    if (!city.params.euro && overlaySelect.value === "euro") overlaySelect.value = "none";
     applyOverlay();
     const built = city.density.centres.length, asked = city.params.centres;
     progressLabel.textContent = `Generated in ${(elapsedMs / 1000).toFixed(2)} s: ${cityName}` + (built < asked ? `. This city has room for ${built === 1 ? "one centre" : `${built} centres`}, not ${asked}.` : "");

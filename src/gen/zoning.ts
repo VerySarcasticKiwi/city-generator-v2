@@ -57,6 +57,12 @@ export const ZONE_LABELS: Record<ZoneId, string> = {
   11: "University",
 };
 
+/** What the districts of a European city are called, where not the same. */
+const EURO_ZONE_LABELS: Partial<Record<ZoneId, string>> = {
+  1: "Business district", 2: "Shops below, homes above", 3: "Apartment blocks", 4: "Terraced houses", 5: "Detached houses", 6: "Retail park", 7: "Works & warehouses", 9: "Countryside",
+};
+export const zoneLabel = (z: ZoneId, euro = false): string => (euro && EURO_ZONE_LABELS[z]) || ZONE_LABELS[z];
+
 export interface Zoning {
   zone: Uint8Array;
   /** Built-up area in km² (every zone except rural and water). */
@@ -267,7 +273,7 @@ export function buildZoning(
 }
 
 /** Replaces each changeable cell by the most common changeable zone in its (2r+1)² window. */
-function majorityFilter(zone: Uint8Array, cols: number, rows: number, r: number, fixed: (z: number) => boolean): void {
+export function majorityFilter(zone: Uint8Array, cols: number, rows: number, r: number, fixed: (z: number) => boolean): void {
   const src = zone.slice();
   const counts = new Uint16Array(16);
   for (let j = 0; j < rows; j++) {
