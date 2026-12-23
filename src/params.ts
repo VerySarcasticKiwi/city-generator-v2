@@ -96,43 +96,74 @@ export interface NumericParamDef {
   step: number;
   /** Formats the value for display. */
   format: (v: number) => string;
+  /** What the slider does, for its info button. */
+  note: string;
+  /** The same for a European city, where it works differently. */
+  euroNote?: string;
 }
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
 export const NUMERIC_PARAMS: readonly NumericParamDef[] = [
-  { key: "population", label: "Population", min: 1_000, max: 100_000, step: 1_000, format: (v) => v.toLocaleString("en-US") },
-  { key: "areaKm2", label: "Area", min: 1, max: 70, step: 1, format: (v) => `${v} km²` },
-  { key: "densityFalloff", label: "Density falloff", min: 0, max: 1, step: 0.05, format: pct },
-  { key: "centres", label: "City centres", min: 1, max: 4, step: 1, format: String },
-  { key: "terrainRoughness", label: "Terrain roughness", min: 0, max: 1, step: 0.05, format: pct },
-  { key: "gridRegularity", label: "Grid regularity", min: 0, max: 1, step: 0.05, format: pct },
-  { key: "sprawl", label: "Suburban sprawl", min: 0, max: 1, step: 0.05, format: pct },
-  { key: "greenShare", label: "Green space", min: 0, max: 0.4, step: 0.01, format: pct },
-  { key: "industrialShare", label: "Industrial", min: 0, max: 0.3, step: 0.01, format: pct },
-  { key: "maxFloors", label: "Max building height", min: 2, max: 60, step: 1, format: (v) => `${v} floors` },
+  { key: "population", label: "Population", min: 1_000, max: 100_000, step: 1_000, format: (v) => v.toLocaleString("en-US"),
+    note: "How many people live in the city. More people bring more homes, taller buildings and more landmarks." },
+  { key: "areaKm2", label: "Area", min: 1, max: 70, step: 1, format: (v) => `${v} km²`,
+    note: "The size of the map. More land for the same people gives a looser town with more countryside round it. It never gets smaller than the people need." },
+  { key: "densityFalloff", label: "Density falloff", min: 0, max: 1, step: 0.05, format: pct,
+    note: "How quickly the town thins out away from its centre. Low spreads people evenly, high packs them in the middle.",
+    euroNote: "How much denser the centre is than the rest. Low is nearly even all the way out, high crowds people in the middle." },
+  { key: "centres", label: "City centres", min: 1, max: 4, step: 1, format: String,
+    note: "Extra centres are small downtowns of their own, with shops and taller blocks. The town needs 5,000 people for each extra one.",
+    euroNote: "The first is the old town. The others are former villages the city has grown over, with their own shops. The city needs 5,000 people for each extra one." },
+  { key: "terrainRoughness", label: "Terrain roughness", min: 0, max: 1, step: 0.05, format: pct,
+    note: "How hilly the land is. 0% is almost flat, 100% has hills of up to about 150 m. Fewer homes are built on steep ground." },
+  { key: "gridRegularity", label: "Grid regularity", min: 0, max: 1, step: 0.05, format: pct,
+    note: "Low gives winding streets, high gives straight ones at right angles. Below 35% the main roads fan out from the centre instead of forming a grid." },
+  { key: "sprawl", label: "Suburban sprawl", min: 0, max: 1, step: 0.05, format: pct,
+    note: "How far thinly built suburbs reach. Low keeps the town compact, high turns more of the land round it into housing.",
+    euroNote: "Low gives a compact city with many apartment blocks. High spreads it over more land, with more houses and gardens." },
+  { key: "greenShare", label: "Green space", min: 0, max: 0.4, step: 0.01, format: pct,
+    note: "Share of the built-up area kept for parks, mostly by water and on slopes. In a crowded town homes come first.",
+    euroNote: "Share of the city kept for parks, the green belt round the old town included." },
+  { key: "industrialShare", label: "Industrial", min: 0, max: 0.3, step: 0.01, format: pct,
+    note: "Share of the built-up area for factories and warehouses. They keep away from downtown and prefer highways and railways.",
+    euroNote: "Share of the city for factories and warehouses, at the edge of town and mostly near the railway or motorway." },
+  { key: "maxFloors", label: "Max building height", min: 2, max: 60, step: 1, format: (v) => `${v} floors`,
+    note: "The tallest building allowed. Small towns stay lower on their own: about 6 floors at 5,000 people and 31 at 50,000.",
+    euroNote: "The tallest building allowed anywhere. The towers stand in the business district, and the old town has a lower limit of its own." },
 ];
 
-export interface EuroParamDef extends Omit<NumericParamDef, "key"> {
+export interface EuroParamDef extends Omit<NumericParamDef, "key" | "euroNote"> {
   key: keyof EuroParams;
-  /** Tooltip. */
-  note: string;
 }
 
 export const EURO_PARAMS: readonly EuroParamDef[] = [
-  { key: "oldTown", label: "Old town size", min: 0, max: 1, step: 0.05, format: pct, note: "How large the historic core is for a town of this population." },
-  { key: "coreFloors", label: "Old town height limit", min: 3, max: 8, step: 1, format: (v) => `${v} floors`, note: "Nothing but church and town hall towers rises above this. Blocks round the old town may be two floors higher." },
-  { key: "greenBelt", label: "Green belt", min: 0, max: 1, step: 0.05, format: pct, note: "A park on the line of the old walls, as in Krak\u00f3w or Vienna." },
-  { key: "squares", label: "Civic squares", min: 1, max: 8, step: 1, format: String, note: "The market square, then one for each extra centre, then smaller squares in the old town." },
-  { key: "business", label: "Business district", min: 0, max: 1, step: 0.05, format: (v) => (v === 0 ? "None" : pct(v)), note: "Where the high-rises stand, outside the historic centre." },
-  { key: "mixedUse", label: "Shops below, homes above", min: 0, max: 1, step: 0.05, format: pct, note: "How far mixed-use blocks spread out from the centre." },
-  { key: "rings", label: "Ring roads", min: 1, max: 3, step: 1, format: String, note: "The first runs round the old town." },
-  { key: "roundabouts", label: "Roundabouts", min: 0, max: 1, step: 0.05, format: pct, note: "Share of suitable main-road junctions." },
-  { key: "trams", label: "Tram lines", min: 0, max: 6, step: 1, format: String, note: "Lines run from edge to edge past the old town." },
-  { key: "bikeLanes", label: "Protected bike lanes", min: 0, max: 1, step: 0.05, format: pct, note: "Share of main roads." },
-  { key: "pedestrian", label: "Pedestrian streets", min: 0, max: 1, step: 0.05, format: pct, note: "Share of the old town's lanes closed to cars." },
-  { key: "villages", label: "Villages around", min: 0, max: 10, step: 1, format: String, note: "Along the roads out of town, as many as there is room for." },
-  { key: "woods", label: "Woodland", min: 0, max: 1, step: 0.05, format: pct, note: "Share of the countryside; the rest is fields, meadows and orchards." },
+  { key: "oldTown", label: "Old town size", min: 0, max: 1, step: 0.05, format: pct,
+    note: "How large the historic core is, compared with what is usual for a city of this population." },
+  { key: "coreFloors", label: "Old town height limit", min: 3, max: 8, step: 1, format: (v) => `${v} floors`,
+    note: "The tallest a building in the old town may be. Only church and town hall towers rise above it. Streets close to the old town may go two floors higher." },
+  { key: "greenBelt", label: "Green belt", min: 0, max: 1, step: 0.05, format: pct,
+    note: "Width of the ring of park on the line of the old town walls, as in Kraków or Vienna. 0% leaves it out, 100% makes it about 90 m wide." },
+  { key: "squares", label: "Civic squares", min: 1, max: 8, step: 1, format: String,
+    note: "Paved squares with cafe tables, trees and stalls. First the market square, then one for each extra centre, then small ones in the old town where they fit." },
+  { key: "business", label: "Business district", min: 0, max: 1, step: 0.05, format: (v) => (v === 0 ? "None" : pct(v)),
+    note: "Size of the modern district with the high-rises, outside the historic centre. The city needs 15,000 people to have one." },
+  { key: "mixedUse", label: "Shops below, homes above", min: 0, max: 1, step: 0.05, format: pct,
+    note: "How much of the city has shops and cafes at street level with homes above. Higher values spread them out from the centre along the main streets." },
+  { key: "rings", label: "Ring roads", min: 1, max: 3, step: 1, format: String,
+    note: "Roads that circle the city. The first runs round the old town, the others farther out." },
+  { key: "roundabouts", label: "Roundabouts", min: 0, max: 1, step: 0.05, format: pct,
+    note: "Share of the main-road junctions with room for a roundabout that get one. A few small ones appear on side streets too." },
+  { key: "trams", label: "Tram lines", min: 0, max: 6, step: 1, format: String,
+    note: "The most tram lines the city may have, running along main roads. It needs about 12,000 people for each line." },
+  { key: "bikeLanes", label: "Protected bike lanes", min: 0, max: 1, step: 0.05, format: pct,
+    note: "Share of the main roads that get bike lanes separated from traffic, starting near the centre." },
+  { key: "pedestrian", label: "Pedestrian streets", min: 0, max: 1, step: 0.05, format: pct,
+    note: "Share of the old town's lanes that are closed to cars, starting at the market square." },
+  { key: "villages", label: "Villages around", min: 0, max: 10, step: 1, format: String,
+    note: "The most villages in the countryside, along the roads out of town. There are fewer where there is no room for them." },
+  { key: "woods", label: "Woodland", min: 0, max: 1, step: 0.05, format: pct,
+    note: "Share of the countryside covered by woods. The rest is fields, meadows and orchards." },
 ];
 
 export const DEFAULT_EURO: EuroParams = {

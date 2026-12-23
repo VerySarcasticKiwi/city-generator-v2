@@ -396,6 +396,30 @@ try {
   await page.selectOption(styleSelect, "euro-city");
   await regenerate();
   const european = await styleShown();
+
+  // Every slider has an info button whose pop-up explains it, by mouse and by keyboard.
+  const tipShown = () => page.evaluate(() => {
+    const t = document.querySelector("#info-tip"), r = t?.getBoundingClientRect();
+    return t && !t.hidden ? { text: t.textContent, inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight } : null;
+  });
+  await page.evaluate(() => document.querySelectorAll("#params details").forEach((d) => { d.open = true; }));
+  const sliderIds = await page.evaluate(() => [...document.querySelectorAll("#params input[type=range]")].filter((i) => i.checkVisibility()).map((i) => i.id));
+  const tips = new Set(), badTips = [];
+  for (const id of sliderIds) {
+    const icon = page.locator(`.field:has(#${id}) .info`);
+    await icon.scrollIntoViewIfNeeded();
+    await icon.hover();
+    const t = await tipShown();
+    if (!t?.inside || t.text.length < 40) badTips.push({ id, t }); else tips.add(t.text);
+  }
+  await page.locator("#param-population").focus();
+  await page.keyboard.press("Shift+Tab");
+  const byKey = await tipShown();
+  await page.keyboard.press("Escape");
+  const afterEsc = await tipShown();
+  if (badTips.length || tips.size !== sliderIds.length || sliderIds.length < 20 || !byKey || afterEsc) fail(`slider info: ${JSON.stringify({ sliders: sliderIds.length, tips: tips.size, badTips, byKey, afterEsc })}`);
+  else ok(`all ${sliderIds.length} sliders explain themselves on hover and on keyboard focus`);
+
   await page.selectOption("#overlay", "euro");
   const euroLegend = await page.evaluate(() => document.querySelector("#legend").textContent);
   await page.selectOption("#overlay", "none");
