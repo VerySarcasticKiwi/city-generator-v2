@@ -8,7 +8,7 @@ import { Rng } from "./rng";
 import type { Bounds, City, GenerateOptions, ProgressEvent } from "./types";
 import { baseHeights, gridFor } from "./terrain";
 import { shapeWater } from "./water";
-import { buildDensity } from "./density";
+import { buildDensity, slopes } from "./density";
 import { buildPrimaryRoads, runArterialsOut } from "./roads/primary";
 import { buildZoning } from "./zoning";
 import { buildLocalStreets } from "./roads/local";
@@ -30,7 +30,6 @@ import { WATER } from "./terrain";
 import { ZONE } from "./zoning";
 import { cellIndex, heightAt, isWater } from "./roads/field";
 import { ROAD_SPECS } from "./roads/classes";
-import { isLimitedAccess } from "./roads/interchanges";
 import { barrierTest, buildTransport, clearanceLines, nearLinesTest } from "./special/transport";
 import { frontageLines } from "./special/rail";
 import { nameCity } from "./names";
@@ -43,7 +42,9 @@ import { cemeteryTrees, siteCemeteries } from "./special/cemetery";
 import { distanceTransform, rasterizeRings } from "./raster";
 import { M } from "./dmath";
 import { buildEuroDensity, farOut, planEuroOldTown, withinWalls } from "./euro/site";
-import { buildEuroRoads, layGates } from "./euro/network";
+import { addVillages, buildEuroRoads, layGates } from "./euro/network";
+import { siteFarms } from "./euro/farms";
+import { layCountryside, withFieldTrees } from "./euro/countryside";
 import { buildEuroZoning } from "./euro/zoning";
 import { buildEuroBuildings, euroLotRule } from "./euro/buildings";
 import { siteSquares, townHall } from "./euro/squares";
@@ -151,6 +152,7 @@ export const STAGES: readonly Stage[] = [
       ctx.scratch.primary = roads;
       c.roads = { nodes: roads.nodes, edges: roads.edges };
       c.transport = transport;
+      if (isEuro(ctx.params)) addVillages(c.terrain!, c.density!, c.bounds!, roads, ctx.params, ctx.params.euro.villages, [transport.airport?.site, transport.port?.site].filter((r): r is Ring => !!r), ctx.rng("euro-villages"));
     },
   },
   {
@@ -292,7 +294,7 @@ export const STAGES: readonly Stage[] = [
       const euro = isEuro(ctx.params) ? withinWalls(ot!) : null;
       const ruleAt = euro ? euroLotRule(c.density!, ot!) : (zone: number, x: number, y: number) =>
         ot && (zone === ZONE.mixed || zone === ZONE.cbd) && insideOldTown(ot, x, y) ? OLD_TOWN_LOT : PARCEL_RULES[zone];
-      c.parcels = buildParcels(c.blocks, zoneAt, ctx.rng("parcels"), ruleAt, (x, y) => t.water[cellIndex(t, x, y)] !== WATER.land).filter((p) => !(c.blocks![p.block].edge && outside.has(p.zone)));
+      c.parcels = buildParcels(c.blocks, zoneAt, ctx.rng("parcels"), ruleAt, (x, y) => t.water[cellIndex(t, x, y)] !== WATER.land).filter((p) => !(c.blocks![p.block].edge && outside.has(p.zone)) && !(euro && p.zone === ZONE.rural));
       // The middles of old-town blocks are shared gardens.
       const closedBlock = new Set<number>([ZONE.mixed, ZONE.resHigh, ZONE.resLow]);
       if (euro) c.parcels.push(...courtyards(c.blocks, c.parcels, (b) => { const p = ringCentroid(b.outer); return !b.edge && closedBlock.has(plain(p[0], p[1])); }));
@@ -339,6 +341,12 @@ export const STAGES: readonly Stage[] = [
       c.parcels = sites.parcels;
       c.landmarks = sites.landmarks;
       ctx.scratch.landmarkBuildings = sites.buildings;
+      if (euro) {
+        const used = heldTest([...held, ...c.parcels.map((p) => p.outer)]);
+        const farms = siteFarms(ctx.scratch.streets!, c.bounds!, (x, y) => farOut(c.density!, x, y) > 1.06 && !isWater(t, x, y) && !used(x, y), c.blocks, ctx.rng("euro-farms"));
+        c.blocks.push(...farms.map((f) => f.block));
+        c.parcels.push(...farms.map((f) => f.parcel));
+      }
     },
   },
   {
@@ -351,11 +359,8 @@ export const STAGES: readonly Stage[] = [
       const old = ot ? (x: number, y: number) => insideOldTown(ot, x, y) : undefined;
       const held = new Set((c.landmarks ?? []).map((l) => l.parcel));
       const euro = isEuro(ctx.params);
-      const { nodes, edges } = c.roads!;
-      const motorways = euro ? edges.filter((e) => isLimitedAccess(e.cls)) : [];
-      const byMotorway = (p: P2) => motorways.some((e) => distToSegment(p, [nodes[e.a].x, nodes[e.a].y], [nodes[e.b].x, nodes[e.b].y]) < 40);
       let houses = (euro
-        ? buildEuroBuildings(c.parcels!, c.terrain!, c.density!, ctx.params, ctx.rng("euro-buildings"), ot!, held, byMotorway)
+        ? buildEuroBuildings(c.parcels!, c.terrain!, c.density!, ctx.params, ctx.rng("euro-buildings"), ot!, held)
         : buildBuildings(c.parcels!, c.terrain!, c.density!, ctx.params, ctx.rng("buildings"), old, held))
         .filter((b) => !held.has(b.parcel));
       if (ot && allows(ctx.params, "churches")) houses = placeChurch(ot, c.roads!, houses, c.parcels!);
@@ -366,6 +371,9 @@ export const STAGES: readonly Stage[] = [
       // residence halls are part of the population, so the rest of the town holds that many fewer.
       settle(houses, ctx.params.population - (c.campus?.beds ?? 0));
       c.buildings = [...houses, ...(ctx.scratch.landmarkBuildings ?? []), ...(c.campus?.buildings ?? []), ...(c.golf?.buildings ?? []), ...transportBuildings(c.transport!), ...(euro ? townHall(ot!) : [])];
+      // A village the streets never reached is no village.
+      const v = c.density!.villages;
+      if (v) c.density!.villages = v.filter((q) => houses.filter((b) => b.residents > 0 && M.hypot(b.outer[0][0] - q.x, b.outer[0][1] - q.y) < q.radiusM).length >= 20);
     },
   },
   {
@@ -466,6 +474,17 @@ export const STAGES: readonly Stage[] = [
       for (const b of c.buildings!) mark(b.outer);
       for (const p of c.parks!.paths) for (let k = 0; k + 1 < p.length; k++) mark(strip(p[k], p[k + 1], 5));
       for (const wp of ctx.scratch.water ?? []) mark(...wp.rings);
+      if (isEuro(ctx.params)) {
+        const t = c.terrain!, d = c.density!, steep = slopes(t);
+        const land = layCountryside({
+          taken, cols, rows, w, h, roads: ctx.scratch.streets!, water: (ctx.scratch.water ?? []).map((v) => v.rings), woods: ctx.params.euro.woods,
+          farOut: (x, y) => farOut(d, x, y), slope: (x, y) => steep[cellIndex(t, x, y)],
+          toVillage: (x, y) => Math.min(Infinity, ...(d.villages ?? []).map((v) => M.hypot(v.x - x, v.y - y))),
+        }, ctx.rng("euro-countryside"));
+        c.fields = land.fields;
+        c.forest = withFieldTrees(growForest(land.noWood, cols, rows, w, h, ctx.rng("forest")), land.trees);
+        return;
+      }
       c.forest = growForest(taken, cols, rows, w, h, ctx.rng("forest"));
     },
   },

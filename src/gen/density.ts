@@ -19,6 +19,16 @@ export interface Centre {
   kind: "main" | "sub";
 }
 
+export interface Village {
+  x: number;
+  y: number;
+  /** Half its length along its main street, m. */
+  radiusM: number;
+  /** Direction of its main street, radians. */
+  angle: number;
+  people: number;
+}
+
 export interface DensityField {
   centres: Centre[];
   /** Residents per cell, same grid as the terrain. Sums to the population. */
@@ -30,6 +40,8 @@ export interface DensityField {
   /** European cities: how far the city reaches from its centre, m, in evenly spaced directions
    * counter-clockwise from east. */
   extent?: number[];
+  /** European cities: villages out in the countryside, along the roads out of town. */
+  villages?: Village[];
   /** European cities: the middle of the business district. */
   business?: { x: number; y: number };
 }

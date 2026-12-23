@@ -25,7 +25,7 @@ export type BuildingKind =
   // Old towns: terraced town houses and the church on the market square.
   | "townhouse" | "church"
   // European cities (euro/buildings.ts): houses of closed blocks, terraces, the town hall.
-  | "tenement" | "rowhouse" | "townhall"
+  | "tenement" | "rowhouse" | "townhall" | "barn"
   // Landmarks (special/landmarks.ts).
   | "mall" | "garage" | "stadium" | "arena" | "theatre"
   // University campus (special/campus.ts): academic halls, library and tower; residence halls.

@@ -28,7 +28,7 @@ const KEYS: [keyof CityParams, string][] = [
 /** Settings of European cities; only their links carry them. */
 const EURO_KEYS: [keyof EuroParams, string][] = [
   ["oldTown", "old"], ["coreFloors", "core"], ["greenBelt", "belt"], ["squares", "sq"], ["business", "biz"], ["mixedUse", "mix"],
-  ["rings", "rings"], ["roundabouts", "round"], ["trams", "trams"], ["bikeLanes", "bikes"], ["pedestrian", "ped"],
+  ["rings", "rings"], ["roundabouts", "round"], ["trams", "trams"], ["bikeLanes", "bikes"], ["pedestrian", "ped"], ["villages", "vill"], ["woods", "woods"],
 ];
 
 export interface SharedView {

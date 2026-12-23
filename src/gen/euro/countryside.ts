@@ -1,0 +1,254 @@
+/** The countryside round a European city: land that has been farmed for a thousand years.
+ *
+ * The open land is one patchwork of fields. It falls into tracts of some 25 hectares, each ploughed
+ * its own way, and those into long narrow fields under different crops. What is steep, poor or far
+ * from the villages is wood, with straight edges where it meets the fields. Near the houses lie
+ * meadows, orchards and allotment gardens. Hedges run along some of the field edges, and trees line
+ * the main roads out of town. */
+
+import { boundsOf, clipHalfPlane, distToSegment, ringArea, ringCentroid, type P2, type Ring } from "../geom";
+import { difference, type MultiPolygon } from "../clip";
+import { Noise2D } from "../noise";
+import { distanceTransform } from "../raster";
+import type { RoadGraph } from "../roads/graph";
+import { ROAD_SPECS } from "../roads/classes";
+import type { Rng } from "../rng";
+import { FOREST_CELL_M, FOREST_SPECIES, markPolygon, type Forest, type ForestTrees } from "../special/forest";
+import { M } from "../dmath";
+
+export type Crop = "wheat" | "barley" | "rapeseed" | "maize" | "beet" | "ploughed" | "meadow" | "pasture" | "orchard" | "allotment";
+
+export interface Field {
+  /** Outer ring, then holes. */
+  rings: Ring[];
+  crop: Crop;
+  /** Direction it is ploughed in, radians. */
+  angle: number;
+  areaM2: number;
+}
+
+/** Mean spacing of the tracts, m. */
+const TRACT_M = 500;
+/** Grass left between two fields, m on each side. */
+const BAULK_M = 1.1;
+/** Fields with less of their land open than this are left out (they are under the town). */
+const MIN_OPEN = 0.08;
+const CROPS: [Crop, number][] = [["wheat", 27], ["barley", 14], ["rapeseed", 10], ["maize", 14], ["beet", 10], ["ploughed", 9], ["meadow", 11], ["pasture", 5]];
+
+export interface CountryInput {
+  /** Cells of a FOREST_CELL_M grid in use for anything else. */
+  taken: Uint8Array;
+  cols: number;
+  rows: number;
+  w: number;
+  h: number;
+  roads: RoadGraph;
+  water: Ring[][];
+  /** How far out a place lies: 1 at the edge of the city. */
+  farOut: (x: number, y: number) => number;
+  /** Distance to the nearest village, m. */
+  toVillage: (x: number, y: number) => number;
+  slope: (x: number, y: number) => number;
+  /** Share of the countryside that is woodland. */
+  woods: number;
+}
+
+export interface Countryside {
+  fields: Field[];
+  /** `taken` with everything marked that is not to be wooded. */
+  noWood: Uint8Array;
+  /** Hedgerow, orchard and roadside trees. */
+  trees: ForestTrees;
+}
+
+export function layCountryside(o: CountryInput, rng: Rng): Countryside {
+  const { taken, cols, rows, w, h } = o, cell = FOREST_CELL_M;
+  const lie = new Noise2D(rng), wild = new Noise2D(rng);
+  type Plot = { ring: Ring; angle: number; u: number; v: number; tract: number };
+  const plots: Plot[] = [];
+
+  // Tracts: the land nearest to each of a loose grid of points.
+  const nx = Math.max(1, Math.round(w / TRACT_M)), ny = Math.max(1, Math.round(h / TRACT_M));
+  const seeds: P2[] = [];
+  for (let j = -1; j <= ny; j++) for (let i = -1; i <= nx; i++) seeds.push([((i + rng.range(0.1, 0.9)) * w) / nx, ((j + rng.range(0.1, 0.9)) * h) / ny]);
+  seeds.forEach((s, k) => {
+    const turn = rng.range(-0.35, 0.35), size = rng.range(9_000, 34_000), narrow = rng.range(2, 4.5);
+    let ring: Ring = [[0, 0], [w, 0], [w, h], [0, h]];
+    for (let m = 0; m < seeds.length && ring.length > 2; m++) {
+      const q = seeds[m];
+      if (m === k || M.hypot(q[0] - s[0], q[1] - s[1]) > 4 * TRACT_M) continue;
+      ring = clipHalfPlane(ring, [(s[0] + q[0]) / 2, (s[1] + q[1]) / 2], [s[0] - q[0], s[1] - q[1]]);
+    }
+    if (ring.length < 3) return;
+    const angle = Math.PI * lie.noise(s[0] / 2200, s[1] / 2200) + turn;
+    const ax: P2 = [M.cos(angle), M.sin(angle)], ay: P2 = [-ax[1], ax[0]];
+    const split = (r: Ring, target: number, depth: number): void => {
+      const area = Math.abs(ringArea(r));
+      if (area < 250) return;
+      if (area < target || depth > 12) { plots.push({ ring: r, angle, u: rng.next(), v: rng.next(), tract: k }); return; }
+      const along = r.map((p) => p[0] * ax[0] + p[1] * ax[1]), across = r.map((p) => p[0] * ay[0] + p[1] * ay[1]);
+      const a0 = Math.min(...along), a1 = Math.max(...along), c0 = Math.min(...across), c1 = Math.max(...across);
+      const t = rng.range(0.38, 0.62), lengthwise = (a1 - a0) < narrow * (c1 - c0);
+      const [d, at] = lengthwise ? [ay, c0 + t * (c1 - c0)] : [ax, a0 + t * (a1 - a0)];
+      const on: P2 = [d[0] * at, d[1] * at];
+      for (const n of [d, [-d[0], -d[1]] as P2]) { const half = clipHalfPlane(r, on, n); if (half.length > 2) split(half, target * rng.range(0.8, 1.25), depth + 1); }
+    };
+    split(ring, size, 0);
+  });
+
+  // What each has of open land.
+  const id = new Uint32Array(cols * rows), one = new Uint8Array(cols * rows);
+  const open = new Float64Array(plots.length), whole = new Float64Array(plots.length);
+  plots.forEach((p, k) => {
+    markPolygon(one, [p.ring], cols, rows);
+    const [x0, y0, x1, y1] = boundsOf(p.ring);
+    for (let j = Math.max(0, Math.floor(y0 / cell)); j <= Math.min(rows - 1, Math.floor(y1 / cell)); j++) for (let i = Math.max(0, Math.floor(x0 / cell)); i <= Math.min(cols - 1, Math.floor(x1 / cell)); i++) {
+      const c = j * cols + i;
+      if (!one[c]) continue;
+      one[c] = 0;
+      id[c] = k + 1;
+      whole[k]++;
+      if (!taken[c]) open[k]++;
+    }
+  });
+
+  // Woods where the land is steep, poor and far from the houses, whole fields at a time.
+  const mid = plots.map((p) => ringCentroid(p.ring));
+  const out = mid.map((p) => o.farOut(p[0], p[1]));
+  const score = plots.map((p, k) => {
+    const [x, y] = mid[k], near = o.toVillage(x, y);
+    if (out[k] < 1.08 || near < 380 || !open[k]) return -Infinity;
+    return 1.5 * wild.fbm(x / 1300, y / 1300, 2) + 5 * o.slope(x, y) + 0.35 * Math.min(1, out[k] - 1) + 0.25 * Math.min(1, near / 1500) + 0.1 * p.v;
+  });
+  const order = plots.map((_, k) => k).filter((k) => score[k] > -Infinity).sort((a, b) => score[b] - score[a] || a - b);
+  let total = 0;
+  for (const v of open) total += v;
+  const isWood = new Uint8Array(plots.length);
+  let left = o.woods * total;
+  for (const k of order) { if (left <= 0) break; isWood[k] = 1; left -= open[k]; }
+
+  const noWood = taken.slice();
+  for (let c = 0; c < noWood.length; c++) if (id[c] === 0 || !isWood[id[c] - 1]) noWood[c] = 1;
+
+  // Crops, meadows and gardens.
+  const fields: Field[] = [];
+  const tx: number[] = [], ty: number[] = [], tr: number[] = [], th: number[] = [], ts: number[] = [];
+  const clear = distanceTransform((c) => taken[c] === 1, cols, rows, cell);
+  const plant = (x: number, y: number, r: number, height: number, species: (typeof FOREST_SPECIES)[number], room: number) => {
+    if (x < 3 || y < 3 || x > w - 3 || y > h - 3) return;
+    const c = Math.min(rows - 1, Math.floor(y / cell)) * cols + Math.min(cols - 1, Math.floor(x / cell));
+    if (taken[c] || clear[c] < room || !noWood[c]) return;
+    tx.push(x); ty.push(y); tr.push(r); th.push(height); ts.push(FOREST_SPECIES.indexOf(species));
+  };
+  const add = (ring: Ring, crop: Crop, angle: number, wet: boolean) => {
+    const parts: MultiPolygon = wet ? difference([ring], o.water as MultiPolygon) : [[ring]];
+    for (const rings of parts) {
+      const areaM2 = Math.abs(ringArea(rings[0])) - rings.slice(1).reduce((s, r) => s + Math.abs(ringArea(r)), 0);
+      if (areaM2 > 40) fields.push({ rings, crop, angle, areaM2 });
+    }
+  };
+  const waterBoxes = o.water.map((r) => ({ r, box: boundsOf(r[0]) }));
+  plots.forEach((p, k) => {
+    if (isWood[k] || !whole[k] || open[k] / whole[k] < MIN_OPEN) return;
+    const [x0, y0, x1, y1] = boundsOf(p.ring), [mx, my] = mid[k];
+    const wet = waterBoxes.some(({ box: b }) => b[0] < x1 && b[2] > x0 && b[1] < y1 && b[3] > y0);
+    const ring = inset(p.ring, BAULK_M);
+    if (ring.length < 3) return;
+    const homes = Math.min(o.toVillage(mx, my), out[k] < 1.12 ? 0 : Infinity), built = 1 - open[k] / whole[k];
+    let crop: Crop;
+    if (homes < 330 && p.u < 0.13) crop = "allotment";
+    else if (homes < 420 && p.u < 0.24) crop = "orchard";
+    else if (built > 0.45 || (homes < 420 && p.u < 0.6)) crop = p.v < 0.6 ? "meadow" : "pasture";
+    else if (p.u > 0.975) crop = "orchard";
+    else {
+      let s = p.v * CROPS.reduce((a, c) => a + c[1], 0);
+      crop = CROPS.find((c) => (s -= c[1]) < 0)?.[0] ?? "wheat";
+    }
+    const ax: P2 = [M.cos(p.angle), M.sin(p.angle)], ay: P2 = [-ax[1], ax[0]];
+    if (crop === "allotment") for (const g of gardens(ring, ax, ay)) {
+      add(g, "allotment", p.angle, wet);
+      const c = ringCentroid(g);
+      if (rng.next() < 0.7) plant(c[0] + rng.range(-3, 3), c[1] + rng.range(-3, 3), rng.range(1.3, 2.3), rng.range(3, 5), "maple", 3);
+    } else add(ring, crop, p.angle, wet);
+    if (crop === "orchard") {
+      const s = ring.map((q) => q[0] * ax[0] + q[1] * ax[1]), t = ring.map((q) => q[0] * ay[0] + q[1] * ay[1]);
+      for (let a = Math.min(...s) + 4; a < Math.max(...s) - 3; a += 6.5) for (let b = Math.min(...t) + 4; b < Math.max(...t) - 3; b += 8) {
+        const q: P2 = [ax[0] * a + ay[0] * b, ax[1] * a + ay[1] * b];
+        if (within(q, ring, 2.5)) plant(q[0], q[1], rng.range(1.7, 2.2), rng.range(3.5, 4.5), "linden", 4);
+      }
+    }
+    // A hedge along one side or two, with here and there a tall tree in it.
+    p.ring.forEach((a, i) => {
+      const b = p.ring[(i + 1) % p.ring.length], l = M.hypot(b[0] - a[0], b[1] - a[1]);
+      if (rng.next() > (crop === "pasture" || crop === "meadow" ? 0.45 : 0.2)) return;
+      for (let s = rng.range(2, 6); s < l - 2; s += rng.range(4, 9)) {
+        const tall = rng.next() < 0.22;
+        plant(a[0] + ((b[0] - a[0]) * s) / l + rng.range(-0.8, 0.8), a[1] + ((b[1] - a[1]) * s) / l + rng.range(-0.8, 0.8),
+          tall ? rng.range(3.2, 4.6) : rng.range(1.6, 2.6), tall ? rng.range(9, 14) : rng.range(3, 6), tall ? "oak" : "birch", 4);
+      }
+    });
+  });
+
+  // Rows of trees along the main roads in open country.
+  for (const e of o.roads.edges) {
+    if (e.cls !== "arterial" || e.bridge) continue;
+    const a = o.roads.nodes[e.a], b = o.roads.nodes[e.b], l = M.hypot(b.x - a.x, b.y - a.y) || 1;
+    if (o.farOut((a.x + b.x) / 2, (a.y + b.y) / 2) < 1.03) continue;
+    const n: P2 = [-(b.y - a.y) / l, (b.x - a.x) / l], off = ROAD_SPECS.arterial.rightOfWayM / 2 + 6;
+    for (const side of [1, -1]) for (let s = 7; s < l; s += 15) if (rng.next() < 0.85) {
+      const x = a.x + ((b.x - a.x) * s) / l + n[0] * side * off, y = a.y + ((b.y - a.y) * s) / l + n[1] * side * off;
+      plant(x, y, rng.range(2.8, 3.8), rng.range(9, 13), "linden", 0);
+    }
+  }
+  return { fields, noWood, trees: { x: Float32Array.from(tx), y: Float32Array.from(ty), r: Float32Array.from(tr), h: Float32Array.from(th), species: Uint8Array.from(ts) } };
+}
+
+/** Woods with the trees of the fields added, so that they are all drawn alike. */
+export function withFieldTrees(f: Forest, more: ForestTrees): Forest {
+  const join = (a: Float32Array, b: Float32Array) => { const c = new Float32Array(a.length + b.length); c.set(a); c.set(b, a.length); return c; };
+  const species = new Uint8Array(f.trees.species.length + more.species.length);
+  species.set(f.trees.species);
+  species.set(more.species, f.trees.species.length);
+  return { ...f, trees: { x: join(f.trees.x, more.x), y: join(f.trees.y, more.y), r: join(f.trees.r, more.r), h: join(f.trees.h, more.h), species } };
+}
+
+/** A convex ring drawn in by m on every side. */
+function inset(r: Ring, m: number): Ring {
+  const ccw = ringArea(r) > 0;
+  let out = r;
+  for (let i = 0; i < r.length && out.length > 2; i++) {
+    const a = r[i], b = r[(i + 1) % r.length], l = M.hypot(b[0] - a[0], b[1] - a[1]);
+    if (l < 0.01) continue;
+    const n: P2 = ccw ? [-(b[1] - a[1]) / l, (b[0] - a[0]) / l] : [(b[1] - a[1]) / l, -(b[0] - a[0]) / l];
+    out = clipHalfPlane(out, [a[0] + n[0] * m, a[1] + n[1] * m], n);
+  }
+  return out;
+}
+
+/** Whether a point lies in a convex ring, at least m from its edge. */
+function within(p: P2, r: Ring, m: number): boolean {
+  let sign = 0;
+  for (let i = 0; i < r.length; i++) {
+    const a = r[i], b = r[(i + 1) % r.length];
+    const c = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+    if (sign && Math.sign(c) !== sign) return false;
+    sign = Math.sign(c) || sign;
+    if (distToSegment(p, a, b) < m) return false;
+  }
+  return true;
+}
+
+/** Allotment gardens: plots of about 12 × 24 m in double rows, with a path between the rows. */
+function gardens(r: Ring, ax: P2, ay: P2): Ring[] {
+  const s = r.map((q) => q[0] * ax[0] + q[1] * ax[1]), t = r.map((q) => q[0] * ay[0] + q[1] * ay[1]);
+  const out: Ring[] = [];
+  const s1 = Math.max(...s), t1 = Math.max(...t);
+  let row = 0;
+  for (let b = Math.min(...t); b < t1; b += row++ % 2 ? 27 : 24.6) for (let a = Math.min(...s); a < s1; a += 12.6) {
+    let g = r;
+    const at = (x: number, y: number): P2 => [ax[0] * x + ay[0] * y, ax[1] * x + ay[1] * y];
+    for (const [o, n] of [[at(a, b), ax], [at(a + 12, b), [-ax[0], -ax[1]]], [at(a, b), ay], [at(a, b + 24), [-ay[0], -ay[1]]]] as [P2, P2][]) if (g.length > 2) g = clipHalfPlane(g, o, n);
+    if (g.length > 2 && Math.abs(ringArea(g)) > 90) out.push(g);
+  }
+  return out;
+}

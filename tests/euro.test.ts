@@ -79,6 +79,18 @@ describe.each(cities)("European city: %s", (_, c) => {
     for (const tris of Object.values(g.tris)) expect((tris as number[]).every(Number.isFinite)).toBe(true);
   });
 
+  it("lies in farmland with villages and some woods, not in a forest", () => {
+    const { widthM: W, heightM: H } = c.bounds;
+    const fields = c.fields!.reduce((s, f) => s + f.areaM2, 0);
+    expect(fields).toBeGreaterThan(1.2 * c.forest.areaM2);
+    expect(c.forest.areaM2).toBeLessThan(0.25 * W * H);
+    for (const v of c.density.villages!) {
+      expect(farOut(c.density, v.x, v.y)).toBeGreaterThan(1);
+      expect(c.buildings.filter((b) => ["house", "rowhouse", "tenement"].includes(b.kind) && Math.hypot(b.outer[0][0] - v.x, b.outer[0][1] - v.y) < v.radiusM + 80).length).toBeGreaterThan(15);
+    }
+    for (const f of c.fields!) for (const r of f.rings) expect(r.flat().every(Number.isFinite)).toBe(true);
+  });
+
   it("says what a square, a roundabout and a tram stop are", () => {
     const at = (x: number, y: number) => new Inspector(c).at([x, y, 1000], [0, 0, -1]);
     const r = c.roundabouts![0];
@@ -100,12 +112,14 @@ describe("European cities", () => {
   });
 
   it("follow their sliders down to none", () => {
-    const c = generateCity(euro({ seed: 100, population: 40_000, areaKm2: 20, euro: { trams: 0, roundabouts: 0, bikeLanes: 0, pedestrian: 0, business: 0, squares: 1, coreFloors: 3, greenBelt: 0 } }));
+    const c = generateCity(euro({ seed: 100, population: 40_000, areaKm2: 20, euro: { trams: 0, roundabouts: 0, bikeLanes: 0, pedestrian: 0, business: 0, squares: 1, villages: 0, woods: 0, coreFloors: 3, greenBelt: 0 } }));
     expect(c.trams?.routes ?? []).toEqual([]);
     expect(c.roundabouts).toEqual([]);
     expect(c.roads.edges.filter((e) => e.variant)).toEqual([]);
     expect(c.density.business ?? null).toBeNull();
     expect(c.squares).toHaveLength(1);
+    expect(c.density.villages).toEqual([]);
+    expect(c.forest.areaM2).toBe(0);
     const old = c.buildings.filter((b) => pointInRing(ringCentroid(b.outer), c.oldTown!.outline) && !TOWERS.has(b.kind));
     expect(Math.max(...old.map((b) => b.floors))).toBe(3);
   });

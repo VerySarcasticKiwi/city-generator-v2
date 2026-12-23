@@ -102,7 +102,7 @@ export function euroNames(city: City, base: CityNames, rng: Rng): CityNames {
   const place = (p: PlaceLabel): string => {
     const n = p.name;
     if (p.kind === "downtown") return "Old Town";
-    if (p.kind === "water") return n.replace(/^.* (River|Lake|Bay|Sound|Creek)$/, (_, w: string) => `${waters(w)}`);
+    if (p.kind === "water") return n.replace(/^Lake .*$/, () => waters("Lake")).replace(/^.* (River|Lake|Bay|Sound|Creek)$/, (_, w: string) => waters(w));
     if (p.kind === "park") {
       const what = /Playground/.test(n) ? "Playground" : /Regional|Open Space/.test(n) ? "City Forest" : null;
       return parks.take(() => `${nm.pick([...PLANTS, ...LAND, ...PEOPLE])} ${what ?? nm.pick(["Park", "Park", "Gardens", "Green"])}`, 60) ?? n;
@@ -148,6 +148,12 @@ export function euroNames(city: City, base: CityNames, rng: Rng): CityNames {
   const order = base.places.map((p, i) => ({ p, i })).sort((a, b) => rank(a.p) - rank(b.p) || a.i - b.i);
   const places = [...base.places];
   for (const { p, i } of order) places[i] = { ...p, name: place(p), ...(p.kind === "downtown" ? { x: ot.centre[0], y: ot.centre[1] } : {}) };
+  // The villages outside go by their own names, whatever their streets were counted under.
+  for (const v of d.villages ?? []) {
+    for (let k = places.length - 1; k >= 0; k--) if (places[k].kind === "district" && M.hypot(places[k].x - v.x, places[k].y - v.y) < v.radiusM + 150) places.splice(k, 1);
+    const own = nm.take(() => nm.pick(VILLAGES), 60) ?? nm.take(() => nm.pick(TOWN_A) + nm.pick(["dorf", "hof", "feld", "au"]), 60);
+    if (own) places.push({ name: own, kind: "district", x: v.x, y: v.y, sizeM: 3 * v.radiusM });
+  }
   if (d.business) places.push({ name: "Business District", kind: "district", x: d.business.x, y: d.business.y, sizeM: 450 });
   const hall = city.buildings.find((b) => b.kind === "townhall");
   if (hall) places.push({ name: "Town Hall", kind: "landmark", x: ot.centre[0], y: ot.centre[1], sizeM: 40 });

@@ -97,6 +97,8 @@ function layTransport(
   const interchanges = addInterchanges(g, t, d, bounds.widthM, bounds.heightM, rng("interchanges"), (p) => near(p, RAMP_CLEARANCE_M), (p) => near(p, RAMP_CLEARANCE_MIN_M), closed, exitDensity);
   if (closed.length) g = filterEdges(g, (k) => !closed.includes(k));
   if (interchanges.length) assignElevations(g, t);
+  // A motorway past a European city that no exit fits on lies beyond the map instead.
+  else if (d.extent) g = filterEdges(g, (k) => g.edges[k].cls !== "highway");
   if (rail) rail.crossings = crossings(g, rail);
 
   const reserved: Ring[] = [];

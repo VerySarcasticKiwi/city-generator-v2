@@ -22,6 +22,7 @@ const WALL: Record<BuildingKind, number[]> = {
   mixed: [0xb7856a, 0xa9765f, 0xc29a80],
   retail: [0xe0d6c4, 0xd6cdbd, 0xe6e1d8],
   industrial: [0xc4c8cc, 0xb9bec4, 0xcfd2d4, 0xa9b4bd],
+  barn: [0x8a5a44, 0x9c6b50, 0xb98a68, 0x7d6656],
   farm: [0xb5523b, 0xd8c9a8, 0xe9e4da],
   station: [0x9c5a43, 0xa8644a],
   terminal: [0xa9bccb, 0xb7c6d2],
@@ -244,7 +245,7 @@ export function buildExtrusionGeometry(buildings: Building[], bases?: { z: Float
         uv: [((p[0] - e0[0]) * ux + (p[1] - e0[1]) * uy) / sw, Math.hypot(-(p[0] - e0[0]) * uy + (p[1] - e0[1]) * ux, z - h) / sh],
       });
     };
-    c.setHex(pick(b.kind === "church" ? SLATE_ROOF : b.kind === "townhouse" || b.kind === "tenement" || b.kind === "rowhouse" || b.kind === "townhall" ? TILE_ROOF : PITCHED_ROOF, i * 7 + 3), THREE.SRGBColorSpace);
+    c.setHex(((b.kind === "house" || b.kind === "farm") && b.roofHex) || pick(b.kind === "church" ? SLATE_ROOF : b.kind === "townhouse" || b.kind === "tenement" || b.kind === "rowhouse" || b.kind === "townhall" || b.kind === "barn" ? TILE_ROOF : PITCHED_ROOF, i * 7 + 3), THREE.SRGBColorSpace);
     const fAB = face(A, B), fCD = face(C, D);
     quad(roofMat, fAB(A, h), fAB(B, h), fAB(r1, top), fAB(r0, top), c);
     quad(roofMat, fCD(C, h), fCD(D, h), fCD(r0, top), fCD(r1, top), c);

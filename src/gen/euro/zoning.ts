@@ -122,6 +122,12 @@ export function buildEuroZoning(
     if (zone[k] === ZONE.park) green++;
   }
   const village = sample((_, x, y) => d.centres.slice(1).reduce((s, c) => Math.max(s, 1 - M.hypot(x - c.x, y - c.y) / 350), 0));
+  // The villages outside have houses along their streets, and shops only by the church.
+  const outside = (d.villages ?? []).map((v) => ({ ...v, core: 70 }));
+  for (let k = 0; k < n; k++) if (free(k)) for (const v of outside) {
+    const r = M.hypot(X(k) - v.x, Y(k) - v.y);
+    if (r < v.radiusM + 60) { zone[k] = r < v.core ? ZONE.mixed : r < 0.42 * v.radiusM ? ZONE.resLow : ZONE.suburban; break; }
+  }
   const parkScore = boxBlur(sample((k, x, y) =>
     8 * slope[k] + 1.3 * M.exp(-toWater[k] / 90) + 1.6 * Math.max(0, noise.fbm(x / 420 + 50, y / 420 - 30, 3)) - 3 * village[k]), cols, rows, Math.max(1, Math.round(50 / cellM)));
   claim(Math.round(params.greenShare * cityCells) - green, ZONE.park, parkScore);
@@ -161,15 +167,15 @@ export function buildEuroZoning(
   const left: number[] = [];
   for (let k = 0; k < n; k++) if (free(k)) left.push(k);
   left.sort((a, b) => rank[a] - rank[b] || a - b);
-  const dense = 0.55 - 0.35 * params.sprawl, terraces = dense + 0.27;
-  const estates = 0.16;
+  const dense = 0.42 - 0.3 * params.sprawl, terraces = dense + 0.27;
+  const estates = 0.09 + 0.05 * Math.min(1, params.population / 60_000);
   left.forEach((k, i) => {
     const f = i / left.length;
     zone[k] = f < dense ? ZONE.resHigh : f < terraces ? ZONE.resLow : ZONE.suburban;
   });
   // Housing estates stand on open ground outside the older blocks: patches of flats among the terraces.
   const outer = left.filter((k) => zone[k] !== ZONE.resHigh && far[k] < 0.97);
-  const patch = boxBlur(sample((_, x, y) => noise.noise(x / 520 + 9, y / 520 - 13)), cols, rows, Math.max(1, Math.round(60 / cellM)));
+  const patch = boxBlur(sample((_, x, y) => noise.noise(x / 900 + 9, y / 900 - 13)), cols, rows, Math.max(1, Math.round(60 / cellM)));
   outer.sort((a, b) => patch[b] - patch[a] || a - b);
   for (const k of outer.slice(0, Math.round(estates * left.length))) zone[k] = ZONE.resHigh;
 
