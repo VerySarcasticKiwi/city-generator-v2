@@ -212,7 +212,8 @@ export class Inspector {
       };
     }
     if (t.port && pointInRing(p, t.port.site)) {
-      return { kind: "landmark", title: this.placeIn(t.port.site) ?? "Port", subtitle: "Port", rows: [["Site", area(Math.abs(ringArea(t.port.site)))]], outline: { ring: t.port.site, z: 0.6 } };
+      const h = t.port.harbour, kind = h ? "Harbour" : "Port";
+      return { kind: "landmark", title: this.placeIn(t.port.site) ?? kind, subtitle: kind, rows: [["Site", area(Math.abs(ringArea(t.port.site)))], ...(h ? [["Boats", String(h.boats.length)] as [string, string]] : [])], outline: { ring: t.port.site, z: 0.6 } };
     }
     const wf = c.waterfront, wn = c.names.waterfront;
     if (wf?.marina) {

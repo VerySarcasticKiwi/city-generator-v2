@@ -33,6 +33,8 @@ const TRACT_M = 500;
 const BAULK_M = 1.1;
 /** Fields with less of their land open than this are left out (they are under the town). */
 const MIN_OPEN = 0.08;
+/** The least a field or a garden plot has left once streets and lots are taken out, m². */
+const FIELD_MIN_M2 = 250, GARDEN_MIN_M2 = 90;
 const CROPS: [Crop, number][] = [["wheat", 27], ["barley", 14], ["rapeseed", 10], ["maize", 14], ["beet", 10], ["ploughed", 9], ["meadow", 11], ["pasture", 5]];
 
 export interface CountryInput {
@@ -44,6 +46,8 @@ export interface CountryInput {
   h: number;
   roads: RoadGraph;
   water: Ring[][];
+  /** Streets with their verges, lots, the railway and everything else no field reaches into. */
+  used: Ring[];
   /** How far out a place lies: 1 at the edge of the city. */
   farOut: (x: number, y: number) => number;
   /** Distance to the nearest village, m. */
@@ -140,12 +144,22 @@ export function layCountryside(o: CountryInput, rng: Rng): Countryside {
     if (taken[c] || clear[c] < room || !noWood[c]) return;
     tx.push(x); ty.push(y); tr.push(r); th.push(height); ts.push(FOREST_SPECIES.indexOf(species));
   };
-  const add = (ring: Ring, crop: Crop, angle: number, wet: boolean) => {
-    const parts: MultiPolygon = wet ? difference([ring], o.water as MultiPolygon) : [[ring]];
+  const used = boxIndex(o.used, w, h);
+  const add = (ring: Ring, crop: Crop, angle: number, wet: boolean): number => {
+    const cut = used(boundsOf(ring)).map((r) => [r] as Ring[]);
+    let parts: MultiPolygon = [[ring]];
+    try {
+      if (wet) parts = difference([ring], o.water as MultiPolygon);
+      if (cut.length && parts.length) parts = difference(parts, ...(cut as MultiPolygon));
+    } catch { return 0; } // numerical trouble in the clipper: left as rough grass
+    let got = 0;
     for (const rings of parts) {
       const areaM2 = Math.abs(ringArea(rings[0])) - rings.slice(1).reduce((s, r) => s + Math.abs(ringArea(r)), 0);
-      if (areaM2 > 40) fields.push({ rings, crop, angle, areaM2 });
+      if (areaM2 < (crop === "allotment" ? GARDEN_MIN_M2 : FIELD_MIN_M2)) continue;
+      fields.push({ rings, crop, angle, areaM2 });
+      got += areaM2;
     }
+    return got;
   };
   const waterBoxes = o.water.map((r) => ({ r, box: boundsOf(r[0]) }));
   plots.forEach((p, k) => {
@@ -166,7 +180,7 @@ export function layCountryside(o: CountryInput, rng: Rng): Countryside {
     }
     const ax: P2 = [M.cos(p.angle), M.sin(p.angle)], ay: P2 = [-ax[1], ax[0]];
     if (crop === "allotment") for (const g of gardens(ring, ax, ay)) {
-      add(g, "allotment", p.angle, wet);
+      if (!add(g, "allotment", p.angle, wet)) continue;
       const c = ringCentroid(g);
       if (rng.next() < 0.7) plant(c[0] + rng.range(-3, 3), c[1] + rng.range(-3, 3), rng.range(1.3, 2.3), rng.range(3, 5), "maple", 3);
     } else add(ring, crop, p.angle, wet);
@@ -201,6 +215,22 @@ export function layCountryside(o: CountryInput, rng: Rng): Countryside {
     }
   }
   return { fields, noWood, trees: { x: Float32Array.from(tx), y: Float32Array.from(ty), r: Float32Array.from(tr), h: Float32Array.from(th), species: Uint8Array.from(ts) } };
+}
+
+/** The rings whose bounds touch a box, found through a 250 m grid. */
+function boxIndex(rings: Ring[], w: number, h: number): (box: readonly [number, number, number, number]) => Ring[] {
+  const C = 250, nx = Math.ceil(w / C) + 1, ny = Math.ceil(h / C) + 1;
+  const boxes = rings.map((r) => boundsOf(r)), grid: number[][] = Array.from({ length: nx * ny }, () => []);
+  const cells = (b: readonly [number, number, number, number], fn: (c: number) => void) => {
+    for (let j = Math.max(0, Math.floor(b[1] / C)); j <= Math.min(ny - 1, Math.floor(b[3] / C)); j++)
+      for (let i = Math.max(0, Math.floor(b[0] / C)); i <= Math.min(nx - 1, Math.floor(b[2] / C)); i++) fn(j * nx + i);
+  };
+  boxes.forEach((b, k) => cells(b, (c) => grid[c].push(k)));
+  return (q) => {
+    const hit = new Set<number>();
+    cells(q, (c) => { for (const k of grid[c]) { const b = boxes[k]; if (b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]) hit.add(k); } });
+    return [...hit].sort((a, b) => a - b).map((k) => rings[k]);
+  };
 }
 
 /** Woods with the trees of the fields added, so that they are all drawn alike. */

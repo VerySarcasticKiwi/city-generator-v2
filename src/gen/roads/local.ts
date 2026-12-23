@@ -77,6 +77,7 @@ interface Ctx {
   blocked: (a: Pt, b: Pt) => boolean;
   /** True well inside an old town's walls (more than 15 m in), where only lanes go. */
   inOld: (p: Pt) => boolean;
+  noJoin: (p: Pt) => boolean;
 }
 
 /** What the railway, airport and port ask of the street layout. */
@@ -91,6 +92,8 @@ export interface StreetLimits {
   gates?: Pt[];
   /** An old town: laid out in its own lanes, and no ordinary street goes inside its walls. */
   oldTown?: OldTown | null;
+  /** Where no street may start or end: on the railway's own bridges over the main roads. */
+  noJoin?: (p: Pt) => boolean;
   /** Another street pattern than the North American one. */
   pattern?: StreetPattern;
   /** Streets of the town's own, added once the layout is done and before elevations (the
@@ -122,7 +125,7 @@ export function buildLocalStreets(
     return [x - (15 * dx) / l, y - (15 * dy) / l];
   }) : null;
   const inOld = (p: Pt) => !!core && pointInRing([p.x, p.y], core);
-  const ctx: Ctx = { t, z: zoning, g: primary, W: bounds.widthM, H: bounds.heightM, rng, params, origin: d.centres[0], centres: d.centres, blocked, inOld };
+  const ctx: Ctx = { t, z: zoning, g: primary, W: bounds.widthM, H: bounds.heightM, rng, params, origin: d.centres[0], centres: d.centres, blocked, inOld, noJoin: limits.noJoin ?? (() => false) };
   const r = params.gridRegularity;
   const regions = primaryRegions(primary, bounds);
 
@@ -326,7 +329,7 @@ function addLocal(ctx: Ctx, a: Pt, b: Pt): number[] | null {
   if (segmentWet(ctx.t, a, b) || crossesHighway(ctx.g, a, b) || ctx.blocked(a, b)) return null;
   // Ends snap onto nearby nodes, which can move them across the tracks where the line bends.
   const sa = ctx.g.snapTarget(a), sb = ctx.g.snapTarget(b);
-  if (ctx.blocked(sa, sb)) return null;
+  if (ctx.blocked(sa, sb) || ctx.noJoin(sa) || ctx.noJoin(sb)) return null;
   // Nor may it join a highway or a ramp: they have no driveways or side streets.
   if (onLimitedAccess(ctx.g, sa) || onLimitedAccess(ctx.g, sb)) return null;
   return ctx.g.addSegment(a, b, "local");

@@ -27,6 +27,9 @@ import { euroUrbanThreshold, farOut, withinWalls } from "./site";
 
 /** High-rises keep at least this far from the old walls, m. */
 export const BUSINESS_CLEAR_M = 450;
+/** What a seat for it must offer, from the best kind down: arms of the junction, distance from the
+ * walls (m), how far out (1 = edge of the city) and the share of the full size it gets. */
+const BUSINESS_SEATS = [{ arms: 3, clearM: BUSINESS_CLEAR_M, edge: 0.92, scale: 1 }, { arms: 2, clearM: BUSINESS_CLEAR_M, edge: 1, scale: 1 }, { arms: 2, clearM: 330, edge: 1, scale: 0.7 }, { arms: 1, clearM: 240, edge: 1.1, scale: 0.45 }];
 /** Fewest people for a business district of its own. */
 export const BUSINESS_MIN_POPULATION = 15_000;
 
@@ -84,33 +87,38 @@ export function buildEuroZoning(
     const station = transport.rail?.station;
     const sx = station ? station.plaza.reduce((s, p) => s + p[0], 0) / station.plaza.length : 0;
     const sy = station ? station.plaza.reduce((s, p) => s + p[1], 0) / station.plaza.length : 0;
-    const reach = Math.sqrt((size * 1e6) / Math.PI);
-    let best = -Infinity, seat: { x: number; y: number } | null = null;
-    for (const [v, deg] of degree) {
-      const q = roads.nodes[v], k = at(q.x, q.y), u = rng.next();
-      if (deg < 3 || q.x < reach || q.y < reach || q.x > cols * cellM - reach || q.y > rows * cellM - reach) continue;
-      const clear = dOld[k] - BUSINESS_CLEAR_M - reach;
-      if (clear < -0.5 * reach || far[k] > 0.92 || d.people[k] < urban) continue;
-      // Room round it, on land of its own.
-      let room = 0;
-      for (let a = 0; a < 16; a++) for (const f of [0.5, 1]) {
-        const c = at(q.x + reach * f * M.cos((a * Math.PI) / 8), q.y + reach * f * M.sin((a * Math.PI) / 8));
-        if (free(c) && slope[c] < 0.12) room++;
+    // First by a big junction well clear of the walls and with room round it. Where the ring roads or
+    // a tight map leave no such place, on any main road, a little closer or smaller.
+    for (const { arms, clearM, edge, scale } of BUSINESS_SEATS) {
+      const reach = Math.sqrt((scale * size * 1e6) / Math.PI);
+      let best = -Infinity, seat: { x: number; y: number } | null = null;
+      for (const [v, deg] of degree) {
+        const q = roads.nodes[v], k = at(q.x, q.y), u = rng.next();
+        if (deg < arms || q.x < reach || q.y < reach || q.x > cols * cellM - reach || q.y > rows * cellM - reach) continue;
+        const clear = dOld[k] - clearM - reach;
+        if (clear < -0.5 * reach || far[k] > edge || d.people[k] < urban) continue;
+        // Room round it, on land of its own, inside the built-up area.
+        let room = 0;
+        for (let a = 0; a < 16; a++) for (const f of [0.5, 1]) {
+          const c = at(q.x + reach * f * M.cos((a * Math.PI) / 8), q.y + reach * f * M.sin((a * Math.PI) / 8));
+          if (free(c) && slope[c] < 0.12 && dOld[c] >= clearM) room++;
+        }
+        if (room < 14) continue;
+        const village = Math.min(Infinity, ...d.centres.slice(1).map((c) => M.hypot(c.x - q.x, c.y - q.y)));
+        const s = 2.5 * (room / 32) + (station ? 1.8 * M.exp(-M.hypot(sx - q.x, sy - q.y) / 550) : 0)
+          - Math.max(0, clear) / 900 - 2 * Math.max(0, far[k] - 0.72) - (village < 350 ? 0.8 : 0) - (clear < 0 ? 0.6 : 0) + 0.4 * u;
+        if (s > best) { best = s; seat = { x: q.x, y: q.y }; }
       }
-      const village = Math.min(Infinity, ...d.centres.slice(1).map((c) => M.hypot(c.x - q.x, c.y - q.y)));
-      const s = 2.5 * (room / 32) + (station ? 0.9 * M.exp(-M.hypot(sx - q.x, sy - q.y) / 500) : 0)
-        - Math.max(0, clear) / 900 - (village < 350 ? 0.8 : 0) - (clear < 0 ? 0.6 : 0) + 0.4 * u;
-      if (s > best) { best = s; seat = { x: q.x, y: q.y }; }
-    }
-    if (seat) {
+      if (!seat) continue;
       const at0 = seat;
       d.business = at0;
-      flood(at(at0.x, at0.y), Math.round(size / cellKm2), ZONE.cbd, (k) => M.hypot(X(k) - at0.x, Y(k) - at0.y) * (1 + 0.35 * noise.noise(X(k) / 250, Y(k) / 250)), (k) => dOld[k] >= BUSINESS_CLEAR_M);
+      flood(at(at0.x, at0.y), Math.round((scale * size) / cellKm2), ZONE.cbd, (k) => M.hypot(X(k) - at0.x, Y(k) - at0.y) * (1 + 0.35 * noise.noise(X(k) / 250, Y(k) / 250)), (k) => dOld[k] >= clearM);
       // The towers gather at its middle: land there is worth as much as in the old town.
       for (let k = 0; k < n; k++) {
         const r = M.hypot(X(k) - at0.x, Y(k) - at0.y);
         if (r < 1.6 * reach) d.landValue[k] = Math.max(d.landValue[k], M.exp(-r / reach));
       }
+      break;
     }
   }
 
@@ -167,7 +175,10 @@ export function buildEuroZoning(
   const left: number[] = [];
   for (let k = 0; k < n; k++) if (free(k)) left.push(k);
   left.sort((a, b) => rank[a] - rank[b] || a - b);
-  const dense = 0.42 - 0.3 * params.sprawl, terraces = dense + 0.27;
+  // Where density falls off steeply there are more closed blocks inside and more villas outside, and
+  // little in between.
+  const steep = params.densityFalloff - 0.5;
+  const dense = 0.42 - 0.3 * params.sprawl + 0.1 * steep, terraces = dense + 0.27 - 0.3 * steep;
   const estates = 0.09 + 0.05 * Math.min(1, params.population / 60_000);
   left.forEach((k, i) => {
     const f = i / left.length;

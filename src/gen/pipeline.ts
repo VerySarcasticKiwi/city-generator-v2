@@ -31,7 +31,7 @@ import { ZONE } from "./zoning";
 import { cellIndex, heightAt, isWater } from "./roads/field";
 import { ROAD_SPECS } from "./roads/classes";
 import { barrierTest, buildTransport, clearanceLines, nearLinesTest } from "./special/transport";
-import { frontageLines } from "./special/rail";
+import { RAIL_ROW_M, frontageLines, type Rail } from "./special/rail";
 import { nameCity } from "./names";
 import { FOREST_CELL_M, growForest, markPolygon } from "./special/forest";
 import { insideOldTown, placeChurch, planOldTown } from "./oldtown";
@@ -48,6 +48,7 @@ import { layCountryside, withFieldTrees } from "./euro/countryside";
 import { buildEuroZoning } from "./euro/zoning";
 import { buildEuroBuildings, euroLotRule } from "./euro/buildings";
 import { siteSquares, townHall } from "./euro/squares";
+import { addVillageChurches } from "./euro/churches";
 import { euroNames } from "./euro/names";
 import { dressStreets } from "./euro/transit";
 import { ROUNDABOUT_VERGE_M, siteRoundabouts } from "./euro/roundabouts";
@@ -224,6 +225,7 @@ export const STAGES: readonly Stage[] = [
           oldTown: c.oldTown,
           gates: c.transport!.gates,
           pattern: isEuro(ctx.params) ? EURO_STREETS : undefined,
+          noJoin: isEuro(ctx.params) && c.transport!.rail ? onTrack(c.transport!.rail) : undefined,
           finish: (g) => { if (c.campus) c.campus.drive = connectDrive(g, c.campus); },
         },
       );
@@ -365,6 +367,7 @@ export const STAGES: readonly Stage[] = [
         .filter((b) => !held.has(b.parcel));
       if (ot && allows(ctx.params, "churches")) houses = placeChurch(ot, c.roads!, houses, c.parcels!);
       addGarages(houses, c.parcels!, c.terrain!, c.density!, ctx.params, ctx.rng("garages"));
+      if (euro && allows(ctx.params, "churches")) houses = addVillageChurches(houses, c.parcels!, c.density!, held);
       if (!ot || euro) houses = addChurches(houses, c.parcels!, ctx.params, ctx.rng("churches"));
       if (allows(ctx.params, "factories")) houses = addFactories(houses, c.parcels!, ctx.rng("factories"));
       // Everyone whose home made way for a church or a car park finds another; students in the
@@ -478,6 +481,11 @@ export const STAGES: readonly Stage[] = [
         const t = c.terrain!, d = c.density!, steep = slopes(t);
         const land = layCountryside({
           taken, cols, rows, w, h, roads: ctx.scratch.streets!, water: (ctx.scratch.water ?? []).map((v) => v.rings), woods: ctx.params.euro.woods,
+          used: [
+            ...c.blocks!.map((b) => b.outer), ...c.transport!.reserved, ...roadStrips(ctx.scratch.streets!, true),
+            ...(c.interchanges ?? []).flatMap((ic) => ic.infields), ...[c.campus?.site, c.golf?.site].filter((r): r is Ring => !!r).map((r) => grownSite(r, 4)),
+            ...(c.oldTown ? [c.oldTown.outline] : []), ...c.waterfront!.promenades.map((p) => p.ring), ...c.waterfront!.beaches.map((b) => b.ring), ...c.buildings!.filter((b) => b.parcel < 0).map((b) => b.outer),
+          ],
           farOut: (x, y) => farOut(d, x, y), slope: (x, y) => steep[cellIndex(t, x, y)],
           toVillage: (x, y) => Math.min(Infinity, ...(d.villages ?? []).map((v) => M.hypot(v.x - x, v.y - y))),
         }, ctx.rng("euro-countryside"));
@@ -534,6 +542,12 @@ const EURO_STREETS: StreetPattern = {
     layGates(ot, gates, add);
   },
 };
+
+/** Whether a point is too close to the tracks for streets to meet there. */
+function onTrack(rail: Rail): (p: Pt) => boolean {
+  const near = nearLinesTest(rail.main.slice(1).map((q, k): [Pt, Pt] => [rail.main[k], q]));
+  return (p) => near(p, RAIL_ROW_M / 2 + 3);
+}
 
 /** Point-in-reserved-land test with a bounding-box prefilter. */
 function heldTest(rings: Ring[]): (x: number, y: number) => boolean {

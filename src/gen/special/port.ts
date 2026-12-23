@@ -21,6 +21,7 @@ import { segIntersect } from "../roads/graph";
 import { heightAt, segmentWet } from "../roads/field";
 import type { P2, Ring } from "../geom";
 import type { RailPoint } from "./rail";
+import type { Boat } from "./waterfront";
 import { M } from "../dmath";
 
 /** 40 ft ISO container, metres. */
@@ -63,6 +64,8 @@ export interface Port {
   sheds: Ring[];
   /** Quay line (the berth face) from end to end. */
   quay: [P2, P2];
+  /** A small harbour (European style) instead of a terminal: its boats, and the slipway. */
+  harbour?: { boats: Boat[]; slipway: Ring };
 }
 
 export interface PortResult {
@@ -86,12 +89,17 @@ function rect(f: Frame, s0: number, s1: number, t0: number, t1: number): Ring {
   return f.u[0] * f.v[1] - f.u[1] * f.v[0] > 0 ? r : r.reverse();
 }
 
+/** Longest access road where a road is a must, m. */
+const ACCESS_MAX_M = 1500;
+
 /** Container colours: the big carriers' liveries, muted. */
 const BOX_COLORS = [0x2f6db5, 0xc0392b, 0xd9822b, 0x3e8e5a, 0x8e9aa6, 0x6b4f8a, 0xe2c044, 0x2b2f36, 0xb5651d];
 
 export function buildPort(
   t: Terrain, d: DensityField, g: RoadGraph, bounds: Bounds, population: number,
   rail: RailPoint[], avoid: Ring[], rng: Rng,
+  /** Only sites with a road to one of these nodes will do (given the roads the site cuts). */
+  joined?: (cut: ReadonlySet<number>) => (node: number) => boolean,
 ): PortResult | null {
   const isOpen = (x: number, y: number) => {
     if (x < 0 || y < 0 || x >= bounds.widthM || y >= bounds.heightM) return false;
@@ -121,6 +129,7 @@ export function buildPort(
   if (!shore.length) return null;
 
   let best = null as { f: Frame; score: number; cut: Set<number> } | null;
+  const all: { f: Frame; score: number; cut: Set<number> }[] = [];
   const search = () => {
     for (const c of shore) {
       if (M.hypot(c[0] - centre.x, c[1] - centre.y) < apart) continue;
@@ -134,13 +143,21 @@ export function buildPort(
       const v: P2 = [vx / vl, vy / vl], u: P2 = [-v[1], v[0]];
       const f: Frame = { c, u, v };
       const s = score(f);
+      if (s && joined) all.push({ f, ...s });
       if (s && (!best || s.score < best.score)) best = { f, ...s };
     }
   };
   for ([L, D, relief, apart] of [[full, 220, 8, 1200], [Math.max(400, Math.round(full * 0.7)), 200, 11, 1100], [320, 170, 14, 900]]) {
     search();
-    if (best) break;
+    if (joined) {
+      all.sort((a, b) => a.score - b.score);
+      for (const c of all.splice(0)) {
+        const gate = W(c.f, 0, -D), a = access({ x: gate[0], y: gate[1] }, c.f, c.cut);
+        if (a && M.hypot(a[0].x - a[1].x, a[0].y - a[1].y) < ACCESS_MAX_M) return layout(c.f, c.cut);
+      }
+    } else if (best) break;
   }
+  if (joined) return null;
   if (!best) return null;
   return layout(best.f, best.cut);
 
@@ -267,29 +284,30 @@ export function buildPort(
       quay: [W(f, -L / 2, 12), W(f, split, 12)],
     };
     const gate = W(f, 0, -D);
-    return { port, cut, access: access({ x: gate[0], y: gate[1] }) };
+    return { port, cut, access: access({ x: gate[0], y: gate[1] }, f, cut) };
+  }
 
-    function access(p: Pt): [Pt, Pt] | null {
-      const cands: { id: number; d: number }[] = [];
-      g.nodes.forEach((n, id) => {
-        const edges = g.adj[id].filter((e) => !cut.has(e));
-        if (!edges.length || edges.some((e) => isLimitedAccess(g.edges[e].cls))) return;
-        if (local(f, n)[1] > -D) return;
-        cands.push({ id, d: M.hypot(n.x - p.x, n.y - p.y) });
-      });
-      cands.sort((a, b) => a.d - b.d);
-      for (const { id } of cands.slice(0, 8)) {
-        const q = g.nodes[id];
-        if (segmentWet(t, p, q)) continue;
-        let blocked = false;
-        for (const e of g.edgesNear(Math.min(p.x, q.x), Math.min(p.y, q.y), Math.max(p.x, q.x), Math.max(p.y, q.y))) {
-          if (isLimitedAccess(g.edges[e].cls) && segIntersect(p, q, g.nodes[g.edges[e].a], g.nodes[g.edges[e].b])) blocked = true;
-        }
-        for (let k = 0; k < rail.length - 1 && !blocked; k++) if (segIntersect(p, q, rail[k], rail[k + 1])) blocked = true;
-        if (!blocked) return [p, { x: q.x, y: q.y }];
+  function access(p: Pt, f: Frame, cut: ReadonlySet<number>): [Pt, Pt] | null {
+    const cands: { id: number; d: number }[] = [];
+    const own = joined?.(cut);
+    g.nodes.forEach((n, id) => {
+      const edges = g.adj[id].filter((e) => !cut.has(e));
+      if (!edges.length || edges.some((e) => isLimitedAccess(g.edges[e].cls))) return;
+      if (local(f, n)[1] > -D || (own && !own(id))) return;
+      cands.push({ id, d: M.hypot(n.x - p.x, n.y - p.y) });
+    });
+    cands.sort((a, b) => a.d - b.d);
+    for (const { id } of cands.slice(0, 8)) {
+      const q = g.nodes[id];
+      if (segmentWet(t, p, q)) continue;
+      let blocked = false;
+      for (const e of g.edgesNear(Math.min(p.x, q.x), Math.min(p.y, q.y), Math.max(p.x, q.x), Math.max(p.y, q.y))) {
+        if (isLimitedAccess(g.edges[e].cls) && segIntersect(p, q, g.nodes[g.edges[e].a], g.nodes[g.edges[e].b])) blocked = true;
       }
-      return null;
+      for (let k = 0; k < rail.length - 1 && !blocked; k++) if (segIntersect(p, q, rail[k], rail[k + 1])) blocked = true;
+      if (!blocked) return [p, { x: q.x, y: q.y }];
     }
+    return null;
   }
 }
 

@@ -1,5 +1,6 @@
 /** Small "i" buttons that explain a setting. One pop-up is shared by all of them: it opens on
- * hover, on keyboard focus and on tap, and closes on Escape, on scrolling and on a tap elsewhere.
+ * hover, on keyboard focus and on tap, and closes on Escape, on scrolling (unless it was opened from
+ * the keyboard) and on a tap elsewhere.
  * It sits in the page itself, not in the panel, whose scrolling would cut it off. */
 
 let tip: HTMLElement | null = null;
@@ -36,7 +37,8 @@ function create(): HTMLElement {
   document.addEventListener("pointerdown", (e) => {
     if (owner && !owner.contains(e.target as Node) && !el.contains(e.target as Node)) hide();
   });
-  document.addEventListener("scroll", hide, { capture: true, passive: true });
+  // Moving on with the Tab key can scroll the panel under the button just reached: its pop-up stays.
+  document.addEventListener("scroll", () => { if (owner?.matches(":focus-visible")) place(owner); else hide(); }, { capture: true, passive: true });
   window.addEventListener("resize", hide);
   return el;
 }
@@ -49,6 +51,11 @@ function show(button: HTMLButtonElement, text: string): void {
   tip.textContent = text;
   tip.hidden = false;
   button.setAttribute("aria-describedby", TIP_ID);
+  place(button);
+}
+
+function place(button: HTMLButtonElement): void {
+  if (!tip) return;
   // Above the button, so that the slider under it stays in view; below where there is no room.
   const b = button.getBoundingClientRect(), t = tip.getBoundingClientRect();
   const above = b.top - GAP - t.height;

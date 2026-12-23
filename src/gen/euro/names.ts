@@ -130,6 +130,7 @@ export function euroNames(city: City, base: CityNames, rng: Rng): CityNames {
     if (/Power|Generating|Energy/.test(n)) return `${name} Power Station`;
     if (/Station$/.test(n)) return `${name} Main Station`;
     if (/Airport|Airfield/.test(n) || /Field$/.test(n) && airfield(p)) return `${name} Airport`;
+    if (city.transport.port?.harbour && n.startsWith("Port of ")) return `${name} Harbour`;
     if (/Port|Harbor|Terminal|Marina|Dock/.test(n) && !/Fort|Newport/.test(n.replace(old, ""))) return n.replace(old, name).replace(/Harbor/g, "Harbour");
     if (/Field|Stadium|Arena|Park|Coliseum|Center/.test(n)) return nm.take(() => nm.pick(["City Stadium", "Olympia Arena", "Municipal Arena"])) ?? n;
     return n.replace(old, name);

@@ -108,9 +108,10 @@ export function buildEuroDensity(t: Terrain, params: CityParams, bounds: Bounds,
   const texture = new Noise2D(rng);
   const people = new Float32Array(n), landValue = new Float32Array(n);
   const urban = euroUrbanThreshold(p.sprawl) * cellKm2;
-  // A high plateau that ends at the city's edge, with a peak at the centre as sharp as the slider asks.
-  const peak = 0.25 + 0.6 * p.densityFalloff;
-  const shape = (r: number, Rc: number) => (1 - peak + peak * M.exp(-r / (0.42 * Rc))) / (1 + M.exp((r - 0.95 * Rc) / (0.09 * Rc)));
+  // Density falls from the centre to a clear edge, as steeply as the slider asks: level all the way
+  // out at 0, less than half as dense near the edge as in the middle at 0.5, a small part of it at 1.
+  const steep = 3.7 * M.pow(p.densityFalloff, 1.8);
+  const shape = (r: number, Rc: number) => M.exp((-steep * r) / Rc) / (1 + M.exp((r - 0.95 * Rc) / (0.09 * Rc)));
   // Longer one way than another, as cities are that grew along their roads and valleys.
   const lobe = new Noise2D(rng);
   const c0 = centres[0];
@@ -215,17 +216,19 @@ function tidyEdge(people: Float32Array, urban: number, t: Terrain, c: Centre): v
   }
 }
 
-/** Usual size of a village; fewer than some 300 people do not make a street plan. */
+/** Usual size of a village. */
 export const villagePeople = (population: number): number => Math.max(420, Math.min(900, 0.012 * population));
+/** Size of the smallest hamlet with a street plan of its own. */
+export const HAMLET_PEOPLE = 170;
 
 /** Gives a village on each of the sites a share of the population. */
-export function settleVillages(d: DensityField, t: Terrain, params: CityParams, sites: { x: number; y: number; angle: number }[], rng: Rng): void {
+export function settleVillages(d: DensityField, t: Terrain, params: CityParams, sites: { x: number; y: number; angle: number }[], usual: number, rng: Rng): void {
   const { cols, rows, cellM, water } = t, cellKm2 = (cellM / 1000) ** 2;
   const urban = euroUrbanThreshold(params.sprawl) * cellKm2;
   let moved = 0;
   const before = d.people.reduce((s, v) => s + v, 0);
   d.villages = sites.map((s) => {
-    const people = villagePeople(params.population) * rng.range(0.75, 1.5);
+    const people = Math.max(HAMLET_PEOPLE, usual * rng.range(0.7, 1.4));
     // Longer along the street than across it.
     const long = 1000 * Math.sqrt((people / 2_300) * (1.5 / Math.PI)), short = long / 1.5;
     const ux = M.cos(s.angle), uy = M.sin(s.angle), cells: number[] = [];

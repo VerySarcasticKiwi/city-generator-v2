@@ -4,6 +4,7 @@
 import * as THREE from "three";
 import { CONTAINER, CRANE_GAUGE_M, type Crane, type Port } from "../gen/special/port";
 import type { P2, Ring } from "../gen/geom";
+import { boats } from "./WaterfrontLayer";
 
 const C = {
   ground: 0x9d9b96,
@@ -13,14 +14,19 @@ const C = {
   rail: 0x4a4744,
   crane: 0xc0432f,
   craneWhite: 0xeeeeea,
+  cobbles: 0xb5aa98,
+  stone: 0xc9c0ae,
+  slipway: 0x8d8a83,
 };
 
 /** `flat2d` holds the top-down container and crane shapes, hidden in 2.5D. */
 export function buildPortLayer(port: Port): { group: THREE.Group; flat2d: THREE.Group } {
   const group = new THREE.Group(), flat2d = new THREE.Group();
-  group.add(mesh(polys([port.site], 0.11), C.ground));
-  group.add(mesh(polys([port.wharf], 0.13), C.wharf));
-  group.add(mesh(polys(port.piers, 0.13), C.pier));
+  const small = port.harbour;
+  group.add(mesh(polys([port.site], 0.11), small ? C.cobbles : C.ground));
+  group.add(mesh(polys([port.wharf], 0.13), small ? C.stone : C.wharf));
+  group.add(mesh(polys(port.piers, 0.13), small ? C.stone : C.pier));
+  if (small) group.add(mesh(polys([small.slipway], 0.137), C.slipway), boats(small.boats));
   // Fender line along the berth face and pier edges.
   const fender: number[] = [];
   strip(port.quay[0], port.quay[1], 0.6, 0.135, fender);
