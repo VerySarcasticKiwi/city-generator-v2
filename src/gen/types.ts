@@ -9,6 +9,7 @@ import type { Building } from "./buildings";
 import type { ParkFeatures, Tree } from "./special/parks";
 import type { Transport } from "./special/transport";
 import type { CityNames } from "./names";
+import type { Ring } from "./geom";
 import type { OldTown } from "./oldtown";
 import type { Interchange } from "./roads/interchanges";
 import type { Landmark } from "./special/landmarks";
@@ -58,6 +59,10 @@ export interface City {
   forest: Forest;
   /** European cities: the fields round the city. */
   fields?: Field[];
+  /** Mediterranean cities: the swimming pools. */
+  pools?: Ring[];
+  /** Mediterranean cities: gravel tracks to the houses in the country. */
+  tracks?: Ring[];
   /** Bus routes and stops (none in small towns). */
   buses: Buses;
   /** European cities: junctions laid out as roundabouts. */

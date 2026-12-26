@@ -31,6 +31,8 @@ export const BUSINESS_CLEAR_M = 450;
 /** What a seat for it must offer, from the best kind down: arms of the junction, distance from the
  * walls (m), how far out (1 = edge of the city) and the share of the full size it gets. */
 const BUSINESS_SEATS = [{ arms: 3, clearM: BUSINESS_CLEAR_M, edge: 0.92, scale: 1 }, { arms: 2, clearM: BUSINESS_CLEAR_M, edge: 1, scale: 1 }, { arms: 2, clearM: 330, edge: 1, scale: 0.7 }, { arms: 1, clearM: 240, edge: 1.1, scale: 0.45 }];
+/** Hotels stand within this distance of the sea or a lake, m. */
+const SHORE_HOTELS_M = 210;
 /** Fewest people for a business district of its own. */
 export const BUSINESS_MIN_POPULATION = 15_000;
 
@@ -138,7 +140,7 @@ export function buildEuroZoning(
     if (r < v.radiusM + 60) { zone[k] = r < v.core ? ZONE.mixed : r < 0.42 * v.radiusM ? ZONE.resLow : ZONE.suburban; break; }
   }
   const parkScore = boxBlur(sample((k, x, y) =>
-    8 * slope[k] + 1.3 * M.exp(-toWater[k] / 90) + 1.6 * Math.max(0, noise.fbm(x / 420 + 50, y / 420 - 30, 3)) - 3 * village[k]), cols, rows, Math.max(1, Math.round(50 / cellM)));
+    8 * slope[k] + (params.med ? 0.5 : 1.3) * M.exp(-toWater[k] / 90) + 1.6 * Math.max(0, noise.fbm(x / 420 + 50, y / 420 - 30, 3)) - 3 * village[k]), cols, rows, Math.max(1, Math.round(50 / cellM)));
   claim(Math.round(params.greenShare * cityCells) - green, ZONE.park, parkScore);
 
   // Works and warehouses at the edge of town.
@@ -184,7 +186,7 @@ export function buildEuroZoning(
   // Where density falls off steeply there are more closed blocks inside and more villas outside, and
   // little in between.
   const steep = params.densityFalloff - 0.5;
-  const dense = Math.min(0.6, (0.2 - 0.16 * params.sprawl) * urbane) + 0.08 * steep, terraces = dense + 0.3 - 0.2 * params.sprawl - 0.3 * steep;
+  const dense = Math.min(0.6, (0.2 - 0.16 * params.sprawl) * urbane * (params.med ? 0.8 + 0.9 * params.med.flats : 1)) + 0.08 * steep, terraces = dense + 0.3 - 0.2 * params.sprawl - 0.3 * steep;
   const estates = params.population < ESTATES_MIN_POPULATION ? 0 : 0.05 + 0.04 * Math.min(1, params.population / 60_000);
   left.forEach((k, i) => {
     const f = i / left.length;
@@ -201,6 +203,18 @@ export function buildEuroZoning(
   const fixed = (z: number) => z === ZONE.none || z === ZONE.rural || z === ZONE.cbd || z === ZONE.transport;
   for (let pass = 0; pass < 2; pass++) majorityFilter(zone, cols, rows, 2, fixed);
   for (let k = 0; k < n; k++) if (inOld(k)) zone[k] = before[k];
+  // Hotels take the shore of the newer quarters, a stretch at a time.
+  if (params.med && params.med.resort > 0) {
+    const toShore = distanceTransform((k) => water[k] === WATER.sea || water[k] === WATER.lake, cols, rows, cellM);
+    const on = new Uint8Array(n), homesOnly = new Set<number>([ZONE.mixed, ZONE.resHigh, ZONE.resLow, ZONE.suburban]);
+    for (let k = 0; k < n; k++) {
+      if (inOutline[k] || toShore[k] > SHORE_HOTELS_M || !homesOnly.has(zone[k])) continue;
+      if (0.5 + 0.8 * noise.noise(X(k) / 520 + 70, Y(k) / 520 - 40) > params.med.resort) continue;
+      zone[k] = ZONE.resHigh;
+      on[k] = 1;
+    }
+    d.resort = { on, cols, rows, cellM };
+  }
   let urbanKm2 = 0;
   for (let k = 0; k < n; k++) if (zone[k] !== ZONE.none && zone[k] !== ZONE.rural) urbanKm2 += cellKm2;
   return { zone, urbanKm2 };

@@ -22,7 +22,12 @@ const CONIFER = [0x2f5a3a, 0x37633f];
 export const SPECIES_COLOR: Record<TreeSpecies, number> = {
   maple: 0x5a8a3c, oak: 0x4b7334, linden: 0x6d9a46, birch: 0x95bd5c, pine: 0x34603c, spruce: 0x2c5338, "blue-spruce": 0x5d8b8a,
   cherry: 0xeba9c3, redbud: 0xc9649f, "copper-beech": 0x7b3f4c, "honey-locust": 0xaebb52,
+  olive: 0x8f9f74, orange: 0x4f8038, almond: 0x8fa35c, "holm-oak": 0x51663a, "stone-pine": 0x55793f, cypress: 0x34523a, palm: 0x6f9447, plane: 0x7c9b4e, oleander: 0xd98aa6, shrub: 0x7d8650,
 };
+/** Crowns that are not about as high as they are wide: the share of the radius they rise and fall from
+ * their middle. A stone pine is an umbrella, a palm a tuft. */
+const CROWN_RISE: Partial<Record<TreeSpecies, number>> = { "stone-pine": 0.36, palm: 0.34 };
+export const crownRise = (s: TreeSpecies | undefined, usual: number): number => (s && CROWN_RISE[s]) ?? usual;
 const TRUNK = 0x6b5440;
 const INFIELD = 0xb3c897;
 /** Park ground layers, m above the lot fill (0.05); 2.5 cm apart so 2.5D does not flicker. */
@@ -220,7 +225,7 @@ export function buildTreeLayer3d(trees: Tree[], level: TreeLod = "near", ground 
       const trunk = new THREE.InstancedMesh(s.trunk, lambert(), ids.length);
       ids.forEach((id, i) => {
         const t = trees[id];
-        const trunkH = t.kind === "conifer" ? t.h * 0.2 : t.h - 1.6 * t.r;
+        const trunkH = t.kind === "conifer" ? t.h * 0.2 : t.h - 2 * crownRise(t.species, 0.8) * t.r;
         mat.makeScale(1, 1, Math.max(1.5, trunkH)).setPosition(t.x, t.y, ground(t.x, t.y));
         trunk.setMatrixAt(i, mat);
         trunk.setColorAt(i, c.setHex(TRUNK, THREE.SRGBColorSpace));
@@ -232,7 +237,8 @@ export function buildTreeLayer3d(trees: Tree[], level: TreeLod = "near", ground 
       const crownR = new THREE.InstancedMesh(s.round, lambert(), round.length);
       round.forEach((id, i) => {
         const t = trees[id];
-        mat.makeScale(t.r, t.r, t.r * 0.85).setPosition(t.x, t.y, ground(t.x, t.y) + t.h - t.r * 0.85);
+        const rise = t.r * crownRise(t.species, 0.85);
+        mat.makeScale(t.r, t.r, rise).setPosition(t.x, t.y, ground(t.x, t.y) + t.h - rise);
         crownR.setMatrixAt(i, mat);
         crownR.setColorAt(i, c.setHex(colorOf[id], THREE.SRGBColorSpace));
       });

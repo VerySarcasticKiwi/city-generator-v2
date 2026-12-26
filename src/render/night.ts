@@ -268,6 +268,8 @@ const WINDOW_GLOW: Record<string, { color: number; lit: number; byFloor: number;
   "facade-office": { color: 0xd8e4f5, lit: 0.18, byFloor: 0.85, gain: 0.45 },
   "facade-mixed": { color: 0xffd39a, lit: 0.4, byFloor: 0.2, gain: 0.75 },
   "facade-retail": { color: 0xffeccc, lit: 0.85, byFloor: 0, gain: 0.85 },
+  "facade-shutters": { color: 0xffbc70, lit: 0.4, byFloor: 0.2, gain: 0.8 },
+  "facade-balcony": { color: 0xffcf8f, lit: 0.36, byFloor: 0, gain: 0.75 },
   "facade-townhouse": { color: 0xffbc70, lit: 0.45, byFloor: 0.2, gain: 0.8 },
   "facade-stone": { color: 0xffb860, lit: 0.9, byFloor: 1, gain: 0.7 },
   "facade-college": { color: 0xffd9a0, lit: 0.35, byFloor: 0.5, gain: 0.7 },

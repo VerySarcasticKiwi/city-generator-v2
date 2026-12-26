@@ -23,7 +23,7 @@ const C = {
   railFar: 0x55524e,
   platform: 0xd2cdc2,
   plaza: 0xa9a7a2,
-  airfield: 0xb8c495,
+  airfield: 0xb8c495, dryField: 0xcdc692,
   runway: 0x3b3d40,
   taxiway: 0x494b4e,
   apron: 0xbcb8af,
@@ -38,7 +38,7 @@ const Z = { row: 0.07, airfield: 0.07, yard: 0.1, ballast: 0.12, plaza: 0.1, apr
 
 /** `detail` (rails, sleepers, taxiway lines) shows zoomed in; `far` (a single dark track line) out.
  * `off` marks the steps of the main line to leave out because the 2.5D view draws them as bridges. */
-export function buildTransportLayer(tr: Transport, off: boolean[] = []): { group: THREE.Group; detail: THREE.Group; far: THREE.Group } {
+export function buildTransportLayer(tr: Transport, off: boolean[] = [], dry = false): { group: THREE.Group; detail: THREE.Group; far: THREE.Group } {
   const group = new THREE.Group(), detail = new THREE.Group(), far = new THREE.Group();
   const buf = new Map<string, { color: number; pos: number[]; detail: boolean | "far" }>();
   const out = (key: string, color: number, isDetail: boolean | "far" = false) => {
@@ -88,7 +88,7 @@ export function buildTransportLayer(tr: Transport, off: boolean[] = []): { group
       else ribbon(near, 3.2, Z.crossingRail - 0.005, out("bridge", C.bridge));
     }
   }
-  if (tr.airport) airportMarks(tr.airport, out);
+  if (tr.airport) airportMarks(tr.airport, dry, out);
 
   for (const { color, pos, detail: isDetail } of buf.values()) {
     if (!pos.length) continue;
@@ -112,8 +112,8 @@ function stretches(line: P2[], off: boolean[]): P2[][] {
   return out.filter((l) => l.length > 1);
 }
 
-function airportMarks(a: Airport, out: (key: string, color: number, isDetail?: boolean | "far") => number[]): void {
-  polygon(a.site, Z.airfield, out("airfield", C.airfield));
+function airportMarks(a: Airport, dry: boolean, out: (key: string, color: number, isDetail?: boolean | "far") => number[]): void {
+  polygon(a.site, Z.airfield, out("airfield", dry ? C.dryField : C.airfield));
   polygon(a.apron, Z.apron, out("apron", C.apron));
   polygon(a.parking, Z.apron, out("parking", C.parking));
   if (a.grass) { grassStrip(a, out); return; }

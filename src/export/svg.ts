@@ -18,7 +18,7 @@ const BUILDING: Record<string, string> = {
   house: "#c9bfae", apartment: "#a99c8a", office: "#6f7f8f", mixed: "#9a7d6a", retail: "#b8b2a6",
   industrial: "#9aa3ab", farm: "#a3876b", barn: "#8f6a50", station: "#8f5f4a", terminal: "#8da0b0", hangar: "#a9b1b8",
   townhouse: "#b0715a", tenement: "#b98468", rowhouse: "#c4a084", townhall: "#a8623f", annex: "#a98d76", castle: "#a39676", civic: "#b3a27e", church: "#8c8578", mall: "#b5a993", garage: "#9b9890", stadium: "#a7a49c", arena: "#8e98a3", theatre: "#b09a7c", college: "#a8705c", dorm: "#b2a08c", plant: "#a9aaa8", chimney: "#9a6a5a",
-  school: "#b98a5e", hospital: "#b7a3a8", fire: "#b5564a", watertower: "#9db3c4", chapel: "#8c8578", clubhouse: "#a98f6d",
+  hotel: "#d9c3a0", school: "#b98a5e", hospital: "#b7a3a8", fire: "#b5564a", watertower: "#9db3c4", chapel: "#8c8578", clubhouse: "#a98f6d",
 };
 /** Fills for the open ground of parks, schools, landmarks, the campus and the golf course. */
 const GROUND: Record<string, string> = {
@@ -48,6 +48,7 @@ const n1 = (v: number) => (Math.round(v * 10) / 10).toString();
 /** Fields by crop (European countryside). */
 const FIELD_FILL: Record<Crop, string> = {
   wheat: "#dcc987", barley: "#cdcb91", rapeseed: "#e0d052", maize: "#82a14f", beet: "#85ab5d", ploughed: "#b0946f", meadow: "#b1cb84", pasture: "#a3bf77", orchard: "#a9c675", allotment: "#abb982",
+  olive: "#c2b487", vineyard: "#b9ad7c", citrus: "#bcb882", almond: "#cbb98d", stubble: "#dfcf9c", drygrass: "#cfc797", scrub: "#b3ad7d",
 };
 
 export function citySVG(city: City, opts: { labels?: boolean } = {}): string {
@@ -125,6 +126,8 @@ export function citySVG(city: City, opts: { labels?: boolean } = {}): string {
   }
   if (grounds.length) g("grounds", grounds);
 
+  if (city.tracks?.length) g("tracks", fill(city.tracks, "#e9dfc4"));
+  if (city.pools?.length) g("pools", fill(city.pools, "#55bfd3"));
   if (city.oldTown) g("square", [`<path d="${d(city.oldTown.square)}" fill="#d9cfbd"/>`]);
 
   // Roads: casing under fill for each class, minor first so major roads cross on top.

@@ -27,6 +27,8 @@ export type BuildingKind =
   // European cities (euro/buildings.ts): houses of closed blocks, terraces, the town hall,
   // workshops and stables in the yards; the castle and the public buildings (euro/landmarks.ts).
   | "tenement" | "rowhouse" | "townhall" | "barn" | "annex" | "castle" | "civic"
+  // Mediterranean cities: hotels and holiday flats by the sea.
+  | "hotel"
   // Landmarks (special/landmarks.ts).
   | "mall" | "garage" | "stadium" | "arena" | "theatre"
   // University campus (special/campus.ts): academic halls, library and tower; residence halls.
@@ -41,7 +43,8 @@ export type BuildingKind =
   | "plant" | "chimney"
   // Transport structures (special/structures.ts), not on private lots.
   | "station" | "terminal" | "hangar";
-export type RoofKind = "flat" | "gable" | "hip" | "sawtooth";
+/** "terrace": flat, with a parapet and the head of the stairs that lead up to it; "dome": a half sphere. */
+export type RoofKind = "flat" | "gable" | "hip" | "sawtooth" | "terrace" | "dome";
 
 export interface Building {
   outer: Ring;
@@ -62,6 +65,8 @@ export interface Building {
   topScale?: number;
   /** Roof colour, when not the usual (sRGB hex). */
   roofHex?: number;
+  /** Colour of the walls, where not one of the kind's usual ones, sRGB. */
+  wallHex?: number;
 }
 
 export interface Rule {

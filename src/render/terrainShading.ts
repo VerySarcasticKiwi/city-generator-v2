@@ -11,6 +11,13 @@ const LAND_RAMP: { t: number; c: RGB }[] = [
   { t: 0.8, c: [190, 172, 134] }, // dry upland
   { t: 1, c: [176, 160, 136] },
 ];
+/** Land that is dry for half the year. */
+const DRY_RAMP: { t: number; c: RGB }[] = [
+  { t: 0, c: [204, 198, 146] },
+  { t: 0.45, c: [209, 195, 148] },
+  { t: 0.8, c: [193, 172, 132] },
+  { t: 1, c: [182, 162, 134] },
+];
 const SEA_SHALLOW: RGB = [128, 178, 214];
 const SEA_DEEP: RGB = [70, 118, 172];
 const LAKE: RGB = [112, 166, 208];
@@ -38,7 +45,7 @@ export function hillshade(t: Terrain): (i: number, j: number) => number {
   };
 }
 
-export function shadeTerrain(t: Terrain): Uint8ClampedArray {
+export function shadeTerrain(t: Terrain, dry = false): Uint8ClampedArray {
   const { cols, rows, heights, water } = t;
   const out = new Uint8ClampedArray(cols * rows * 4);
   let lo = Infinity, hi = -Infinity, deep = 0;
@@ -61,7 +68,7 @@ export function shadeTerrain(t: Terrain): Uint8ClampedArray {
         // across cells, the ground carries on in the colour of the land beside it (filled below).
         c = BANK;
       } else {
-        c = ramp((heights[k] - lo) / span);
+        c = ramp((heights[k] - lo) / span, dry ? DRY_RAMP : LAND_RAMP);
         const f = light(i, j);
         c = [c[0] * f, c[1] * f, c[2] * f];
       }
@@ -72,9 +79,9 @@ export function shadeTerrain(t: Terrain): Uint8ClampedArray {
       out[o + 3] = 255;
     }
   }
-  const dry = new Uint8Array(cols * rows);
-  for (let k = 0; k < water.length; k++) dry[k] = water[k] === WATER.land ? 1 : 0;
-  spread(out, dry, cols, rows, 2);
+  const land = new Uint8Array(cols * rows);
+  for (let k = 0; k < water.length; k++) land[k] = water[k] === WATER.land ? 1 : 0;
+  spread(out, land, cols, rows, 2);
   return out;
 }
 
@@ -118,12 +125,12 @@ export function shadeWater(t: Terrain): Uint8ClampedArray {
   return out;
 }
 
-function ramp(t: number): RGB {
-  for (let s = 1; s < LAND_RAMP.length; s++) {
-    const a = LAND_RAMP[s - 1], b = LAND_RAMP[s];
+function ramp(t: number, stops: { t: number; c: RGB }[]): RGB {
+  for (let s = 1; s < stops.length; s++) {
+    const a = stops[s - 1], b = stops[s];
     if (t <= b.t) return mix(a.c, b.c, (t - a.t) / (b.t - a.t));
   }
-  return LAND_RAMP[LAND_RAMP.length - 1].c;
+  return stops[stops.length - 1].c;
 }
 
 function mix(a: RGB, b: RGB, t: number): RGB {

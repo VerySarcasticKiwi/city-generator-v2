@@ -22,6 +22,8 @@ export const TILE: Record<string, [number, number]> = {
   "roof-tile": [1.2, 1.2],
   "facade-townhouse": [3.2, 3.2],
   "facade-stone": [4, 5],
+  "facade-shutters": [3.4, 3],
+  "facade-balcony": [5.2, 3.1],
   "facade-college": [3.6, 4.2],
   "facade-school": [6, 4.2],
   "facade-hospital": [3.6, 4.2],
@@ -29,6 +31,7 @@ export const TILE: Record<string, [number, number]> = {
   "facade-garage": [8.1, 3.1],
   "facade-mall": [12, 14],
   "roof-gravel": [6, 6],
+  "roof-terrace": [3, 3],
   asphalt: [6, 6],
   setts: [2.4, 2.4],
   concrete: [3, 3],
@@ -49,6 +52,7 @@ export const FACADE_OF: Record<BuildingKind, string> = {
   hangar: "facade-industrial",
   townhouse: "facade-townhouse",
   tenement: "facade-townhouse",
+  hotel: "facade-balcony",
   rowhouse: "facade-townhouse",
   townhall: "facade-stone",
   annex: "facade-farm",
@@ -70,6 +74,11 @@ export const FACADE_OF: Record<BuildingKind, string> = {
   dorm: "facade-apartment",
   plant: "facade-plant",
   chimney: "facade-plant",
+};
+/** The same for the painted houses of Mediterranean cities, where it is another: shutters on the old
+ * houses, balconies on the blocks of flats. */
+export const SOUTHERN_FACADE: Partial<Record<BuildingKind, string>> = {
+  house: "facade-shutters", townhouse: "facade-shutters", rowhouse: "facade-shutters", farm: "facade-shutters", mixed: "facade-shutters", tenement: "facade-balcony", apartment: "facade-balcony",
 };
 /** Texture resolution, pixels per metre. */
 const PPM = 64;
@@ -121,6 +130,41 @@ const DRAW: Record<string, Draw> = {
     noise(g, w, h, rnd, 0.08);
     windowAt(g, m, 0.8, 1.0, 1.0, 1.8, h, "#47525d", "#f3eee8");
     windowAt(g, m, 2.4, 1.0, 1.0, 1.8, h, "#47525d", "#f3eee8");
+  },
+  // Slabs of a roof terrace.
+  "roof-terrace": (g, w, h, m, rnd) => {
+    fill(g, w, h, "#ffffff");
+    noise(g, w, h, rnd, 0.05, 2);
+    g.fillStyle = "rgba(120,100,80,.16)"; // joints between the slabs
+    for (let k = 0; k < 3; k += 0.5) { g.fillRect(m(k), 0, Math.max(1, m(0.03)), h); g.fillRect(0, m(k), w, Math.max(1, m(0.03))); }
+  },
+  // Small windows between louvred shutters, on plaster.
+  "facade-shutters": (g, w, h, m, rnd) => {
+    fill(g, w, h, "#ffffff");
+    noise(g, w, h, rnd, 0.06, 2);
+    windowAt(g, m, 1.25, 0.85, 0.9, 1.45, h, "#46525c", "#f3efe6");
+    for (const x of [0.72, 2.21]) {
+      g.fillStyle = "#5f7f74";
+      g.fillRect(m(x), h - m(2.34), m(0.47), m(1.53));
+      g.fillStyle = "#4e6b61";
+      for (let y = 0.9; y < 2.3; y += 0.14) g.fillRect(m(x + 0.05), h - m(y + 0.05), m(0.37), Math.max(1, m(0.04)));
+    }
+  },
+  // Flats: a balcony across most of the front, with its shade on the wall, a glazed door and a window.
+  "facade-balcony": (g, w, h, m, rnd) => {
+    fill(g, w, h, "#ffffff");
+    noise(g, w, h, rnd, 0.05, 2);
+    g.fillStyle = "#c3bbae"; // in the shade of the balcony above
+    g.fillRect(m(0.5), 0, m(3.4), h);
+    windowAt(g, m, 0.95, 0.1, 1.5, 2.2, h, "#46525e", "#efeae0");
+    windowAt(g, m, 2.75, 0.9, 0.8, 1.4, h, "#46525e", "#efeae0");
+    windowAt(g, m, 4.25, 1, 0.6, 1.2, h, "#4d5963", "#efeae0");
+    g.fillStyle = "#fbf8f2"; // slab and parapet
+    g.fillRect(m(0.4), h - m(0.95), m(3.6), m(0.95));
+    g.fillStyle = "#d9d2c5";
+    g.fillRect(m(0.4), h - m(0.2), m(3.6), m(0.06));
+    g.fillStyle = "#a9a194";
+    g.fillRect(m(0.4), h - m(0.05), m(3.6), m(0.05));
   },
   // Old-town house: lime plaster, one tall shuttered window per bay, a string course per storey.
   "facade-townhouse": (g, w, h, m, rnd) => {
@@ -357,6 +401,8 @@ const GLASS: Record<string, [number, number, number, number][]> = {
   "facade-house": [[1.3, 0.9, 1.4, 1.5]],
   "facade-farm": [[1.4, 0.9, 1.2, 1.4]],
   "facade-apartment": [[0.7, 0.95, 2.1, 1.6]],
+  "facade-shutters": [[1.25, 0.85, 0.9, 1.45]],
+  "facade-balcony": [[0.95, 0.95, 1.5, 1.35], [2.75, 0.95, 0.8, 1.35], [4.25, 1, 0.6, 1.2]],
   "facade-office": [[0.07, 0.95, 1.43, 2.85]],
   "facade-mixed": [[0.8, 1.0, 1.0, 1.8], [2.4, 1.0, 1.0, 1.8]],
   "facade-townhouse": [[1.1, 0.9, 1.0, 1.7]],

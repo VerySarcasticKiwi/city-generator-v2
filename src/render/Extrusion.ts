@@ -10,7 +10,7 @@
 import * as THREE from "three";
 import type { Building, BuildingKind } from "../gen/buildings";
 import { isConvex, type P2, type Ring } from "../gen/geom";
-import { FACADE_OF, TILE } from "./textures";
+import { FACADE_OF, SOUTHERN_FACADE, TILE } from "./textures";
 
 /** Roof pitch for houses: 6 in 12, the common US pitch (about 27°). */
 export const ROOF_PITCH = 0.5;
@@ -31,6 +31,7 @@ const WALL: Record<BuildingKind, number[]> = {
   townhouse: [0xe8d3a9, 0xd9a98c, 0xeee5cf, 0xc9d6cf, 0xdcb9a0, 0xf0e4c8, 0xd8c08f, 0xe6c7b6],
   // Closed blocks of the 19th century: stucco and brick; terraces a shade lighter.
   tenement: [0xe6d6b8, 0xd9bf98, 0xc98f74, 0xe9e1cd, 0xcdb79a, 0xb9785f, 0xdcd3c0, 0xe3c7a4],
+  hotel: [0xf4f1ea, 0xefe6d6, 0xe9eef0, 0xf5ead8],
   rowhouse: [0xefe8d8, 0xe6dcc6, 0xc99a80, 0xf2eee4, 0xd8c7ab],
   townhall: [0xc98f6c, 0xb97a5a],
   annex: [0xc9b79a, 0xb59a7c, 0xa8806a, 0xd6c8ae],
@@ -71,7 +72,7 @@ const METAL_ROOF = [0x8d959c, 0x7f8a92, 0x9aa1a6];
 export const SAWTOOTH_RISE_M = 3.5;
 
 /** Materials in group order: one per facade type, then the two roof types. */
-export const EXTRUSION_MATERIALS: string[] = [...new Set(Object.values(FACADE_OF)), "roof-shingle", "roof-tile", "roof-gravel"];
+export const EXTRUSION_MATERIALS: string[] = [...new Set([...Object.values(FACADE_OF), ...Object.values(SOUTHERN_FACADE)]), "roof-shingle", "roof-tile", "roof-gravel", "roof-terrace"];
 
 export interface ExtrusionStats {
   triangles: number;
@@ -153,12 +154,48 @@ export function buildExtrusionGeometry(buildings: Building[], bases?: { z: Float
     }
   };
 
+  /** The parapet of a roof terrace, and the little house over the stairs where there is room for it. */
+  const terrace = (ring: Ring, h: number, facade: string, wallHex: number) => {
+    const [fw, fh] = TILE[facade], up = 0.85, inner = insetRing(ring, 0.3);
+    const wall = new THREE.Color().setHex(wallHex, THREE.SRGBColorSpace);
+    // (The band just above each floor line is plain wall in every facade.)
+    const v = (p: P2, s: number, z: number): V => ({ p: [p[0], p[1], h + z], uv: [s / fw, (0.02 * z) / fh] });
+    ring.forEach((p, k) => {
+      const m = (k + 1) % ring.length, q = ring[m], P = inner[k], Q = inner[m], L = dist(p, q);
+      quad(facade, v(p, 0, 0), v(q, L, 0), v(q, L, up), v(p, 0, up), wall);
+      quad(facade, v(p, 0, up), v(q, L, up), v(Q, L, up), v(P, 0, up), wall);
+      quad(facade, v(Q, L, 0), v(P, 0, 0), v(P, 0, up), v(Q, L, up), wall);
+    });
+    let a = 0;
+    for (let k = 1; k < ring.length; k++) if (dist(ring[k], ring[(k + 1) % ring.length]) > dist(ring[a], ring[(a + 1) % ring.length])) a = k;
+    const A = ring[a], B = ring[(a + 1) % ring.length], L = dist(A, B), u: P2 = [(B[0] - A[0]) / L, (B[1] - A[1]) / L], n: P2 = [-u[1], u[0]];
+    const deep = Math.max(...ring.map((p) => (p[0] - A[0]) * n[0] + (p[1] - A[1]) * n[1]));
+    if (L < 7 || deep < 7.5 || !isConvex(ring)) return;
+    const s = L * (0.3 + 0.35 * seed) - 1.5, d = Math.min(deep - 4, deep * 0.45), at = (x: number, y: number): P2 => [A[0] + u[0] * (s + x) + n[0] * (d + y), A[1] + u[1] * (s + x) + n[1] * (d + y)];
+    const hut: Ring = [at(0, 0), at(3, 0), at(3, 3.4), at(0, 3.4)];
+    hut.forEach((p, k) => { const q = hut[(k + 1) % 4]; quad(facade, v(p, 0, 0), v(q, 3, 0), v(q, 3, 2.5), v(p, 0, 2.5), wall); });
+    quad(facade, v(hut[0], 0, 2.5), v(hut[1], 3, 2.5), v(hut[2], 3, 2.5), v(hut[3], 0, 2.5), wall);
+  };
+  /** Half a sphere on a round drum. */
+  const dome = (ring: Ring, h: number, hex: number) => {
+    const m = centroidOf(ring), R = dist(m, ring[0]), [sw, sh] = TILE["roof-tile"], n = ring.length, steps = 4;
+    c.setHex(hex, THREE.SRGBColorSpace);
+    const v = (k: number, j: number): V => {
+      const t = (j / steps) * (Math.PI / 2), p = ring[k % n], f = Math.cos(t);
+      return { p: [m[0] + (p[0] - m[0]) * f, m[1] + (p[1] - m[1]) * f, h + R * Math.sin(t)], uv: [(k * 2 * Math.PI * R) / n / sw, (R * t) / sh] };
+    };
+    for (let j = 0; j < steps; j++) for (let k = 0; k < n; k++) {
+      if (j + 1 === steps) tri("roof-tile", v(k, j), v(k + 1, j), v(k, steps), c);
+      else quad("roof-tile", v(k, j), v(k + 1, j), v(k + 1, j + 1), v(k, j + 1), c);
+    }
+  };
+
   buildings.forEach((b, i) => {
     seed = (Math.imul(i + 1, 0x9e3779b1) >>> 0) / 4294967296;
     floor = bases ? bases.z[i] : 0;
-    const facade = FACADE_OF[b.kind];
+    const facade = (b.wallHex !== undefined && SOUTHERN_FACADE[b.kind]) || FACADE_OF[b.kind];
     const [fw, fh] = TILE[facade];
-    const wallHex = pick(WALL[b.kind], i);
+    const wallHex = b.wallHex ?? pick(WALL[b.kind], i);
     const ring = ccw(b.outer);
     const h = b.heightM;
     // Walls: u = distance along the perimeter, v = height, both in tiles.
@@ -190,7 +227,11 @@ export function buildExtrusionGeometry(buildings: Building[], bases?: { z: Float
       return;
     }
 
-    const pitched = b.roof !== "flat" && ring.length === 4 && ts === 1;
+    if (b.roof === "dome") {
+      dome(ring, h, b.roofHex ?? TILE_ROOF[0]);
+      return;
+    }
+    const pitched = b.roof !== "flat" && b.roof !== "terrace" && ring.length === 4 && ts === 1;
     if (b.roof === "flat" && ts === 1 && MANSARD.has(b.kind) && ring.length > 4) {
       // Corner houses and others of odd outline: a steep tiled roof on every side, flat on top.
       const m = centroidOf(ring), rise = 3.2, [sw, sh] = TILE["roof-tile"];
@@ -214,15 +255,16 @@ export function buildExtrusionGeometry(buildings: Building[], bases?: { z: Float
       return;
     }
     if (!pitched) {
-      const [rw, rh] = TILE["roof-gravel"];
+      const deck = b.roof === "terrace" ? "roof-terrace" : "roof-gravel", [rw, rh] = TILE[deck];
       const rv = (p: P2): V => ({ p: [p[0], p[1], h], uv: [p[0] / rw, p[1] / rh] });
       c.setHex(b.roofHex ?? pick(FLAT_ROOF, i), THREE.SRGBColorSpace);
       const contour = topRing.map(([x, y]) => new THREE.Vector2(x, y));
       for (const t of THREE.ShapeUtils.triangulateShape(contour, [])) {
         const [p, q, r] = t.map((k) => topRing[k]);
         const up = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]) >= 0;
-        tri("roof-gravel", rv(p), rv(up ? q : r), rv(up ? r : q), c);
+        tri(deck, rv(p), rv(up ? q : r), rv(up ? r : q), c);
       }
+      if (b.roof === "terrace") terrace(ring, h, facade, wallHex);
       return;
     }
     // Rectangle: the ridge runs along the longer pair of sides.
@@ -234,7 +276,7 @@ export function buildExtrusionGeometry(buildings: Building[], bases?: { z: Float
     // Old-town roofs are steep (45°, the pitch of clay-tile roofs in northern Europe); a church
     // tower carries a spire.
     const rise = (short / 2) * (b.pitch ?? (OLD_ROOF.has(b.kind) ? 1 : b.kind === "tenement" || b.kind === "rowhouse" ? 0.75 : ROOF_PITCH));
-    const roofMat = OLD_ROOF.has(b.kind) || b.kind === "tenement" || b.kind === "rowhouse" ? "roof-tile" : "roof-shingle";
+    const roofMat = b.wallHex !== undefined || OLD_ROOF.has(b.kind) || b.kind === "tenement" || b.kind === "rowhouse" ? "roof-tile" : "roof-shingle";
     const mid = (p: P2, q: P2): P2 => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
     let r0 = mid(D, A), r1 = mid(B, C);
     if (b.roof === "hip") {
@@ -256,7 +298,7 @@ export function buildExtrusionGeometry(buildings: Building[], bases?: { z: Float
         uv: [((p[0] - e0[0]) * ux + (p[1] - e0[1]) * uy) / sw, Math.hypot(-(p[0] - e0[0]) * uy + (p[1] - e0[1]) * ux, z - h) / sh],
       });
     };
-    c.setHex(((b.kind === "house" || b.kind === "farm") && b.roofHex) || pick(b.kind === "church" ? SLATE_ROOF : b.kind === "townhouse" || b.kind === "tenement" || b.kind === "rowhouse" || b.kind === "townhall" || b.kind === "barn" || b.kind === "annex" || b.kind === "castle" || b.kind === "civic" ? TILE_ROOF : PITCHED_ROOF, i * 7 + 3), THREE.SRGBColorSpace);
+    c.setHex(((b.kind === "house" || b.kind === "farm" || b.wallHex !== undefined) && b.roofHex) || pick(b.kind === "church" ? SLATE_ROOF : b.kind === "townhouse" || b.kind === "tenement" || b.kind === "rowhouse" || b.kind === "townhall" || b.kind === "barn" || b.kind === "annex" || b.kind === "castle" || b.kind === "civic" ? TILE_ROOF : PITCHED_ROOF, i * 7 + 3), THREE.SRGBColorSpace);
     const fAB = face(A, B), fCD = face(C, D);
     quad(roofMat, fAB(A, h), fAB(B, h), fAB(r1, top), fAB(r0, top), c);
     quad(roofMat, fCD(C, h), fCD(D, h), fCD(r0, top), fCD(r1, top), c);

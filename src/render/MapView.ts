@@ -7,6 +7,7 @@ import * as THREE from "three";
 import type { City } from "../gen/types";
 import { hillshade, shadeTerrain } from "./terrainShading";
 import { ForestLayer } from "./ForestLayer";
+import { buildPoolLayer } from "./PoolLayer";
 import { buildFieldLayer } from "./FieldLayer";
 import { buildWaterLayer } from "./WaterLayer";
 import { buildWaterfrontLayer } from "./WaterfrontLayer";
@@ -253,7 +254,7 @@ export class MapView {
     const { widthM: w, heightM: h } = city.bounds;
 
     const t = city.terrain;
-    const tex = new THREE.DataTexture(shadeTerrain(t), t.cols, t.rows, THREE.RGBAFormat);
+    const tex = new THREE.DataTexture(shadeTerrain(t, !!city.params.med), t.cols, t.rows, THREE.RGBAFormat);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.magFilter = THREE.LinearFilter;
     tex.minFilter = THREE.LinearFilter;
@@ -281,7 +282,7 @@ export class MapView {
     const ot = city.oldTown;
     const old = ot ? (p: { outer: P2[] }) => insideOldTown(ot, ...ringCentroid(p.outer)) : undefined;
     const grounds = new Set((city.landmarks ?? []).filter((l) => l.ground.some((g) => g.kind === "lawn")).map((l) => l.parcel));
-    const lots = buildParcelLayer(city.parcels, this.tex("ground"), TILE.ground[0], new Set(city.buildings.map((b) => b.parcel)), old, grounds, city.params.euro ? euroTint : undefined);
+    const lots = buildParcelLayer(city.parcels, this.tex("ground"), TILE.ground[0], new Set(city.buildings.map((b) => b.parcel)), old, grounds, city.params.med ? southernTint : city.params.euro ? euroTint : undefined);
     this.lotLines = lots.lines;
     this.cityGroup.add(lots.group);
     this.cityGroup.add(buildInfieldLayer((city.interchanges ?? []).flatMap((ic) => ic.infields)));
@@ -299,7 +300,7 @@ export class MapView {
       this.squares2d = sq.flat2d;
       this.cityGroup.add(sq.ground, sq.flat2d);
     } else if (city.oldTown) this.cityGroup.add(pavedSquare(city.oldTown.square, this.tex("setts"), TILE.setts[0]));
-    const transport = buildTransportLayer(city.transport);
+    const transport = buildTransportLayer(city.transport, [], !!city.params.med);
     this.railDetail = [transport.detail];
     this.railFar = [transport.far];
     this.cityGroup.add(transport.group);
@@ -333,7 +334,8 @@ export class MapView {
     this.trees2d = buildTreeLayer2d(city.trees);
     this.cityGroup.add(this.trees2d);
     const light = hillshade(t);
-    this.forest = new ForestLayer(city.forest, (x, y) => light(Math.floor(x / t.cellM), Math.floor(y / t.cellM)));
+    this.forest = new ForestLayer(city.forest, (x, y) => light(Math.floor(x / t.cellM), Math.floor(y / t.cellM)), !!city.params.med);
+    if (city.pools?.length || city.tracks?.length) this.cityGroup.add(buildPoolLayer(city.pools ?? [], city.tracks));
     if (city.fields?.length) this.cityGroup.add(buildFieldLayer(city.fields));
     this.cityGroup.add(this.forest.floor, this.forest.flat);
     this.solid.add(this.forest.solid);
@@ -402,7 +404,7 @@ export class MapView {
     const concrete: number[] = [];
     levels.piers(roads.ways, rail, concrete);
     const off = rail ? railOffGround(rail, surface) : [];
-    const transport = buildTransportLayer(city.transport, off);
+    const transport = buildTransportLayer(city.transport, off, !!city.params.med);
     this.railDetail.push(transport.detail);
     this.railFar.push(transport.far);
     this.lines3d.push(transport.group);
@@ -1024,6 +1026,11 @@ function euroRoads(city: City): { euro?: boolean; roundabouts?: City["roundabout
 /** Ground of European lots: gardens behind closed blocks and terraces, lawns round the estates. */
 function euroTint(p: { zone: number }): number | undefined {
   return p.zone === ZONE.resHigh ? 0xc3d9a6 : p.zone === ZONE.resLow || p.zone === ZONE.suburban ? 0xcddcae : p.zone === ZONE.mixed ? 0xd6dab8 : undefined;
+}
+
+/** The same in the south: paved yards and dry gardens. */
+function southernTint(p: { zone: number }): number | undefined {
+  return p.zone === ZONE.resHigh ? 0xd9d2b4 : p.zone === ZONE.resLow ? 0xdad3b3 : p.zone === ZONE.suburban ? 0xd3d0a4 : p.zone === ZONE.mixed ? 0xdfd3bb : p.zone === ZONE.park ? 0xbcca8d : p.zone === ZONE.rural ? 0xd6cfa2 : undefined;
 }
 
 /** An old town's market square, paved in setts (drawn under the lanes round it). */

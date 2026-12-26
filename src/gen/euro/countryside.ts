@@ -20,7 +20,9 @@ import type { Rng } from "../rng";
 import { FOREST_CELL_M, FOREST_SPECIES, markPolygon, type Forest, type ForestTrees } from "../special/forest";
 import { M } from "../dmath";
 
-export type Crop = "wheat" | "barley" | "rapeseed" | "maize" | "beet" | "ploughed" | "meadow" | "pasture" | "orchard" | "allotment";
+export type Crop = "wheat" | "barley" | "rapeseed" | "maize" | "beet" | "ploughed" | "meadow" | "pasture" | "orchard" | "allotment"
+  // Mediterranean country.
+  | "olive" | "vineyard" | "citrus" | "almond" | "stubble" | "drygrass" | "scrub";
 
 export interface Field {
   /** Outer ring, then holes. */
@@ -40,6 +42,16 @@ const MIN_OPEN = 0.08;
 /** The least a field or a garden plot has left once streets and lots are taken out, m². */
 const FIELD_MIN_M2 = 250, GARDEN_MIN_M2 = 90;
 const CROPS: [Crop, number][] = [["wheat", 27], ["barley", 14], ["rapeseed", 10], ["maize", 14], ["beet", 10], ["ploughed", 9], ["meadow", 11], ["pasture", 5]];
+/** Mediterranean farmland: what is planted with trees and vines, and the rest. */
+const GROVES: [Crop, number][] = [["olive", 52], ["vineyard", 28], ["citrus", 11], ["almond", 9]];
+const DRY_LAND: [Crop, number][] = [["stubble", 34], ["drygrass", 34], ["ploughed", 14], ["scrub", 18]];
+/** Trees of the groves: distance along the row and between rows, m, and their kind. */
+const PLANTED: Partial<Record<Crop, { along: number; between: number; r: [number, number]; h: [number, number]; species: (typeof FOREST_SPECIES)[number] }>> = {
+  olive: { along: 7.5, between: 8, r: [2.1, 2.9], h: [4, 5.6], species: "olive" }, citrus: { along: 5, between: 6, r: [1.7, 2.1], h: [3.2, 4.2], species: "orange" },
+  almond: { along: 7, between: 7, r: [1.9, 2.5], h: [4, 5.2], species: "almond" },
+};
+/** Above this much open country the trees of the groves stand farther apart, m². */
+const GROVE_AREA_M2 = 36e6;
 
 export interface CountryInput {
   /** Cells of a FOREST_CELL_M grid in use for anything else. */
@@ -59,6 +71,8 @@ export interface CountryInput {
   slope: (x: number, y: number) => number;
   /** Share of the countryside that is woodland. */
   woods: number;
+  /** Mediterranean country, with this share of the farmland under groves and vines. */
+  groves?: number;
 }
 
 export interface Countryside {
@@ -93,7 +107,7 @@ export function mostlyPark(p: Parcel, zoneAt: (x: number, y: number) => number):
 }
 
 export function layCountryside(o: CountryInput, rng: Rng): Countryside {
-  const { taken, cols, rows, w, h } = o, cell = FOREST_CELL_M;
+  const { taken, cols, rows, w, h } = o, cell = FOREST_CELL_M, south = o.groves !== undefined;
   const lie = new Noise2D(rng), wild = new Noise2D(rng);
   type Plot = { ring: Ring; angle: number; u: number; v: number; tract: number };
   const plots: Plot[] = [];
@@ -103,7 +117,7 @@ export function layCountryside(o: CountryInput, rng: Rng): Countryside {
   const seeds: P2[] = [];
   for (let j = -1; j <= ny; j++) for (let i = -1; i <= nx; i++) seeds.push([((i + rng.range(0.1, 0.9)) * w) / nx, ((j + rng.range(0.1, 0.9)) * h) / ny]);
   seeds.forEach((s, k) => {
-    const turn = rng.range(-0.35, 0.35), size = rng.range(9_000, 34_000), narrow = rng.range(2, 4.5);
+    const turn = rng.range(-0.35, 0.35), size = rng.range(9_000, 34_000) * (south ? 0.55 : 1), narrow = rng.range(2, 4.5) * (south ? 0.62 : 1);
     let ring: Ring = [[0, 0], [w, 0], [w, h], [0, h]];
     for (let m = 0; m < seeds.length && ring.length > 2; m++) {
       const q = seeds[m];
@@ -155,6 +169,9 @@ export function layCountryside(o: CountryInput, rng: Rng): Countryside {
   let total = 0;
   for (const v of open) total += v;
   const isWood = new Uint8Array(plots.length);
+  // The fashions of a tract: neighbours grow the same.
+  const alike = (tract: number, salt: number) => ((Math.imul(tract + salt, 0x9e3779b1) >>> 4) % 1009) / 1009;
+  const sparse = Math.max(1, Math.sqrt((total * cell * cell) / GROVE_AREA_M2));
   let left = o.woods * total;
   for (const k of order) { if (left <= 0) break; isWood[k] = 1; left -= open[k]; }
 
@@ -207,7 +224,13 @@ export function layCountryside(o: CountryInput, rng: Rng): Countryside {
     if (ring.length < 3) return;
     const homes = Math.min(o.toVillage(mx, my), out[k] < 1.12 ? 0 : Infinity), built = 1 - open[k] / whole[k];
     let crop: Crop;
-    if (homes < 330 && p.u < 0.13) crop = "allotment";
+    if (south) {
+      const from = (list: [Crop, number][], u: number) => { let s = u * list.reduce((a, c) => a + c[1], 0); return list.find((c) => (s -= c[1]) < 0)?.[0] ?? list[0][0]; };
+      const own = p.v * 7.3 % 1;
+      crop = homes < 330 && p.u < 0.08 ? "allotment" : built > 0.45 ? (p.u < 0.5 ? "drygrass" : "scrub")
+        : o.slope(mx, my) > 0.2 ? "scrub" : p.u < 0.22 * (1 - o.groves!) ? from(DRY_LAND, own)
+          : alike(p.tract, 3) * 0.45 + p.v * 0.55 < o.groves! ? from(GROVES, own < 0.6 ? alike(p.tract, 11) : p.u) : from(DRY_LAND, own < 0.5 ? alike(p.tract, 17) : p.u);
+    } else if (homes < 330 && p.u < 0.13) crop = "allotment";
     else if (homes < 420 && p.u < 0.24) crop = "orchard";
     else if (built > 0.45 || (homes < 420 && p.u < 0.6)) crop = p.v < 0.6 ? "meadow" : "pasture";
     else if (p.u > 0.975) crop = "orchard";
@@ -228,6 +251,31 @@ export function layCountryside(o: CountryInput, rng: Rng): Countryside {
         if (within(q, ring, 2.5)) plant(q[0], q[1], rng.range(1.7, 2.2), rng.range(3.5, 4.5), "linden", 4);
       }
     }
+    const grove = PLANTED[crop];
+    if (grove) {
+      const s = ring.map((q) => q[0] * ax[0] + q[1] * ax[1]), t = ring.map((q) => q[0] * ay[0] + q[1] * ay[1]);
+      for (let a = Math.min(...s) + 4; a < Math.max(...s) - 3; a += grove.along * sparse) for (let b = Math.min(...t) + 4; b < Math.max(...t) - 3; b += grove.between * sparse) {
+        // A tree is missing here and there, and none stands quite in line.
+        if (rng.next() < 0.06) continue;
+        const i = a + rng.range(-0.5, 0.5), j = b + rng.range(-0.5, 0.5), q: P2 = [ax[0] * i + ay[0] * j, ax[1] * i + ay[1] * j];
+        if (within(q, ring, 2.5)) plant(q[0], q[1], rng.range(...grove.r), rng.range(...grove.h), grove.species, 4);
+      }
+    } else if (crop === "scrub" || crop === "drygrass") {
+      const [bx, by, cx, cy] = boundsOf(ring), n = Math.round(((cx - bx) * (cy - by)) / ((crop === "scrub" ? 75 : 700) * sparse));
+      for (let k = 0; k < n; k++) {
+        const q: P2 = [rng.range(bx, cx), rng.range(by, cy)], kind = rng.next();
+        if (!within(q, ring, 1.5)) continue;
+        if (kind < 0.9) plant(q[0], q[1], rng.range(0.9, 1.9), rng.range(1.2, 2.6), "shrub", 2);
+        else plant(q[0], q[1], rng.range(2.4, 3.8), rng.range(5, 8), kind < 0.95 ? "holm-oak" : "stone-pine", 5);
+      }
+    }
+    if (south) {
+      // Dry walls between the fields, with a line of cypresses against the wind along a few of them.
+      if (p.u * 13.7 % 1 > 0.06) return;
+      const a = p.ring[0], b = p.ring[1], l = M.hypot(b[0] - a[0], b[1] - a[1]);
+      for (let s = 3; s < l - 2; s += 4) plant(a[0] + ((b[0] - a[0]) * s) / l, a[1] + ((b[1] - a[1]) * s) / l, rng.range(0.9, 1.3), rng.range(8, 13), "cypress", 3);
+      return;
+    }
     // A hedge along one side or two, with here and there a tall tree in it.
     p.ring.forEach((a, i) => {
       const b = p.ring[(i + 1) % p.ring.length], l = M.hypot(b[0] - a[0], b[1] - a[1]);
@@ -246,12 +294,21 @@ export function layCountryside(o: CountryInput, rng: Rng): Countryside {
     const a = o.roads.nodes[e.a], b = o.roads.nodes[e.b], l = M.hypot(b.x - a.x, b.y - a.y) || 1;
     if (o.farOut((a.x + b.x) / 2, (a.y + b.y) / 2) < 1.03) continue;
     const n: P2 = [-(b.y - a.y) / l, (b.x - a.x) / l], off = EURO_SPECS.arterial.rightOfWayM / 2 + 6;
+    const kind = south ? pickRow(a.x, a.y) : "linden";
     for (const side of [1, -1]) for (let s = 7; s < l; s += 15) if (rng.next() < 0.85) {
+      if (!kind) continue;
       const x = a.x + ((b.x - a.x) * s) / l + n[0] * side * off, y = a.y + ((b.y - a.y) * s) / l + n[1] * side * off;
-      plant(x, y, rng.range(2.8, 3.8), rng.range(9, 13), "linden", 0);
+      plant(x, y, kind === "cypress" ? rng.range(1, 1.4) : rng.range(2.8, 3.8), rng.range(9, 13), kind, 0);
     }
   }
   return { fields, noWood, trees: { x: Float32Array.from(tx), y: Float32Array.from(ty), r: Float32Array.from(tr), h: Float32Array.from(th), species: Uint8Array.from(ts) } };
+}
+
+/** What lines a Mediterranean country road, by the kilometre: plane trees, stone pines, cypresses or
+ * nothing at all. */
+function pickRow(x: number, y: number): "plane" | "stone-pine" | "cypress" | null {
+  const h = (Math.imul(Math.floor(x / 900) + 31, 0x9e3779b1) ^ Math.imul(Math.floor(y / 900) + 57, 0x85ebca6b)) >>> 5;
+  return (["plane", "stone-pine", "cypress", null, null] as const)[h % 5];
 }
 
 /** The rings whose bounds touch a box, found through a 250 m grid. */

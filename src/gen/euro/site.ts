@@ -5,7 +5,8 @@
  * right out to its edge and then open country, with the villages it swallowed as centres of their
  * own. */
 
-import type { CityParams, EuroParams } from "../../params";
+import { isMed, type CityParams, type EuroParams } from "../../params";
+import { raiseHill } from "../med/site";
 import { slopes, slopeSuitability, distanceToWater, type Centre, type DensityField } from "../density";
 import { Noise2D } from "../noise";
 import type { OldTown } from "../oldtown";
@@ -24,9 +25,9 @@ type Euro = CityParams & { euro: EuroParams };
 const SPOKES = 72;
 
 /** People per km² of built-up land: about 5,200 in a compact city, 1,900 in a spread-out one (most
- * European cities of this size have 2,500 to 4,500). */
-export function builtDensity(sprawl: number): number {
-  return 5_200 - 3_300 * sprawl;
+ * European cities of this size have 2,500 to 4,500). Mediterranean ones are a fifth denser. */
+export function builtDensity(p: Pick<CityParams, "sprawl" | "med">): number {
+  return (5_200 - 3_300 * p.sprawl) * (p.med ? 1.2 : 1);
 }
 
 /** Density from which land is part of the city, people/km². */
@@ -35,8 +36,8 @@ export function euroUrbanThreshold(sprawl: number): number {
 }
 
 /** Mean radius of the city for its people, m. */
-export function cityRadius(p: Pick<CityParams, "population" | "sprawl">): number {
-  return 1000 * Math.sqrt(p.population / (builtDensity(p.sprawl) * Math.PI));
+export function cityRadius(p: Pick<CityParams, "population" | "sprawl" | "med">): number {
+  return 1000 * Math.sqrt(p.population / (builtDensity(p) * Math.PI));
 }
 
 /** Mean radius of the old walls, m, and the width of the park belt outside them. */
@@ -104,8 +105,13 @@ export function buildEuroDensity(t: Terrain, params: CityParams, bounds: Bounds,
   const p = params as Euro;
   const { cols, rows, cellM, water } = t;
   const n = cols * rows, cellKm2 = (cellM / 1000) ** 2;
-  const slope = slopes(t), toWater = distanceToWater(t);
+  let slope = slopes(t);
+  const toWater = distanceToWater(t);
   const centres = placeCentres(t, p, bounds, rng, slope, toWater);
+  if (isMed(p)) {
+    raiseHill(t, centres[0], wallSize(p, bounds).wallM, p.med, rng);
+    slope = slopes(t);
+  }
   const texture = new Noise2D(rng);
   const people = new Float32Array(n), landValue = new Float32Array(n);
   const urban = euroUrbanThreshold(p.sprawl) * cellKm2;
@@ -148,7 +154,7 @@ export function buildEuroDensity(t: Terrain, params: CityParams, bounds: Bounds,
   };
   // Water and hills take land from the circle: the city spreads until it has the area it needs, or
   // reaches the edge of the map.
-  const want = p.population / builtDensity(p.sprawl), most = 0.62 * Math.min(bounds.widthM, bounds.heightM);
+  const want = p.population / builtDensity(p), most = 0.62 * Math.min(bounds.widthM, bounds.heightM);
   let Rc = Math.min(cityRadius(p), most);
   for (let k = 0; k < 6 && fill(Rc) < want && Rc < most; k++) Rc = Math.min(most, Rc * 1.1);
   tidyEdge(people, urban, t, centres[0]);

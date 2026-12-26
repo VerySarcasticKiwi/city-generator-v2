@@ -3,8 +3,9 @@
 export type WaterMode = "none" | "river" | "coast" | "lake";
 /** "european": the town grew from a walled old town (narrow organic lanes, a market square and a
  * ring road on the line of the old walls), as in Quebec City or Old Montreal; the rest of it is
- * North American. "euro-city": a European city throughout (see src/gen/euro). */
-export type CityStyle = "north-american" | "european" | "euro-city";
+ * North American. "euro-city": a European city throughout (see src/gen/euro). "mediterranean": a
+ * European city of the south, by its own rules where the two differ (see src/gen/med). */
+export type CityStyle = "north-american" | "european" | "euro-city" | "mediterranean";
 
 /** Landmarks and park features the user can leave out (the landmark checklist). */
 export const LANDMARK_IDS = [
@@ -44,8 +45,10 @@ export interface CityParams {
   /** Landmarks left out by the user; everything else is built where the town is big enough and
    * there is room. */
   skip: LandmarkId[];
-  /** Settings of the "euro-city" style; absent for the others. */
+  /** Settings of the "euro-city" and "mediterranean" styles; absent for the others. */
   euro?: EuroParams;
+  /** Settings of the "mediterranean" style only. */
+  med?: MedParams;
 }
 
 /** What only European cities have a slider for. */
@@ -78,9 +81,34 @@ export interface EuroParams {
   woods: number;
 }
 
-/** Whether a city is European throughout. */
+/** What only Mediterranean cities have a slider for, each 0 to 1. */
+export interface MedParams {
+  /** How high the old town stands: 0 on level ground, 1 on a hill of some 60 m. */
+  hill: number;
+  /** Share of the houses that are whitewashed; the others are ochre, cream and pink. */
+  whitewash: number;
+  /** Share of the houses with a flat roof terrace; the others have low roofs of clay tiles. */
+  flatRoofs: number;
+  /** Share of the newer quarters laid out as a straight grid. */
+  grid: number;
+  /** How far blocks of flats take the place of houses, and how tall they are. */
+  flats: number;
+  /** How much of the shore near the city is hotels and holiday flats. */
+  resort: number;
+  /** Share of the farmland under olives, vines and fruit trees. */
+  groves: number;
+  /** How many houses stand on their own among the fields. */
+  scattered: number;
+}
+
+/** Whether a city is European throughout, Mediterranean ones included. */
 export function isEuro(p: Pick<CityParams, "euro">): p is { euro: EuroParams } {
   return !!p.euro;
+}
+
+/** Whether a city is Mediterranean. */
+export function isMed(p: Pick<CityParams, "euro" | "med">): p is { euro: EuroParams; med: MedParams } {
+  return !!p.med;
 }
 
 /** Whether the user left this landmark in. */
@@ -135,6 +163,8 @@ export const NUMERIC_PARAMS: readonly NumericParamDef[] = [
 
 export interface EuroParamDef extends Omit<NumericParamDef, "key" | "euroNote"> {
   key: keyof EuroParams;
+  /** The same for a Mediterranean city, where it works differently; null where it has no such slider. */
+  medNote?: string | null;
 }
 
 export const EURO_PARAMS: readonly EuroParamDef[] = [
@@ -143,7 +173,8 @@ export const EURO_PARAMS: readonly EuroParamDef[] = [
   { key: "coreFloors", label: "Old town height limit", min: 3, max: 8, step: 1, format: (v) => `${v} floors`,
     note: "The tallest a building in the old town may be, church and town hall towers aside. Above 5, all its houses grow with it. Streets nearby may go two floors higher." },
   { key: "greenBelt", label: "Green belt", min: 0, max: 1, step: 0.05, format: pct,
-    note: "Width of the ring of park on the line of the old town walls, as in Kraków or Vienna. 0% leaves it out, 100% makes it about 90 m wide." },
+    note: "Width of the ring of park on the line of the old town walls, as in Kraków or Vienna. 0% leaves it out, 100% makes it about 90 m wide.",
+    medNote: null },
   { key: "squares", label: "Civic squares", min: 1, max: 8, step: 1, format: String,
     note: "Paved squares with cafe tables, trees and stalls. First the market square, then one for each extra centre, then small ones in the old town where they fit." },
   { key: "business", label: "Business district", min: 0, max: 1, step: 0.05, format: (v) => (v === 0 ? "None" : pct(v)),
@@ -163,12 +194,42 @@ export const EURO_PARAMS: readonly EuroParamDef[] = [
   { key: "villages", label: "Villages around", min: 0, max: 10, step: 1, format: String,
     note: "Villages along the roads out of town, each with a church. Round a small town they are hamlets, and there are fewer where the map has no room for them." },
   { key: "woods", label: "Woodland", min: 0, max: 1, step: 0.05, format: pct,
-    note: "Share of the countryside covered by woods. The rest is fields, meadows and orchards." },
+    note: "Share of the countryside covered by woods. The rest is fields, meadows and orchards.",
+    medNote: "Share of the countryside covered by woods of stone pine and holm oak, mostly on the steeper land. The rest is farmed or scrub." },
 ];
+
+export interface MedParamDef extends Omit<NumericParamDef, "key" | "euroNote"> {
+  key: keyof MedParams;
+}
+
+export const MED_PARAMS: readonly MedParamDef[] = [
+  { key: "hill", label: "Old town on a hill", min: 0, max: 1, step: 0.05, format: (v) => (v === 0 ? "Level" : pct(v)),
+    note: "How high the old town stands above the land round it. 0% puts it on level ground, 100% on a hill of about 60 m with stepped lanes." },
+  { key: "whitewash", label: "Whitewashed houses", min: 0, max: 1, step: 0.05, format: pct,
+    note: "Share of the houses painted white, as on the Greek islands or in Andalusia. The others are ochre, cream and pink, as in Italy." },
+  { key: "flatRoofs", label: "Roof terraces", min: 0, max: 1, step: 0.05, format: pct,
+    note: "Share of the houses with a flat roof to sit on. The others have a low roof of clay tiles." },
+  { key: "grid", label: "Planned grid", min: 0, max: 1, step: 0.05, format: pct,
+    note: "How many of the newer quarters are laid out in straight streets at right angles, as in Barcelona or Bari. The old town never is." },
+  { key: "flats", label: "Blocks of flats", min: 0, max: 1, step: 0.05, format: pct,
+    note: "Low gives houses in rows and villas. High fills the newer quarters with blocks of four to seven floors with balconies." },
+  { key: "resort", label: "Seaside hotels", min: 0, max: 1, step: 0.05, format: (v) => (v === 0 ? "None" : pct(v)),
+    note: "How much of the shore in and near the city is hotels and holiday flats with pools. It needs a coast or a lake." },
+  { key: "groves", label: "Olive groves and vineyards", min: 0, max: 1, step: 0.05, format: pct,
+    note: "Share of the farmland planted with olives, vines, oranges and almonds. The rest is dry pasture, stubble and scrub." },
+  { key: "scattered", label: "Houses in the country", min: 0, max: 1, step: 0.05, format: pct,
+    note: "How many villas and small farms stand on their own among the groves, on gravel tracks off the country roads, some with a pool." },
+];
+
+export const DEFAULT_MED: MedParams = { hill: 0.4, whitewash: 0.35, flatRoofs: 0.5, grid: 0.5, flats: 0.5, resort: 0.4, groves: 0.6, scattered: 0.4 };
 
 export const DEFAULT_EURO: EuroParams = {
   oldTown: 0.5, coreFloors: 5, greenBelt: 0.5, squares: 5, business: 0.5, mixedUse: 0.5,
   rings: 2, roundabouts: 0.6, trams: 3, bikeLanes: 0.6, pedestrian: 0.6, villages: 6, woods: 0.25,
+};
+/** What the same settings start from in a Mediterranean city: no park belt or trams, more squares. */
+export const DEFAULT_MED_EURO: EuroParams = {
+  ...DEFAULT_EURO, greenBelt: 0, squares: 6, business: 0.4, mixedUse: 0.6, trams: 0, bikeLanes: 0.25, pedestrian: 0.7, villages: 5, woods: 0.2,
 };
 
 export const WATER_OPTIONS: readonly { value: WaterMode; label: string }[] = [
@@ -182,6 +243,7 @@ export const STYLE_OPTIONS: readonly { value: CityStyle; label: string }[] = [
   { value: "north-american", label: "North American" },
   { value: "european", label: "North American with old town" },
   { value: "euro-city", label: "European" },
+  { value: "mediterranean", label: "Mediterranean" },
 ];
 
 export const MAX_SEED = 2 ** 32 - 1;
@@ -204,8 +266,13 @@ export const DEFAULT_PARAMS: CityParams = {
 };
 
 /** What a city of a style starts from: European ones are compact, with several centres (the old
- * villages they grew over), countryside close by, and none of the most American landmarks. */
+ * villages they grew over), countryside close by, and none of the most American landmarks.
+ * Mediterranean ones lie by the sea, closer built and with fewer parks. */
 export function defaultsFor(style: CityStyle): CityParams {
+  if (style === "mediterranean") return {
+    ...DEFAULT_PARAMS, style, areaKm2: 28, centres: 2, densityFalloff: 0.5, terrainRoughness: 0.4, water: "coast", sprawl: 0.25, greenShare: 0.07, industrialShare: 0.08, maxFloors: 25,
+    skip: ["waterTowers", "golf", "garages"], euro: { ...DEFAULT_MED_EURO }, med: { ...DEFAULT_MED },
+  };
   if (style !== "euro-city") return { ...DEFAULT_PARAMS, style };
   return {
     ...DEFAULT_PARAMS, style, areaKm2: 30, centres: 3, densityFalloff: 0.5, sprawl: 0.3, greenShare: 0.14, industrialShare: 0.12, maxFloors: 25,
@@ -243,9 +310,19 @@ function clamp(v: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, v));
 }
 
+/** The settings of a style, each in its range and on its step, with the defaults for those left out. */
+function inRange<T extends { [K in keyof T]: number }>(defs: readonly { key: keyof T; min: number; max: number; step: number }[], usual: T, input?: Partial<T>): T {
+  const out = { ...usual, ...input } as T;
+  for (const { key, min, max, step } of defs) {
+    const raw = Number(out[key]), v = Number.isFinite(raw) ? raw : usual[key];
+    (out[key] as number) = Number(clamp(min + Math.round((clamp(v, min, max) - min) / step) * step, min, max).toFixed(6));
+  }
+  return out;
+}
+
 /** Returns a copy with every value clamped to its allowed range and snapped to its step. */
 export function normalizeParams(input: Partial<CityParams>): CityParams {
-  const base = input.style === "euro-city" ? defaultsFor("euro-city") : DEFAULT_PARAMS;
+  const base = input.style === "euro-city" || input.style === "mediterranean" ? defaultsFor(input.style) : DEFAULT_PARAMS;
   const p: CityParams = { ...base, ...input };
   for (const def of NUMERIC_PARAMS) {
     const raw = Number(p[def.key]);
@@ -253,15 +330,10 @@ export function normalizeParams(input: Partial<CityParams>): CityParams {
     const snapped = def.min + Math.round((clamp(v, def.min, def.max) - def.min) / def.step) * def.step;
     (p[def.key] as number) = Number(clamp(snapped, def.min, def.max).toFixed(6));
   }
-  if (p.style === "euro-city") {
-    const e = { ...DEFAULT_EURO, ...input.euro };
-    for (const def of EURO_PARAMS) {
-      const raw = Number(e[def.key]);
-      const v = Number.isFinite(raw) ? raw : DEFAULT_EURO[def.key];
-      e[def.key] = Number(clamp(def.min + Math.round((clamp(v, def.min, def.max) - def.min) / def.step) * def.step, def.min, def.max).toFixed(6));
-    }
-    p.euro = e;
-  } else delete p.euro;
+  if (p.style === "euro-city" || p.style === "mediterranean") p.euro = inRange(EURO_PARAMS, base.euro!, input.euro);
+  else delete p.euro;
+  if (p.style === "mediterranean") p.med = inRange(MED_PARAMS, DEFAULT_MED, input.med);
+  else delete p.med;
   // More people than the land can hold: the city takes the land it needs.
   p.areaKm2 = Math.max(p.areaKm2, minAreaFor(p.population, p.maxFloors));
   const seed = Number(p.seed);

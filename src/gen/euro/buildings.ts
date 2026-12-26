@@ -15,11 +15,11 @@
  * Homes are sized by who lives in them: two or three people to a house, FLAT_M2_PER_PERSON to each
  * in a flat. The houses of the closed blocks go up or down until the city has just the room it needs. */
 
-import { type CityParams, type EuroParams } from "../../params";
-import { convexOverlap, insideWithMargin, BUILDING_RULES, frontEdges, frontStrip, placeBehind, placeFacing, type Building, type BuildingKind, type RoofKind } from "../buildings";
+import { type CityParams, type EuroParams, type MedParams } from "../../params";
+import { convexOverlap, insideWithMargin, pointInRing, BUILDING_RULES, frontEdges, frontStrip, placeBehind, placeFacing, type Building, type BuildingKind, type RoofKind } from "../buildings";
 import type { DensityField } from "../density";
 import { difference } from "../clip";
-import { boundsOf, clipHalfPlane, ringArea, ringCentroid, type P2, type Ring } from "../geom";
+import { boundsOf, clipHalfPlane, distToSegment, ringArea, ringCentroid, type P2, type Ring } from "../geom";
 import { homeCapacity, RESIDENTIAL_SHARE, shareOut } from "../homes";
 import { insideOldTown, type OldTown } from "../oldtown";
 import { farmBuildings } from "./farms";
@@ -42,6 +42,8 @@ const BLOCK_MAX_FLOORS = 7;
 export const ESTATES_MIN_POPULATION = 20_000, TOWERS_MIN_POPULATION = 60_000;
 /** Floor area of a block of flats per person, stairs and walls included, m². */
 export const FLAT_M2_PER_PERSON = 62;
+/** The same in a Mediterranean city, where one flat in four is let to visitors or stands empty. */
+const MED_FLAT_M2_PER_PERSON = 84;
 /** People in one house, by kind. */
 const HOUSEHOLD: Partial<Record<BuildingKind, number>> = { house: 2.6, rowhouse: 2.4, farm: 3.5 };
 
@@ -54,14 +56,24 @@ const LOT = {
   villa: { frontageM: 18, maxDepthM: 40, minAreaM2: 350, maxAreaM2: 950 },
   works: { frontageM: 62, maxDepthM: 125, minAreaM2: 1_800, maxAreaM2: 14_000 },
   tower: { frontageM: 46, maxDepthM: 60, minAreaM2: 900, maxAreaM2: 4_000 },
+  /** A Mediterranean block of flats on a plot of its own. */
+  palazzina: { frontageM: 25, maxDepthM: 34, minAreaM2: 380, maxAreaM2: 1_250 },
+  hotel: { frontageM: 66, maxDepthM: 78, minAreaM2: 1_300, maxAreaM2: 8_000 },
   /** One building round a courtyard, where others stand house by house. */
   court: { frontageM: 56, maxDepthM: 50, minAreaM2: 1_150, maxAreaM2: 3_800 },
 } satisfies Record<string, ParcelRule>;
 
-type Type = "town" | "block" | "narrow" | "estate" | "terrace" | "villa" | "tower" | "works" | "other";
+type Type = "town" | "block" | "narrow" | "estate" | "terrace" | "villa" | "tower" | "works" | "palazzina" | "hotel" | "other";
 
-function typeAt(zone: number, x: number, y: number, d: DensityField, walls: OldTown, population: number): Type {
+function typeAt(zone: number, x: number, y: number, d: DensityField, walls: OldTown, population: number, med?: MedParams): Type {
   const small = population < ESTATES_MIN_POPULATION;
+  if (med) {
+    if (zone === ZONE.resHigh && onResort(d, x, y)) return "hotel";
+    // Flats went up between the houses a street at a time.
+    const open = zone === ZONE.resHigh && !small && farOut(d, x, y) >= ESTATES_FROM;
+    const share = open ? 0.75 : zone === ZONE.resHigh && small ? med.flats : zone === ZONE.resLow ? 0.1 + 0.8 * med.flats : zone === ZONE.suburban ? 0.3 * med.flats : 0;
+    if (patchAt(x, y, FLATS_PATCH_M) < share) return "palazzina";
+  }
   switch (zone) {
     case ZONE.mixed: return insideOldTown(walls, x, y) ? "town" : small ? "narrow" : "block";
     case ZONE.resHigh: return small ? "narrow" : farOut(d, x, y) < ESTATES_FROM ? "block" : "estate";
@@ -75,26 +87,34 @@ function typeAt(zone: number, x: number, y: number, d: DensityField, walls: OldT
 
 /** Share of the closed blocks put up in one go, with one building round each courtyard, and the size of
  * the patches they stand in, m. */
-const COURT_SHARE = 0.22, COURT_PATCH_M = 90;
+const COURT_SHARE = 0.22, COURT_PATCH_M = 90, FLATS_PATCH_M = 70;
 /** None where the whole map is this crowded, people per km²: every yard is needed for homes. */
 const COURT_MAX_PER_KM2 = 12_000;
 /** Least plot for one, m². */
 const COURT_MIN_M2 = 1_100;
 
 /** Whether the land here was built up by one owner at a time: patches, the same ones in every city. */
-function oneOwner(x: number, y: number): boolean {
-  let h = Math.imul(Math.floor(x / COURT_PATCH_M) + 7919, 0x9e3779b1) ^ Math.imul(Math.floor(y / COURT_PATCH_M) + 104_729, 0x85ebca6b);
+const oneOwner = (x: number, y: number): boolean => patchAt(x, y, COURT_PATCH_M) < COURT_SHARE;
+
+/** A number from 0 to 1 for the patch of land a point lies in. */
+export function patchAt(x: number, y: number, sizeM: number): number {
+  let h = Math.imul(Math.floor(x / sizeM) + 7919, 0x9e3779b1) ^ Math.imul(Math.floor(y / sizeM) + 104_729, 0x85ebca6b);
   h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
-  return ((h ^ (h >>> 13)) >>> 0) / 4294967296 < COURT_SHARE;
+  return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
+}
+
+function onResort(d: DensityField, x: number, y: number): boolean {
+  const r = d.resort;
+  return !!r && r.on[Math.min(r.rows - 1, Math.max(0, Math.floor(y / r.cellM))) * r.cols + Math.min(r.cols - 1, Math.max(0, Math.floor(x / r.cellM)))] === 1;
 }
 
 /** Old-town plots run deep into the block, behind a narrow front. */
 const TOWN_LOT: ParcelRule = { ...OLD_TOWN_LOT, maxDepthM: 42, maxAreaM2: 480 };
 
-export function euroLotRule(d: DensityField, ot: OldTown, population: number, areaKm2: number): (zone: number, x: number, y: number) => ParcelRule | undefined {
+export function euroLotRule(d: DensityField, ot: OldTown, population: number, areaKm2: number, med?: MedParams): (zone: number, x: number, y: number) => ParcelRule | undefined {
   const walls = withinWalls(ot), roomy = population / areaKm2 < COURT_MAX_PER_KM2;
   return (zone, x, y) => {
-    const type = typeAt(zone, x, y, d, walls, population);
+    const type = typeAt(zone, x, y, d, walls, population, med);
     return type === "town" ? TOWN_LOT : type === "block" && roomy && oneOwner(x, y) ? LOT.court : type === "other" ? PARCEL_RULES[zone] : LOT[type];
   };
 }
@@ -105,10 +125,13 @@ const towerRule = { ...BUILDING_RULES[ZONE.cbd]!, front: [2, 6] as [number, numb
 
 const worksRule = { ...BUILDING_RULES[ZONE.industrial]!, front: [6, 12] as [number, number], side: 4, rear: 5, width: [26, 130] as [number, number], depth: [24, 100] as [number, number] };
 
+const palazzinaRule = { ...BUILDING_RULES[ZONE.resHigh]!, front: [2.5, 5] as [number, number], side: 2.5, rear: 3, width: [13, 27] as [number, number], depth: [12, 19] as [number, number] };
+const hotelRule = { ...BUILDING_RULES[ZONE.resHigh]!, front: [8, 16] as [number, number], side: 5, rear: 14, width: [32, 86] as [number, number], depth: [15, 19] as [number, number] };
+
 /** Clay tiles on most detached houses, sRGB. */
 const HOUSE_TILES = [0xa9563c, 0x9c4d36, 0xb4623f, 0x8d4a3a, 0xa85a44, 0x7d4438, 0xb86a48];
 /** Height of a storey, m. */
-const STOREY: Partial<Record<BuildingKind, number>> = { townhouse: 3.2, tenement: 3.4, apartment: 2.9, rowhouse: 2.9, house: 3, office: 3.8, retail: 4.5, industrial: 8, farm: 3, barn: 5, annex: 3.4 };
+const STOREY: Partial<Record<BuildingKind, number>> = { townhouse: 3.2, tenement: 3.4, apartment: 2.9, rowhouse: 2.9, house: 3, office: 3.8, retail: 4.5, industrial: 8, farm: 3, barn: 5, annex: 3.4, hotel: 3.1 };
 
 /** Houses in a row, whose eaves are never quite level with the next. */
 const WALL_TO_WALL = new Set<BuildingKind>(["townhouse", "tenement"]);
@@ -287,6 +310,19 @@ function fillWorks(lot: Parcel, there: Ring[]): Ring[] {
   return out;
 }
 
+/** Whether the walls of a building keep to its lot. On the long thin lots along a railway, which bend so
+ * little that they pass for straight, they may not. */
+function staysOn(lot: Ring, r: Ring): boolean {
+  return r.every((a, i) => {
+    const b = r[(i + 1) % r.length], n = Math.ceil(M.hypot(b[0] - a[0], b[1] - a[1]) / 8);
+    for (let k = 1; k < n; k++) {
+      const p: P2 = [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n];
+      if (!pointInRing(p, lot) && lot.every((c, j) => distToSegment(p, c, lot[(j + 1) % lot.length]) > 1.5)) return false;
+    }
+    return true;
+  });
+}
+
 function convex(r: Ring): boolean {
   let sign = 0;
   for (let i = 0; i < r.length; i++) {
@@ -315,7 +351,7 @@ export function buildEuroBuildings(
   parcels: Parcel[], t: Terrain, d: DensityField, params: CityParams, rng: Rng, ot: OldTown, taken: ReadonlySet<number>,
 ): Building[] {
   const euro = params.euro as EuroParams;
-  const walls = withinWalls(ot);
+  const walls = withinWalls(ot), med = params.med, perPerson = med ? MED_FLAT_M2_PER_PERSON : FLAT_M2_PER_PERSON;
   const out: (Building & { most: number; type: Type })[] = [];
   const limit = Math.min(euro.coreFloors, params.maxFloors);
   const people = params.population, roomy = people / params.areaKm2 < COURT_MAX_PER_KM2;
@@ -333,10 +369,11 @@ export function buildEuroBuildings(
   parcels.forEach((lot, pi) => {
     if (lot.zone === ZONE.park || !lot.street.length) return;
     const [x, y] = ringCentroid(lot.outer);
-    const type = typeAt(lot.zone, x, y, d, walls, params.population);
+    const type = typeAt(lot.zone, x, y, d, walls, params.population, med);
     const near = nearWalls(ot, x, y) < HEIGHT_ZONE_M;
     const cap = Math.min(params.maxFloors, near ? limit + 2 : Infinity);
     const put = (ring: Ring, kind: BuildingKind, roof: RoofKind, floors: number, most: number) => {
+      if (med && type !== "town" && !staysOn(lot.outer, ring)) return;
       const f = Math.max(1, Math.min(floors, most));
       out.push({ outer: ring, kind, roof, floors: f, heightM: 0, residents: 0, parcel: pi, zone: lot.zone, footprintM2: Math.abs(ringArea(ring)), most, type });
     };
@@ -357,7 +394,7 @@ export function buildEuroBuildings(
     } else if (type === "block") {
       const most = Math.min(cap, BLOCK_MAX_FLOORS + (roomy ? 0 : 1));
       // Each house was built on its own: a floor more or less than its neighbours.
-      const usual = people < TOWERS_MIN_POPULATION || farOut(d, x, y) > 0.38 ? 3 : 4;
+      const usual = med ? Math.floor((people < ESTATES_MIN_POPULATION ? 1.7 : 2.3) + 2.2 * med.flats + patchAt(x + 31, y + 17, FLATS_PATCH_M)) : people < TOWERS_MIN_POPULATION || farOut(d, x, y) > 0.38 ? 3 : 4;
       const deep = rng.range(11.5, 14), court = roomy && lot.areaM2 >= COURT_MIN_M2 ? roundCourt(lot, deep, u > 0.75) : null;
       if (court) { put(court, "tenement", "flat", usual + (f < 0.7 ? 0 : 1), most); return; }
       const wings = alongStreets(lot, deep, true);
@@ -385,6 +422,14 @@ export function buildEuroBuildings(
         if (!ring) break;
         put(ring, "apartment", "flat", floors, Math.min(cap, Math.max(floors, roomy ? 8 : 14)));
       }
+    } else if (type === "palazzina") {
+      const ring = loose(palazzinaRule);
+      const floors = Math.round(2.1 + 2.6 * med!.flats - (people < ESTATES_MIN_POPULATION ? 0.6 : 0)) + (f < 0.28 ? -1 : f < 0.74 ? 0 : 1);
+      if (ring) put(ring, "apartment", "flat", Math.max(2, floors), Math.min(cap, BLOCK_MAX_FLOORS + 1));
+      else { const r = loose(villaRule); if (r) put(r, "house", "hip", 2, 3); }
+    } else if (type === "hotel") {
+      const ring = loose(hotelRule) ?? loose(palazzinaRule);
+      if (ring) put(ring, "hotel", "flat", Math.round((people < ESTATES_MIN_POPULATION ? 2.6 : 3.8) + 5 * f * u + f), Math.min(cap, 10));
     } else if (type === "terrace") {
       const rows = alongStreets(lot, 9.5, false);
       for (const ring of rows) put(ring, "rowhouse", roofFor(ring), f < 0.75 ? 2 : 3, 3);
@@ -412,6 +457,11 @@ export function buildEuroBuildings(
       for (const r of [...halls, ...fillWorks(lot, halls)]) put(r, "industrial", "flat", 1, 2);
     } else {
       const rule = BUILDING_RULES[lot.zone];
+      if (rule?.kind === "farm" && lot.frontageM < 40) { // a villa in the country
+        const ring = loose({ ...villaRule, front: [7, 13], width: [10, 15] });
+        if (ring) put(ring, "house", "hip", f < 0.6 ? 1 : 2, 2);
+        return;
+      }
       if (rule?.kind === "farm") {
         farmBuildings(lot.street[0], rng).forEach((r, i) => put(r, i ? "barn" : "farm", "gable", i ? 1 : 2, i ? 1 : 2));
         return;
@@ -424,13 +474,14 @@ export function buildEuroBuildings(
   // Everyone gets a home: the houses of the blocks go up, or down from the edge of the city inwards, a
   // floor at a time until the city has the room it needs. No home takes more than it can hold.
   const usual = (b: (typeof out)[number]) => (taken.has(b.parcel) || !RESIDENTIAL_SHARE[b.zone] ? 0
-    : HOUSEHOLD[b.kind] ?? (b.kind === "townhouse" || b.kind === "tenement" || b.kind === "apartment" || b.kind === "office" ? (b.footprintM2 * b.floors * (RESIDENTIAL_SHARE[b.zone] ?? 0)) / FLAT_M2_PER_PERSON : 0));
+    : HOUSEHOLD[b.kind] ?? (b.kind === "townhouse" || b.kind === "tenement" || b.kind === "apartment" || b.kind === "office" ? (b.footprintM2 * b.floors * (RESIDENTIAL_SHARE[b.zone] ?? 0)) / perPerson : 0));
   const flats = out.map((b, k) => ({ b, order: farOut(d, b.outer[0][0], b.outer[0][1]) + 0.5 * ((k * 0.618034) % 1) }))
     .filter(({ b }) => (b.kind === "tenement" || b.kind === "apartment" || (b.kind === "townhouse" && b.type === "narrow")) && !taken.has(b.parcel)).sort((a, b) => a.order - b.order);
   let housed = out.reduce((s, b) => s + usual(b), 0);
   const step = (b: (typeof out)[number], by: number) => { const was = usual(b); b.floors += by; housed += usual(b) - was; };
   for (let k = 0; k < 11 && housed < people; k++) for (const { b } of flats) if (housed < people && b.floors < b.most) step(b, 1);
-  for (let k = 0; k < 2; k++) for (let i = flats.length - 1; i >= 0 && housed > 1.05 * people; i--) if (flats[i].b.floors > (k ? 2 : 3)) step(flats[i].b, -1);
+  // (In a Mediterranean city flats that nobody needs all year are let to visitors.)
+  for (let k = 0; k < (med ? 1 : 2); k++) for (let i = flats.length - 1; i >= 0 && housed > 1.05 * people; i--) if (flats[i].b.floors > (med ? 4 : k ? 2 : 3)) step(flats[i].b, -1);
   const cap = out.map((b) => (taken.has(b.parcel) ? 0 : homeCapacity(b, b.floors)));
   const cellM2 = t.cellM * t.cellM;
   const demand = out.map((b, k) => {

@@ -4,10 +4,10 @@
 
 import * as THREE from "three";
 import { FOREST_SPECIES, type Forest, type ForestTrees } from "../gen/special/forest";
-import { SPECIES_COLOR, TREE_LOD_MID_MAX_MPP, TREE_LOD_NEAR_MAX_MPP, treeShapes, type Ground } from "./NatureLayer";
+import { SPECIES_COLOR, crownRise, TREE_LOD_MID_MAX_MPP, TREE_LOD_NEAR_MAX_MPP, treeShapes, type Ground } from "./NatureLayer";
 
 const TILE_M = 500;
-const FLOOR = 0x55703c;
+const FLOOR = 0x55703c, SOUTHERN_FLOOR = 0x8a8455;
 /** Above the terrain and water, below the lots (0.05). */
 const Z_FLOOR = 0.043;
 /** Height of the crowns on the flat map: with the other trees. */
@@ -18,7 +18,9 @@ const SIMPLE_FROM_MPP = 1.2;
 const SPARSE = 4, SPARSE_SCALE = 1.9;
 /** Most trees drawn one by one; with more in view the sparse version is used. */
 export const FOREST_FULL_MAX = 110_000;
-const CONIFER_FROM = FOREST_SPECIES.indexOf("pine");
+/** Which species have pointed crowns, and how far the others rise from their middle, in radii. */
+const POINTED = FOREST_SPECIES.map((s) => s === "pine" || s === "spruce" || s === "cypress");
+const RISE = FOREST_SPECIES.map((s) => crownRise(s, 0.95));
 
 type Level = "near" | "mid" | "simple" | "sparse";
 
@@ -49,9 +51,9 @@ export class ForestLayer {
 
   /** `light` is how brightly the sun lights the ground at a place (1 on the flat), so hills and
    * valleys still show through the woods. */
-  constructor(forest: Forest, private light: (x: number, y: number) => number = () => 1) {
+  constructor(forest: Forest, private light: (x: number, y: number) => number = () => 1, southern = false) {
     this.trees = forest.trees;
-    this.floor = floorMesh(forest);
+    this.floor = floorMesh(forest, southern ? SOUTHERN_FLOOR : FLOOR);
     const { x, y } = forest.trees;
     const lists = new Map<string, number[]>();
     for (let k = 0; k < x.length; k++) {
@@ -143,12 +145,12 @@ export class ForestLayer {
       m.computeBoundingSphere();
       g.add(m);
     };
-    add(part("round"), list.filter((k) => species[k] < CONIFER_FROM), (m, i, k) => {
-      const rr = r[k] * scale;
-      place(m, i, rr, rr, r[k] * 0.95, x[k], y[k], ground(x[k], y[k]) + h[k] - r[k] * 0.95);
+    add(part("round"), list.filter((k) => !POINTED[species[k]]), (m, i, k) => {
+      const rr = r[k] * scale, rise = r[k] * RISE[species[k]];
+      place(m, i, rr, rr, rise, x[k], y[k], ground(x[k], y[k]) + h[k] - rise);
     });
-    add(part("cone"), list.filter((k) => species[k] >= CONIFER_FROM), (m, i, k) => place(m, i, r[k] * scale, r[k] * scale, h[k] * 0.87, x[k], y[k], ground(x[k], y[k]) + h[k] * 0.13));
-    if (level === "near") add(part("trunk"), list, (m, i, k) => place(m, i, 1, 1, h[k] * (species[k] < CONIFER_FROM ? 0.6 : 0.2), x[k], y[k], ground(x[k], y[k])), true);
+    add(part("cone"), list.filter((k) => POINTED[species[k]]), (m, i, k) => place(m, i, r[k] * scale, r[k] * scale, h[k] * 0.87, x[k], y[k], ground(x[k], y[k]) + h[k] * 0.13));
+    if (level === "near") add(part("trunk"), list, (m, i, k) => place(m, i, 1, 1, h[k] * (POINTED[species[k]] ? 0.2 : RISE[species[k]] < 0.5 ? 0.85 : 0.6), x[k], y[k], ground(x[k], y[k])), true);
     return g;
   }
 
@@ -200,7 +202,7 @@ function crownDisc(sides: number): THREE.BufferGeometry {
   return g;
 }
 
-function floorMesh(forest: Forest): THREE.Mesh {
+function floorMesh(forest: Forest, floor: number): THREE.Mesh {
   const pos: number[] = [];
   for (const { rings } of forest.patches) {
     const [outer, ...holes] = rings.map((r) => r.map(([x, y]) => new THREE.Vector2(x, y)));
@@ -209,5 +211,5 @@ function floorMesh(forest: Forest): THREE.Mesh {
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: new THREE.Color().setHex(FLOOR, THREE.SRGBColorSpace) }));
+  return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: new THREE.Color().setHex(floor, THREE.SRGBColorSpace) }));
 }
