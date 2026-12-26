@@ -12,6 +12,8 @@ export interface RoadNode {
   /** Grade-separated crossing: the higher-class road passes at `z`, lower roads at `zMinor`. */
   overpass?: boolean;
   zMinor?: number;
+  /** A dead end without a turning circle (Mediterranean cities). */
+  plain?: true;
 }
 
 /** Elevation of a node as seen by an edge of the given class (differs only at overpasses). */

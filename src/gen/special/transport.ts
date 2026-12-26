@@ -22,7 +22,7 @@ import { buildRail, corridorChunks, FRONTAGE_OFFSET_M, RAIL_ROW_M, type Rail, ty
 import { clearOldTown } from "../euro/network";
 import { buildAirport, type Airport } from "./airport";
 import { buildPort, type Port, type PortResult } from "./port";
-import { buildHarbour, CONTAINER_PORT_MIN_POPULATION } from "../euro/harbour";
+import { buildHarbour, CONTAINER_PORT_MIN_POPULATION, MED_CONTAINER_PORT_MIN_POPULATION } from "../euro/harbour";
 
 export interface Transport {
   rail: Rail | null;
@@ -49,17 +49,19 @@ export function buildTransport(
   exitDensity?: number,
   /** What a metre of railway costs at a point, where the usual is 1 (a shore wanted for its beach). */
   railCost?: (x: number, y: number) => number,
+  /** Ports of the Mediterranean style: only in bigger cities, and built out into deep water. */
+  med = false,
 ): Built {
-  const first = layTransport(t, d, primary, bounds, population, rng, ot, allow, true, exitDensity, railCost);
+  const first = layTransport(t, d, primary, bounds, population, rng, ot, allow, true, exitDensity, railCost, med);
   if (first.interchanges.length || !first.transport.rail || !primary.edges.some((e) => e.cls === "highway")) return first;
   // On a small map the railway can leave no room for a single highway exit. The exit matters more.
-  const second = layTransport(t, d, primary, bounds, population, rng, ot, allow, false, exitDensity, railCost);
+  const second = layTransport(t, d, primary, bounds, population, rng, ot, allow, false, exitDensity, railCost, med);
   return second.interchanges.length ? second : first;
 }
 
 function layTransport(
   t: Terrain, d: DensityField, primary0: RoadGraph, bounds: Bounds, population: number, rng: (name: string) => Rng,
-  ot: OldTown | null, allow: (what: "airport" | "port") => boolean, withRail: boolean, exitDensity?: number, railCost?: (x: number, y: number) => number,
+  ot: OldTown | null, allow: (what: "airport" | "port") => boolean, withRail: boolean, exitDensity?: number, railCost?: (x: number, y: number) => number, med = false,
 ): Built {
   // Ramps split the roads they join, so each attempt works on its own copy.
   const primary = filterEdges(primary0, () => true);
@@ -73,7 +75,7 @@ function layTransport(
     changed = true;
   }
   const pr = !allow("port") ? null
-    : ot && d.extent ? euroPort(t, d, g, bounds, population, ot, rail?.main ?? [], ap ? [ap.airport.site] : [], rng)
+    : ot && d.extent ? euroPort(t, d, g, bounds, population, ot, rail?.main ?? [], ap ? [ap.airport.site] : [], rng, med)
     : buildPort(t, d, g, bounds, population, rail?.main ?? [], ap ? [ap.airport.site] : [], rng("port"));
   if (pr) {
     if (pr.cut.size) g = filterEdges(g, (k) => !pr.cut.has(k));
@@ -126,7 +128,7 @@ function layTransport(
 
 /** A container port in a big enough city on the coast, a small harbour elsewhere; no port that no
  * road reaches. */
-function euroPort(t: Terrain, d: DensityField, g: RoadGraph, bounds: Bounds, population: number, ot: OldTown, rail: Rail["main"], avoid: Ring[], rng: (name: string) => Rng): PortResult | null {
+function euroPort(t: Terrain, d: DensityField, g: RoadGraph, bounds: Bounds, population: number, ot: OldTown, rail: Rail["main"], avoid: Ring[], rng: (name: string) => Rng, med: boolean): PortResult | null {
   const joined = (cut: ReadonlySet<number>) => {
     const left = cut.size ? filterEdges(g, (k) => !cut.has(k)) : g, { comp } = components(left);
     let town = -1, bd = Infinity;
@@ -135,8 +137,8 @@ function euroPort(t: Terrain, d: DensityField, g: RoadGraph, bounds: Bounds, pop
     const own = new Set(left.nodes.filter((_, v) => comp[v] === town).map((n) => `${n.x},${n.y}`));
     return (v: number) => own.has(`${g.nodes[v].x},${g.nodes[v].y}`);
   };
-  const sea = population >= CONTAINER_PORT_MIN_POPULATION && t.water.includes(WATER.sea);
-  return (sea ? buildPort(t, d, g, bounds, population, rail, avoid, rng("port"), joined) : null)
+  const sea = population >= (med ? MED_CONTAINER_PORT_MIN_POPULATION : CONTAINER_PORT_MIN_POPULATION) && t.water.includes(WATER.sea);
+  return (sea ? buildPort(t, d, g, bounds, population, rail, avoid, rng("port"), joined, med) : null)
     ?? buildHarbour(t, d, g, bounds, population, ot, rail, avoid, joined(new Set()), rng("euro-harbour"));
 }
 

@@ -34,6 +34,8 @@ export const BUSINESS_CLEAR_M = 450;
 const BUSINESS_SEATS = [{ arms: 3, clearM: BUSINESS_CLEAR_M, edge: 0.92, scale: 1 }, { arms: 2, clearM: BUSINESS_CLEAR_M, edge: 1, scale: 1 }, { arms: 2, clearM: 330, edge: 1, scale: 0.7 }, { arms: 1, clearM: 240, edge: 1.1, scale: 0.45 }];
 /** Hotels stand within this distance of the shore, m. */
 const SHORE_HOTELS_M = 210;
+/** No hotels or beach this near a container port, m. */
+const PORT_SHORE_M = 240;
 /** Fewest people for a business district of its own. */
 export const BUSINESS_MIN_POPULATION = 15_000;
 
@@ -72,7 +74,11 @@ export function buildEuroZoning(
   const walls = withinWalls(ot);
   // The shore of a Mediterranean city is for its beaches and hotels, not for parks or works.
   const toShore = params.med ? shoreDistance(t) : null;
-  const byShore = (k: number) => (toShore && toShore[k] < SHORE_HOTELS_M + 60 ? 1 : 0);
+  // Round a container port stand its works and warehouses instead.
+  const quays = params.med && transport.port && !transport.port.harbour ? rasterizeRings([transport.port.site], cols, rows, cellM) : null;
+  const dPort = quays ? distanceTransform((k) => quays[k] === 1, cols, rows, cellM) : null;
+  const byPort = (k: number) => dPort !== null && dPort[k] < PORT_SHORE_M;
+  const byShore = (k: number) => (toShore && toShore[k] < SHORE_HOTELS_M + 60 && !byPort(k) ? 1 : 0);
 
   // The city, and what is fixed in it.
   let cityCells = 0;
@@ -149,7 +155,7 @@ export function buildEuroZoning(
 
   // Works and warehouses at the edge of town.
   const worksScore = boxBlur(sample((k, x, y) =>
-    far[k] < 0.62 || byShore(k) ? -9 : 1.3 * far[k] + 1.2 * M.exp(-dRail[k] / 300) + 1.1 * M.exp(-dHwy[k] / 500) - 8 * slope[k] - 2 * village[k] + 0.9 * noise.fbm(x / 1300, y / 1300, 2)), cols, rows, Math.max(1, Math.round(160 / cellM)));
+    (far[k] < 0.62 && !byPort(k)) || byShore(k) ? -9 : (dPort ? 1.6 * M.exp(-dPort[k] / 260) : 0) + 1.3 * far[k] + 1.2 * M.exp(-dRail[k] / 300) + 1.1 * M.exp(-dHwy[k] / 500) - 8 * slope[k] - 2 * village[k] + 0.9 * noise.fbm(x / 1300, y / 1300, 2)), cols, rows, Math.max(1, Math.round(160 / cellM)));
   // (In a very crowded city homes come first.)
   const room = Math.min(1, Math.max(0.3, 1.7 - params.population / params.areaKm2 / 12_000));
   claim(Math.round(params.industrialShare * room * cityCells), ZONE.industrial, worksScore, -2);
@@ -208,7 +214,7 @@ export function buildEuroZoning(
   for (let pass = 0; pass < 2; pass++) majorityFilter(zone, cols, rows, 2, fixed);
   for (let k = 0; k < n; k++) if (inOld(k)) zone[k] = before[k];
   // The beach, and hotels behind it.
-  if (params.med) d.resort = zoneShore(zone, t, inOutline, (k) => dArt[k] < 0.8 * cellM, params.med.resort, (x, y) => 0.5 + 0.8 * noise.noise(x / 520 + 70, y / 520 - 40), SHORE_HOTELS_M);
+  if (params.med) d.resort = zoneShore(zone, t, inOutline, (k) => dArt[k] < 0.8 * cellM, params.med.resort, (x, y) => 0.5 + 0.8 * noise.noise(x / 520 + 70, y / 520 - 40), SHORE_HOTELS_M, byPort);
   let urbanKm2 = 0;
   for (let k = 0; k < n; k++) if (zone[k] !== ZONE.none && zone[k] !== ZONE.rural) urbanKm2 += cellKm2;
   return { zone, urbanKm2 };

@@ -62,6 +62,8 @@ export const widestM = (cls: RoadClass, euro: boolean): number => (euro && cls =
 export const CUL_DE_SAC_PAVED_RADIUS_M = 12;
 /** European turning circle: enough for a car, and for a refuse lorry that backs up once. */
 export const EURO_TURNING_RADIUS_M = 7;
+/** The rounded end of a street that simply stops, m. */
+export const PLAIN_END_RADIUS_M = 2.7;
 
 /** Higher rank wins when two classes share a node (e.g. which grade limit anchors a junction). */
 export const CLASS_RANK: Record<RoadClass, number> = { highway: 3, arterial: 2, ramp: 1.5, local: 1, lane: 0 };

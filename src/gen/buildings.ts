@@ -69,6 +69,8 @@ export interface Building {
   wallHex?: number;
   /** What it is called, where it has a name of its own (hotels and restaurants by the sea). */
   name?: string;
+  /** Mediterranean cities: a restaurant or cafe on the ground floor. */
+  venue?: { kind: "restaurant" | "cafe"; name?: string };
 }
 
 export interface Rule {

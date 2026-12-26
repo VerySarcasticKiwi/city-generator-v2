@@ -201,9 +201,11 @@ export function siteLandmarks(
   }
 
   // Power plant: on industrial land, by water (for cooling) or the railway (for coal).
-  if (params.population >= PLANT_MIN_POPULATION && allows(params, "powerPlant")) {
+  // (In a Mediterranean city only a big one has its own, on a plot no larger than it needs.)
+  const plantFrom = params.med ? 60_000 : PLANT_MIN_POPULATION, [plantLo, plantHi] = params.med ? [30_000, 95_000] : [40_000, 600_000];
+  if (params.population >= plantFrom && allows(params, "powerPlant")) {
     const r = rng("plant");
-    const cands = blocksFor(40_000, 600_000, PLANT_ZONES, 0.6).map((b) => {
+    const cands = blocksFor(plantLo, plantHi, PLANT_ZONES, 0.6).map((b) => {
       const at = plantSite(ringCentroid(b.outer));
       return { b, score: at.score, at };
     });

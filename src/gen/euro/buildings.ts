@@ -141,6 +141,10 @@ const STOREY: Partial<Record<BuildingKind, number>> = { townhouse: 3.2, tenement
 /** Houses in a row, whose eaves are never quite level with the next. */
 const WALL_TO_WALL = new Set<BuildingKind>(["townhouse", "tenement"]);
 
+/** The kinds people live in, the smallest ground a home stands on in a Mediterranean city, m², and how
+ * wide a house is that stays at two floors, m. */
+const HOMES = new Set<BuildingKind>(["townhouse", "tenement", "apartment", "rowhouse", "house"]), HOME_MIN_M2 = 38, SLIM_M = 4.6;
+
 /** Whether tile roofs suit the outline: only four-sided houses get a pitched one. */
 const roofFor = (r: Ring): RoofKind => (r.length === 4 ? "gable" : "flat");
 
@@ -379,6 +383,11 @@ export function buildEuroBuildings(
     const cap = Math.min(params.maxFloors, near ? limit + 2 : Infinity);
     const put = (ring: Ring, kind: BuildingKind, roof: RoofKind, floors: number, most: number) => {
       if (type !== "town" && !staysOn(lot.outer, ring)) return;
+      // Too small to live in, it is a store or a garage; and a very slim house does not go high.
+      if (med && HOMES.has(kind)) {
+        if (Math.abs(ringArea(ring)) < HOME_MIN_M2) { kind = "annex"; most = 1; }
+        else if (ring.length <= 6 && convex(ring) && width(ring) < SLIM_M) most = Math.min(most, 2);
+      }
       const f = Math.max(1, Math.min(floors, most));
       out.push({ outer: ring, kind, roof, floors: f, heightM: 0, residents: 0, parcel: pi, zone: lot.zone, footprintM2: Math.abs(ringArea(ring)), most, type });
     };
@@ -442,7 +451,7 @@ export function buildEuroBuildings(
       if (small) put(small, "hotel", "flat", Math.min(Math.abs(ringArea(small)) < 230 ? 3 : 6, Math.round(usual - 0.6 + 1.6 * f)), Math.min(cap, 6));
     } else if (type === "eatery") {
       const ring = u < 0.62 ? loose(restaurantRule) : null;
-      if (ring) { put(ring, "restaurant", roofFor(ring), f < 0.8 ? 1 : 2, 2); return; }
+      if (ring && Math.abs(ringArea(ring)) >= 70) { put(ring, "restaurant", roofFor(ring), f < 0.8 ? 1 : 2, 2); return; }
       const flats = loose(palazzinaRule);
       if (flats) put(flats, "apartment", "flat", Math.round(2.4 + 2.6 * med!.flats + 1.4 * f), Math.min(cap, BLOCK_MAX_FLOORS + 1));
     } else if (type === "terrace") {

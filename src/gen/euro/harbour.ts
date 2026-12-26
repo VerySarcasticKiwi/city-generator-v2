@@ -19,6 +19,8 @@ import { extentAt } from "./site";
 
 /** Fewest people for a container port on the coast. */
 export const CONTAINER_PORT_MIN_POPULATION = 50_000;
+/** On the Mediterranean, where the shore is for hotels, smaller cities keep to their fishing harbour. */
+export const MED_CONTAINER_PORT_MIN_POPULATION = 80_000;
 /** Longest street from a harbour to the main roads, m. */
 const ACCESS_MAX_M = 480;
 
