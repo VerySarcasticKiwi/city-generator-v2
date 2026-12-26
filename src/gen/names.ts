@@ -27,7 +27,9 @@ export interface NamedStreet {
   lengthM: number;
 }
 
-export type PlaceKind = "district" | "downtown" | "park" | "water" | "landmark";
+export type PlaceKind = "district" | "downtown" | "park" | "water" | "landmark"
+  /** Hotels and restaurants of a Mediterranean seafront. */
+  | "venue";
 
 export interface PlaceLabel {
   name: string;
@@ -600,6 +602,7 @@ function nameWaterfront(city: City, nm: Namer, cityName: string, places: PlaceLa
     const name = nm.take(() => nm.pick(hasRiver ? ["Riverwalk", "River Walk", "Riverfront Park", `${nm.pick(SURNAMES)} Riverwalk`] : hasLake ? ["Lakeshore Promenade", "Lakefront Walk", `${nm.pick(SURNAMES)} Lakewalk`] : ["Harbor Walk", "Bayfront Promenade", "Waterfront Park", `${nm.pick(SURNAMES)} Boardwalk`])) ?? "Waterfront Park";
     out.promenades.push(name);
     const m = p.shore[Math.floor(p.shore.length / 2)];
+    if (!m) continue;
     places.push({ name, kind: "park", x: m[0], y: m[1], sizeM: Math.sqrt(p.areaM2) * 2 });
   }
   wf.beaches.forEach((b, i) => {

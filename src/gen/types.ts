@@ -21,6 +21,7 @@ import type { Field } from "./euro/countryside";
 import type { Roundabout } from "./euro/roundabouts";
 import type { Square } from "./euro/squares";
 import type { Buses } from "./special/buses";
+import type { Seafront } from "./med/seafront";
 
 /** World coordinates are metres. x grows east, y grows north, origin at the south-west corner. */
 export interface Bounds {
@@ -61,6 +62,8 @@ export interface City {
   fields?: Field[];
   /** Mediterranean cities: the swimming pools. */
   pools?: Ring[];
+  /** Mediterranean cities: beach umbrellas and restaurant terraces. */
+  seafront?: Seafront;
   /** Mediterranean cities: gravel tracks to the houses in the country. */
   tracks?: Ring[];
   /** Bus routes and stops (none in small towns). */

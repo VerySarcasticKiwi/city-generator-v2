@@ -6,6 +6,7 @@
  * own. */
 
 import { isMed, type CityParams, type EuroParams } from "../../params";
+import { reachShore } from "../med/seafront";
 import { raiseHill } from "../med/site";
 import { slopes, slopeSuitability, distanceToWater, type Centre, type DensityField } from "../density";
 import { Noise2D } from "../noise";
@@ -158,6 +159,7 @@ export function buildEuroDensity(t: Terrain, params: CityParams, bounds: Bounds,
   let Rc = Math.min(cityRadius(p), most);
   for (let k = 0; k < 6 && fill(Rc) < want && Rc < most; k++) Rc = Math.min(most, Rc * 1.1);
   tidyEdge(people, urban, t, centres[0]);
+  const shore = isMed(p) && reachShore(people, urban, t, slope, p.med.resort);
   // Farmland outside: a few people to the km², the rest live in the city.
   let farms = 0, inTown = 0;
   const farm = 12 * cellKm2;
@@ -165,7 +167,8 @@ export function buildEuroDensity(t: Terrain, params: CityParams, bounds: Bounds,
     if (people[k] >= urban) inTown += people[k];
     else { people[k] = Math.min(people[k], farm); farms += people[k]; }
   }
-  if (inTown > 0) for (let k = 0; k < n; k++) if (people[k] >= urban) people[k] *= (p.population - farms) / inTown;
+  if (shore) shareTown(people, urban, p.population - farms);
+  else if (inTown > 0) for (let k = 0; k < n; k++) if (people[k] >= urban) people[k] *= (p.population - farms) / inTown;
 
   // How far the city reaches in each direction, smoothed.
   const c = centres[0];
@@ -182,6 +185,23 @@ export function buildEuroDensity(t: Terrain, params: CityParams, bounds: Bounds,
   let extent = raw;
   for (let pass = 0; pass < 3; pass++) extent = extent.map((v, a) => (extent[(a + SPOKES - 1) % SPOKES] + 2 * v + extent[(a + 1) % SPOKES]) / 4);
   return { centres, people, landValue, gradientPerKm: 1000 / (0.42 * Rc), extent };
+}
+
+/** Spreads the people of a town over its land in proportion, but leaves none of it too empty to count as
+ * the town's: a small one with a long shore would lose its edges otherwise. */
+function shareTown(people: Float32Array, urban: number, total: number): void {
+  const town: number[] = [];
+  people.forEach((v, k) => { if (v >= urban) town.push(k); });
+  const least = Math.min(1.05 * urban, (0.9 * total) / Math.max(1, town.length)), low = new Set<number>();
+  for (let pass = 0; pass < 8; pass++) {
+    let rest = 0;
+    for (const k of town) if (!low.has(k)) rest += people[k];
+    const f = (total - low.size * least) / (rest || 1), before = low.size;
+    for (const k of town) if (!low.has(k) && people[k] * f < least) low.add(k);
+    if (low.size > before && pass < 7) continue;
+    for (const k of town) people[k] = low.has(k) ? least : people[k] * f;
+    break;
+  }
 }
 
 /** Streets reach into every corner of a city that they reach at all: its edge has no holes, no

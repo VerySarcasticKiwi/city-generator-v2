@@ -566,8 +566,9 @@ const FRONTAGE_ZONES = new Set<number>([ZONE.cbd, ZONE.mixed, ZONE.resHigh, ZONE
 
 /** Lays a street along one side of the tracks wherever the land beside them is built up, on dry
  * ground, gentle enough, and not already served by a parallel arterial. Grid streets laid later
- * stop short of the tracks; `joinDangles` carries them onto this one. */
-export function addFrontage(ctx: StreetCtx, line: Pt[]): void {
+ * stop short of the tracks; `joinDangles` carries them onto this one. `builtAt` says otherwise which points
+ * of the line have built-up land beside them. */
+export function addFrontage(ctx: StreetCtx, line: Pt[], builtAt?: (k: number) => boolean): void {
   const { t, z } = ctx;
   let run: Pt[] = [];
   const flush = () => {
@@ -583,7 +584,7 @@ export function addFrontage(ctx: StreetCtx, line: Pt[]): void {
     const len = M.hypot(b.x - a.x, b.y - a.y) || 1;
     const dir = { x: (b.x - a.x) / len, y: (b.y - a.y) / len };
     const ok = p.x > 0 && p.y > 0 && p.x < ctx.W && p.y < ctx.H
-      && FRONTAGE_ZONES.has(z.zone[cellIndex(t, p.x, p.y)]) && !isWater(t, p.x, p.y)
+      && (builtAt ? builtAt(k) : FRONTAGE_ZONES.has(z.zone[cellIndex(t, p.x, p.y)])) && !isWater(t, p.x, p.y)
       && !nearParallelRoad(ctx.g, p, dir, MIN_GAP_M * 0.8, 0.9);
     if (!ok) { flush(); continue; }
     if (run.length) {

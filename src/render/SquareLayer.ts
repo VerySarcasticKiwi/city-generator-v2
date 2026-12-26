@@ -20,7 +20,7 @@ const circle = (x: number, y: number, r: number, n = 16): P2[] => Array.from({ l
 const color = (hex: number) => new THREE.Color().setHex(hex, THREE.SRGBColorSpace);
 
 /** Convex polygons of one height and colour, as one mesh. */
-function flat(items: { ring: P2[]; hex: number }[], z: number, map?: THREE.Texture, tile = 1): THREE.Mesh {
+export function flat(items: { ring: P2[]; hex: number }[], z: number, map?: THREE.Texture, tile = 1): THREE.Mesh {
   const pos: number[] = [], col: number[] = [], uv: number[] = [];
   for (const { ring, hex } of items) {
     const c = color(hex);

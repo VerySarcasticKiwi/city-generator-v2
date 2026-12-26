@@ -214,14 +214,14 @@ export const MED_PARAMS: readonly MedParamDef[] = [
   { key: "flats", label: "Blocks of flats", min: 0, max: 1, step: 0.05, format: pct,
     note: "Low gives houses in rows and villas. High fills the newer quarters with blocks of four to seven floors with balconies." },
   { key: "resort", label: "Seaside hotels", min: 0, max: 1, step: 0.05, format: (v) => (v === 0 ? "None" : pct(v)),
-    note: "How much of the shore in and near the city is hotels and holiday flats with pools. It needs a coast or a lake." },
+    note: "How much of the shore is hotels, resorts, restaurants and beach bars, and how far the city stretches along it. It needs a coast or a lake." },
   { key: "groves", label: "Olive groves and vineyards", min: 0, max: 1, step: 0.05, format: pct,
     note: "Share of the farmland planted with olives, vines, oranges and almonds. The rest is dry pasture, stubble and scrub." },
   { key: "scattered", label: "Houses in the country", min: 0, max: 1, step: 0.05, format: pct,
     note: "How many villas and small farms stand on their own among the groves, on gravel tracks off the country roads, some with a pool." },
 ];
 
-export const DEFAULT_MED: MedParams = { hill: 0.4, whitewash: 0.35, flatRoofs: 0.5, grid: 0.5, flats: 0.5, resort: 0.4, groves: 0.6, scattered: 0.4 };
+export const DEFAULT_MED: MedParams = { hill: 0.4, whitewash: 0.35, flatRoofs: 0.5, grid: 0.5, flats: 0.5, resort: 0.75, groves: 0.6, scattered: 0.4 };
 
 export const DEFAULT_EURO: EuroParams = {
   oldTown: 0.5, coreFloors: 5, greenBelt: 0.5, squares: 5, business: 0.5, mixedUse: 0.5,

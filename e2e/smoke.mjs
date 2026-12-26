@@ -427,10 +427,11 @@ try {
   const own = () => page.evaluate(() => ({ med: document.querySelector("#sec-med").checkVisibility(), euro: document.querySelector("#sec-euro").checkVisibility(), notes: [...document.querySelectorAll("#sec-med input[type=range]")].length }));
   const without = await own();
   await page.selectOption(styleSelect, "mediterranean");
+  await page.selectOption("#param-water", "coast");
   await regenerate();
-  const withMed = await own(), south = await page.evaluate(() => { const c = window.__map.city; return { groves: c.fields.filter((f) => f.crop === "olive").length, terraces: c.buildings.filter((b) => b.roof === "terrace").length }; });
-  if (without.med || !withMed.med || !withMed.euro || withMed.notes !== 8 || !south.groves || !south.terraces) fail(`Mediterranean style: ${JSON.stringify({ without, withMed, south })}`);
-  else ok(`Mediterranean style brings its 8 sliders, ${south.groves} olive groves and ${south.terraces} roof terraces`);
+  const withMed = await own(), south = await page.evaluate(() => { const c = window.__map.city; return { groves: c.fields.filter((f) => f.crop === "olive").length, terraces: c.buildings.filter((b) => b.roof === "terrace").length, hotels: c.buildings.filter((b) => b.kind === "hotel" && b.name).length, umbrellas: c.seafront.sunbeds.length }; });
+  if (without.med || !withMed.med || !withMed.euro || withMed.notes !== 8 || !south.groves || !south.terraces || !south.hotels || !south.umbrellas) fail(`Mediterranean style: ${JSON.stringify({ without, withMed, south })}`);
+  else ok(`Mediterranean style brings its 8 sliders, ${south.groves} olive groves and ${south.terraces} roof terraces, ${south.hotels} hotels and ${south.umbrellas} beach umbrellas`);
   await page.selectOption(styleSelect, "north-american");
   await regenerate();
   const again = await styleShown();

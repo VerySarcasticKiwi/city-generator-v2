@@ -4,7 +4,8 @@ import { generateCity } from "../src/gen/pipeline";
 import { cityFingerprint } from "../src/gen/fingerprint";
 import { convexOverlap, pointInRing } from "../src/gen/buildings";
 import { farOut } from "../src/gen/euro/site";
-import { heightAt } from "../src/gen/roads/field";
+import { BEACH_M, SHORE, shoreAt, shoreDistance } from "../src/gen/med/seafront";
+import { cellIndex, heightAt } from "../src/gen/roads/field";
 import { distToSegment, ringCentroid, type P2 } from "../src/gen/geom";
 import { ZONE } from "../src/gen/zoning";
 import { decodeShare, encodeShare } from "../src/share";
@@ -93,6 +94,37 @@ describe("Mediterranean sliders", () => {
       const p = ringCentroid(b.outer);
       expect(Math.min(...shore.map((r) => Math.min(...r.map((a, i) => distToSegment(p, a, r[(i + 1) % r.length])))))).toBeLessThan(400);
     }
+  });
+
+  it("lines the shore with hotels, restaurants and beach bars", () => {
+    const toShore = shoreDistance(hi.terrain), s = hi.density.resort!;
+    const at = (p: P2) => toShore[cellIndex(hi.terrain, p[0], p[1])];
+    // Length of the city's shore, from the cells 25 to 35 m from the water.
+    const km = (s.on.filter((v, k) => v === SHORE.beach && toShore[k] >= 25 && toShore[k] < 35).length * s.cellM) / 1100;
+    expect(km).toBeGreaterThan(1);
+    const near = (kind: string, m: number) => hi.buildings.filter((b) => b.kind === kind && at(ringCentroid(b.outer)) < m);
+    expect(near("hotel", 250).length / km).toBeGreaterThan(12);
+    const bars = near("restaurant", BEACH_M).filter((b) => b.parcel < 0);
+    expect(bars.length).toBeGreaterThan(2);
+    expect((near("restaurant", 150).length + hi.seafront!.terraces.length) / km).toBeGreaterThan(12);
+    expect(hi.seafront!.sunbeds.length).toBeGreaterThan(200);
+    for (const b of [...near("hotel", 250), ...bars]) expect(b.name).toBeTruthy();
+    // Without hotels the beach and its street stay, but nobody lets umbrellas.
+    expect(lo.seafront!.sunbeds.length + lo.seafront!.terraces.length).toBe(0);
+    expect(lo.buildings.some((b) => b.kind === "restaurant")).toBe(false);
+  });
+
+  it("keeps lots, umbrellas and beach bars off each other's ground", () => {
+    const toShore = shoreDistance(hi.terrain), sand = hi.waterfront.beaches, wet = waterPolygons(hi.terrain, hi.bounds.widthM, hi.bounds.heightM);
+    const bars = hi.buildings.filter((b) => b.kind === "restaurant" && b.parcel < 0);
+    for (const u of hi.seafront!.sunbeds) {
+      const p: P2 = [u.x, u.y];
+      expect(bars.some((b) => pointInRing(p, b.outer))).toBe(false);
+      expect(wet.some((w) => pointInRing(p, w.rings[0]) && !w.rings.slice(1).some((h) => pointInRing(p, h)))).toBe(false);
+    }
+    for (const b of bars) expect(b.outer.every((p) => sand.some((s) => pointInRing(p, s.ring)))).toBe(true);
+    // Nobody builds on the beach along the city.
+    expect(hi.parcels.filter((p) => shoreAt(hi.density.resort, ...ringCentroid(p.outer)) === SHORE.beach && toShore[cellIndex(hi.terrain, ...ringCentroid(p.outer))] < BEACH_M - 20)).toEqual([]);
   });
 
   it("plants groves", () => {

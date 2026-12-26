@@ -50,6 +50,8 @@ export function cityGeoJSON(city: City): string {
   for (const v of city.fields ?? []) add("field", polygon(v.rings[0], v.rings.slice(1)), { crop: v.crop, area_m2: Math.round(v.areaM2) });
   for (const r of city.tracks ?? []) add("track", polygon(r));
   for (const r of city.pools ?? []) add("pool", polygon(r));
+  for (const t of city.seafront?.terraces ?? []) add("restaurant terrace", polygon(t.ring), { name: t.name, tables: t.parasols.length });
+  for (const s of city.seafront?.sunbeds ?? []) add("beach umbrella", { type: "Point", coordinates: ll([s.x, s.y]) });
   // Woods as areas with a tree count; the trees in them are too many to list one by one.
   for (const p of city.forest?.patches ?? []) add("forest", polygon(p.rings[0], p.rings.slice(1)), { area_m2: Math.round(p.areaM2), trees_approx: Math.round((city.forest.trees.x.length * p.areaM2) / city.forest.areaM2) });
   city.parcels.forEach((p, i) => add("lot", polygon(p.outer, p.holes), { id: i, zone: zoneLabel(p.zone as ZoneId, !!city.params.euro) ?? String(p.zone), area_m2: Math.round(p.areaM2) }));
@@ -91,7 +93,7 @@ export function cityGeoJSON(city: City): string {
   for (const b of city.buildings) {
     add("building", polygon(b.outer), {
       kind: b.kind, floors: b.floors, height_m: round(b.heightM, 1), roof: b.roof,
-      residents: Math.round(b.residents), footprint_m2: Math.round(b.footprintM2),
+      residents: Math.round(b.residents), footprint_m2: Math.round(b.footprintM2), ...(b.name ? { name: b.name } : {}),
     });
   }
   for (const p of city.names?.places ?? []) add("place", { type: "Point", coordinates: ll([p.x, p.y]) }, { name: p.name, kind: p.kind });

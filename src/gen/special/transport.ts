@@ -47,21 +47,23 @@ export function buildTransport(
   allow: (what: "airport" | "port") => boolean = () => true,
   /** People/km² at a crossing worth a highway exit, where not the usual. */
   exitDensity?: number,
+  /** What a metre of railway costs at a point, where the usual is 1 (a shore wanted for its beach). */
+  railCost?: (x: number, y: number) => number,
 ): Built {
-  const first = layTransport(t, d, primary, bounds, population, rng, ot, allow, true, exitDensity);
+  const first = layTransport(t, d, primary, bounds, population, rng, ot, allow, true, exitDensity, railCost);
   if (first.interchanges.length || !first.transport.rail || !primary.edges.some((e) => e.cls === "highway")) return first;
   // On a small map the railway can leave no room for a single highway exit. The exit matters more.
-  const second = layTransport(t, d, primary, bounds, population, rng, ot, allow, false, exitDensity);
+  const second = layTransport(t, d, primary, bounds, population, rng, ot, allow, false, exitDensity, railCost);
   return second.interchanges.length ? second : first;
 }
 
 function layTransport(
   t: Terrain, d: DensityField, primary0: RoadGraph, bounds: Bounds, population: number, rng: (name: string) => Rng,
-  ot: OldTown | null, allow: (what: "airport" | "port") => boolean, withRail: boolean, exitDensity?: number,
+  ot: OldTown | null, allow: (what: "airport" | "port") => boolean, withRail: boolean, exitDensity?: number, railCost?: (x: number, y: number) => number,
 ): Built {
   // Ramps split the roads they join, so each attempt works on its own copy.
   const primary = filterEdges(primary0, () => true);
-  const rail = withRail ? buildRail(t, d, primary, bounds, rng("rail"), ot) : null;
+  const rail = withRail ? buildRail(t, d, primary, bounds, rng("rail"), ot, railCost) : null;
   const ap = !allow("airport") ? null : buildAirport(t, d, primary, bounds, population, rail?.main ?? [], rng("airport"));
   let g = primary;
   let changed = false;
@@ -103,6 +105,7 @@ function layTransport(
   // A motorway past a European city that no exit fits on lies beyond the map instead.
   else if (d.extent) g = filterEdges(g, (k) => g.edges[k].cls !== "highway");
   if (rail && d.extent) g = cornersByTrack(g, rail);
+  if (rail && railCost) clearJunctions(g, rail);
   if (rail) rail.crossings = crossings(g, rail, !!d.extent);
 
   const reserved: Ring[] = [];
@@ -171,6 +174,24 @@ function cornersByTrack(g: RoadGraph, rail: Rail): RoadGraph {
     drop.add(m);
   });
   return drop.size ? filterEdges(g, (k) => !drop.has(k)) : g;
+}
+
+/** Main roads that were linked up after the line was laid may meet right beside it: one of them then joins
+ * the other a little farther along. */
+function clearJunctions(g: RoadGraph, rail: Rail): void {
+  const track: [Pt, Pt][] = rail.main.slice(1).map((q, k) => [rail.main[k], q]), near = nearLinesTest(track);
+  const over = (a: Pt, b: Pt) => track.some(([p, q]) => segIntersect(a, b, p, q));
+  for (let v = 0; v < g.nodes.length; v++) {
+    if (g.adj[v].length !== 3 || !near(g.nodes[v], 14) || g.adj[v].some((k) => g.edges[k].cls !== "arterial")) continue;
+    const far = (k: number) => (g.edges[k].a === v ? g.edges[k].b : g.edges[k].a);
+    search: for (const k of g.adj[v]) for (const m of g.adj[v]) {
+      const u = far(k), w = far(m);
+      if (k === m || g.edges[k].bridge || g.hasEdge(u, w) || near(g.nodes[w], 14) || over(g.nodes[v], g.nodes[w]) || over(g.nodes[u], g.nodes[w])) continue;
+      if (M.hypot(g.nodes[w].x - g.nodes[v].x, g.nodes[w].y - g.nodes[v].y) > 120) continue;
+      g.reattach(k, v, w);
+      break search;
+    }
+  }
 }
 
 /** Road crossings of the main line, one per road edge and place. */

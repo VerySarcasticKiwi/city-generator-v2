@@ -17,7 +17,7 @@ const TERRACE = [0xc89a78, 0xd9cbb4, 0xcfc3b0, 0xbfb6a8, 0xd3b698, 0xc2b8a8], PL
 const DOME_BLUE = 0x3f77ad;
 
 /** Kinds that are painted and roofed like the houses round them. */
-const HOUSES = new Set<BuildingKind>(["house", "townhouse", "rowhouse", "tenement", "apartment", "hotel", "farm", "barn", "annex", "mixed"]);
+const HOUSES = new Set<BuildingKind>(["house", "townhouse", "rowhouse", "tenement", "apartment", "hotel", "restaurant", "farm", "barn", "annex", "mixed"]);
 const BLOCKS_OF_FLATS = new Set<BuildingKind>(["tenement", "apartment", "hotel"]);
 const OLD_STONE = new Set<BuildingKind>(["church", "castle", "civic", "townhall", "chapel"]);
 /** Rise of a low tiled roof over half its span. */
@@ -40,7 +40,7 @@ export function southernLook(buildings: Building[], parcels: Parcel[], med: MedP
     const like = (salt: number) => (own(salt) < ALIKE ? hash(street, salt + 40 + (seed % 65_536)) : own(salt + 20));
     const flats = BLOCKS_OF_FLATS.has(b.kind);
     // Blocks of flats are seldom whitewashed or tiled, whatever the houses are.
-    const white = like(1) < med.whitewash * (flats ? 0.8 : 1);
+    const white = b.kind === "hotel" ? own(1) < 0.45 + 0.5 * med.whitewash : like(1) < med.whitewash * (flats ? 0.8 : 1);
     if (HOUSES.has(b.kind)) {
       const wallHex = pick(white ? WHITE : flats ? FLATS : OCHRE, own(2));
       const terrace = b.outer.length !== 4 || like(3) < (flats ? 0.45 + 0.55 * med.flatRoofs : med.flatRoofs);

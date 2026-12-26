@@ -92,7 +92,7 @@ export interface Rail {
   crossings: RoadCrossing[];
 }
 
-export function buildRail(t: Terrain, d: DensityField, g: RoadGraph, bounds: Bounds, rng: Rng, ot: OldTown | null = null): Rail | null {
+export function buildRail(t: Terrain, d: DensityField, g: RoadGraph, bounds: Bounds, rng: Rng, ot: OldTown | null = null, costAt?: (x: number, y: number) => number): Rail | null {
   const W = bounds.widthM, H = bounds.heightM;
   if (Math.min(W, H) < 1500) return null; // a village: the line would pass by, not through
   const centre = d.centres[0];
@@ -106,7 +106,7 @@ export function buildRail(t: Terrain, d: DensityField, g: RoadGraph, bounds: Bou
     // (Sites keep 20 m off the old town's ring band and 100 m inside the far limit.)
     const a = rng.next() * Math.PI * 2, r = ot ? r0 + 20 + (r1 - r0 - 120) * rng.next() : 300 + 400 * rng.next();
     const p = { x: centre.x + r * M.cos(a), y: centre.y + r * M.sin(a) };
-    if (p.x > 200 && p.y > 200 && p.x < W - 200 && p.y < H - 200 && !isWater(t, p.x, p.y) && !inOld(p.x, p.y)) site = p;
+    if (p.x > 200 && p.y > 200 && p.x < W - 200 && p.y < H - 200 && !isWater(t, p.x, p.y) && !inOld(p.x, p.y) && !(costAt && k < 40 && costAt(p.x, p.y) > 1)) site = p;
   }
   if (!site) return null;
 
@@ -119,7 +119,9 @@ export function buildRail(t: Terrain, d: DensityField, g: RoadGraph, bounds: Bou
     let wet = 0;
     for (let s = 0; s <= 40; s++) {
       const u = s / 40;
-      if (isWater(t, a.x + u * (b.x - a.x), a.y + u * (b.y - a.y))) wet++;
+      const x = a.x + u * (b.x - a.x), y = a.y + u * (b.y - a.y);
+      if (isWater(t, x, y)) wet++;
+      else if (costAt && costAt(x, y) > 1) wet += 0.6;
     }
     const score = wet + (isWater(t, a.x, a.y) ? 20 : 0) + (isWater(t, b.x, b.y) ? 20 : 0) + 3 * rng.next();
     if (!best || score < best.score) best = { a, b, score };
@@ -146,7 +148,7 @@ export function buildRail(t: Terrain, d: DensityField, g: RoadGraph, bounds: Bou
     junctions.some((q) => Math.abs(q.x - x) < r && Math.abs(q.y - y) < r) ? 12 + cost(x, y) : cost(x, y);
   const lay = (berth: number, cost?: (x: number, y: number) => number): Pt[] => {
     const avoid = ot || hubs.length ? (x: number, y: number) => (!!ot && nearOldTown(ot, x, y, berth)) || nearHub(x, y) : undefined;
-    const opts = { cellM: 40, maxGrade: RAIL_MAX_GRADE * 1.75, waterCost: 6, densityAvoid: 1.2, avoid, avoidCost: 40, cost };
+    const opts = { cellM: 40, maxGrade: RAIL_MAX_GRADE * 1.75, waterCost: 6, densityAvoid: 1.2, avoid, avoidCost: 40, cost: costAt ? (x: number, y: number) => costAt(x, y) * (cost ? cost(x, y) : 1) : cost };
     const leg1 = route(t, d, best!.a, site!, W, H, opts);
     const leg2 = route(t, d, site!, best!.b, W, H, opts);
     // Ease every curve first, then put the station on the straightest stretch near the planned

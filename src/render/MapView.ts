@@ -20,6 +20,7 @@ import { isWater } from "../gen/roads/field";
 import { buildParkingMarks, parkingAreas } from "./parking";
 
 import { buildSquareLayer, buildSquares3d, SQUARES_MAX_MPP } from "./SquareLayer";
+import { buildSeafront2d, buildSeafront3d } from "./SeafrontLayer";
 import { buildEuroOverlay } from "./euroOverlay";
 import { buildParcelLayer, LOT_LINES_MAX_MPP } from "./ParcelLayer";
 import { buildBuildingLayer } from "./BuildingLayer";
@@ -282,7 +283,9 @@ export class MapView {
     const ot = city.oldTown;
     const old = ot ? (p: { outer: P2[] }) => insideOldTown(ot, ...ringCentroid(p.outer)) : undefined;
     const grounds = new Set((city.landmarks ?? []).filter((l) => l.ground.some((g) => g.kind === "lawn")).map((l) => l.parcel));
-    const lots = buildParcelLayer(city.parcels, this.tex("ground"), TILE.ground[0], new Set(city.buildings.map((b) => b.parcel)), old, grounds, city.params.med ? southernTint : city.params.euro ? euroTint : undefined);
+    // Hotel gardens are watered all summer.
+    const lawns = new Set(city.params.med ? city.buildings.filter((b) => b.kind === "hotel").map((b) => city.parcels[b.parcel]) : []);
+    const lots = buildParcelLayer(city.parcels, this.tex("ground"), TILE.ground[0], new Set(city.buildings.map((b) => b.parcel)), old, grounds, city.params.med ? (p) => (lawns.has(p) ? HOTEL_LAWN : southernTint(p)) : city.params.euro ? euroTint : undefined);
     this.lotLines = lots.lines;
     this.cityGroup.add(lots.group);
     this.cityGroup.add(buildInfieldLayer((city.interchanges ?? []).flatMap((ic) => ic.infields)));
@@ -299,6 +302,11 @@ export class MapView {
       const sq = buildSquareLayer(city.squares ?? [], city.trams?.stops ?? [], this.tex("setts"), TILE.setts[0]);
       this.squares2d = sq.flat2d;
       this.cityGroup.add(sq.ground, sq.flat2d);
+      if (city.seafront) {
+        const sea = buildSeafront2d(city.seafront);
+        this.cityGroup.add(sea.ground);
+        sq.flat2d.add(sea.flat2d);
+      }
     } else if (city.oldTown) this.cityGroup.add(pavedSquare(city.oldTown.square, this.tex("setts"), TILE.setts[0]));
     const transport = buildTransportLayer(city.transport, [], !!city.params.med);
     this.railDetail = [transport.detail];
@@ -428,6 +436,7 @@ export class MapView {
 
     this.solid.add(buildGraveStones(city.landmarks ?? [], at), buildPlaygroundKit(city.parks, at), buildGolfPins(city.golf ?? null, at));
     if (city.params.euro) this.solid.add(buildSquares3d(city.squares ?? [], city.trams?.stops ?? [], at));
+    if (city.seafront) this.solid.add(buildSeafront3d(city.seafront, at));
     this.busStops3d = buildBusStops3d(city.buses?.stops ?? [], at);
     this.solid.add(this.busStops3d);
     const port = city.transport.port;
@@ -1027,6 +1036,8 @@ function euroRoads(city: City): { euro?: boolean; roundabouts?: City["roundabout
 function euroTint(p: { zone: number }): number | undefined {
   return p.zone === ZONE.resHigh ? 0xc3d9a6 : p.zone === ZONE.resLow || p.zone === ZONE.suburban ? 0xcddcae : p.zone === ZONE.mixed ? 0xd6dab8 : undefined;
 }
+
+const HOTEL_LAWN = 0xbccf8c;
 
 /** The same in the south: paved yards and dry gardens. */
 function southernTint(p: { zone: number }): number | undefined {
