@@ -403,6 +403,9 @@ try {
     return t && !t.hidden ? { text: t.textContent, inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight } : null;
   });
   await page.evaluate(() => document.querySelectorAll("#params details").forEach((d) => { d.open = true; }));
+  // Only the settings scroll, never the page: with every section open there is nothing below the window.
+  const below = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+  if (below > 0) fail(`the page scrolls ${below} px past the map`); else ok("the page itself does not scroll");
   const sliderIds = await page.evaluate(() => [...document.querySelectorAll("#params input[type=range]")].filter((i) => i.checkVisibility()).map((i) => i.id));
   const tips = new Set(), badTips = [];
   for (const id of sliderIds) {
