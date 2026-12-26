@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { cityFingerprint } from "../src/gen/fingerprint";
 import { generateCity } from "../src/gen/pipeline";
-import { DEFAULT_PARAMS, defaultsFor, normalizeParams, type CityParams, type EuroParams } from "../src/params";
+import { DEFAULT_PARAMS, defaultsFor, normalizeParams, type CityParams, type EuroParams, type MedParams } from "../src/params";
 
 /** Fingerprints of cities taken before the European style was added (2026-12-23). Work on European
  * cities must not change a single bit of these. If a change is meant to alter American cities,
@@ -15,14 +15,14 @@ const GOLDEN: [Partial<CityParams>, string][] = [
   [{ seed: 314, population: 65_000, areaKm2: 25, water: "coast", style: "european", skip: ["buses", "golf"] }, "35b75f67f49cd8a9"],
 ];
 
-/** The same for European cities, taken before the Mediterranean style was added (2026-12-26), which
- * shares most of their code. */
+/** The same for European cities, which share most of their code with Mediterranean ones. Taken on
+ * 2026-12-26, when their missing cross streets were put in, and K asked for that change. */
 const EUROPEAN: [Partial<Omit<CityParams, "euro">> & { euro?: Partial<EuroParams> }, string][] = [
-  [{}, "bf38d864a5ff421e"],
-  [{ seed: 7, population: 30_000, areaKm2: 14, water: "coast", centres: 2 }, "62fdbba11918305d"],
-  [{ seed: 42, population: 90_000, areaKm2: 36, water: "lake", terrainRoughness: 0.6 }, "f9f457a4ce22be69"],
-  [{ seed: 99, population: 12_000, areaKm2: 9, water: "none", sprawl: 0.8 }, "d20d8a385ee6e7af"],
-  [{ seed: 314, population: 65_000, areaKm2: 25, water: "coast", euro: { oldTown: 0.8, rings: 3, trams: 3, villages: 2, woods: 0.5 } }, "b4f325e9b51f6712"],
+  [{}, "6b3f429bdd7eb588"],
+  [{ seed: 7, population: 30_000, areaKm2: 14, water: "coast", centres: 2 }, "20b8be6f4d298472"],
+  [{ seed: 42, population: 90_000, areaKm2: 36, water: "lake", terrainRoughness: 0.6 }, "39831da4eecc26c3"],
+  [{ seed: 99, population: 12_000, areaKm2: 9, water: "none", sprawl: 0.8 }, "d4afc566ee5d0fed"],
+  [{ seed: 314, population: 65_000, areaKm2: 25, water: "coast", euro: { oldTown: 0.8, rings: 3, trams: 3, villages: 2, woods: 0.5 } }, "f835cfa7149bf5f5"],
 ];
 
 describe("European cities stay as they are", () => {
@@ -30,6 +30,23 @@ describe("European cities stay as they are", () => {
   for (const [raw, fp] of EUROPEAN) {
     it(JSON.stringify(raw), () => {
       expect(cityFingerprint(generateCity(normalizeParams({ ...base, ...raw, euro: { ...base.euro!, ...raw.euro } }))).all).toBe(fp);
+    });
+  }
+});
+
+/** And for Mediterranean cities, taken before that change. */
+const MEDITERRANEAN: [Partial<Omit<CityParams, "med">> & { med?: Partial<MedParams> }, string][] = [
+  [{}, "1315d6c8cdd7e83a"],
+  [{ seed: 7, population: 30_000, areaKm2: 14, water: "river", centres: 3 }, "638aa7baba6f07e7"],
+  [{ seed: 42, population: 90_000, areaKm2: 36, terrainRoughness: 0.7, med: { grid: 1, resort: 1, scattered: 1 } }, "dd4f0247dc035497"],
+  [{ seed: 99, population: 12_000, areaKm2: 9, water: "none", med: { grid: 0, flats: 1, hill: 1 } }, "aaf9f9fe64616c45"],
+];
+
+describe("Mediterranean cities stay as they are", () => {
+  const base = defaultsFor("mediterranean");
+  for (const [raw, fp] of MEDITERRANEAN) {
+    it(JSON.stringify(raw), () => {
+      expect(cityFingerprint(generateCity(normalizeParams({ ...base, ...raw, med: { ...base.med!, ...raw.med } }))).all).toBe(fp);
     });
   }
 });

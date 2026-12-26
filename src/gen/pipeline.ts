@@ -240,7 +240,7 @@ export const STAGES: readonly Stage[] = [
           },
         },
       );
-      const g = isMed(ctx.params) ? withoutNearMisses(laid) : laid;
+      const g = isEuro(ctx.params) ? withoutNearMisses(laid) : laid;
       c.roads = { nodes: g.nodes, edges: g.edges, ...(g.euro ? { euro: true } : {}) };
       ctx.scratch.streets = g;
       // Rail crossings of roads that were taken back go with them.
