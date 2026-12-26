@@ -68,8 +68,8 @@ export function buildBlocks(
     nodeR[e.a] = Math.max(nodeR[e.a], hw(k));
     nodeR[e.b] = Math.max(nodeR[e.b], hw(k));
   });
-  g.nodes.forEach((_, n) => {
-    if (deg[n] === 1) nodeR[n] = Math.max(nodeR[n], (g.euro ? EURO_TURNING_RADIUS_M : CUL_DE_SAC_PAVED_RADIUS_M) + BULB_VERGE_M);
+  g.nodes.forEach((node, n) => {
+    if (deg[n] === 1 && !node.plain) nodeR[n] = Math.max(nodeR[n], (g.euro ? EURO_TURNING_RADIUS_M : CUL_DE_SAC_PAVED_RADIUS_M) + BULB_VERGE_M);
   });
 
   // Edge lookup: a face walk gives node sequences; map node pairs to edge ids.

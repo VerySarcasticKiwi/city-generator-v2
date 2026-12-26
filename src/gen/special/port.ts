@@ -92,6 +92,43 @@ function rect(f: Frame, s0: number, s1: number, t0: number, t1: number): Ring {
 /** Longest access road where a road is a must, m. */
 const ACCESS_MAX_M = 1500;
 
+/** Farthest a terminal is built out into the sea, m, how deep and how wide the water is dug in front of
+ * it, m, and the height of its ground above the sea. */
+const DEEP_OUT_M = 150, DREDGED_M = 9, BERTH_M = 85, SHOAL_M = 70, GROUND_M = 2.5;
+
+/** Fills the ground of a terminal that is built out into the sea, and digs the berth in front of it. */
+export function reclaimPort(t: Terrain, port: Port, people: Float32Array): void {
+  const c = ringMiddle(port.site);
+  const q = port.quay, l = M.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]), u: P2 = [(q[1][0] - q[0][0]) / l, (q[1][1] - q[0][1]) / l];
+  let v: P2 = [-u[1], u[0]];
+  if ((q[0][0] - c[0]) * v[0] + (q[0][1] - c[1]) * v[1] < 0) v = [-v[0], -v[1]];
+  let s0 = Infinity, s1 = -Infinity, t0 = Infinity, t1 = -Infinity;
+  for (const p of port.site) {
+    const s = p[0] * u[0] + p[1] * u[1], w = p[0] * v[0] + p[1] * v[1];
+    s0 = Math.min(s0, s); s1 = Math.max(s1, s); t0 = Math.min(t0, w); t1 = Math.max(t1, w);
+  }
+  for (let j = 0; j < t.rows; j++) for (let i = 0; i < t.cols; i++) {
+    const x = (i + 0.5) * t.cellM, y = (j + 0.5) * t.cellM, s = x * u[0] + y * u[1], w = x * v[0] + y * v[1], k = j * t.cols + i;
+    const side = Math.max(0, s0 - s, s - s1), out = w - t1;
+    if (side > SHOAL_M || w < t0 || out > BERTH_M + SHOAL_M) continue;
+    if (out <= 2) {
+      if (side > 5) continue;
+      t.water[k] = WATER.land;
+      t.heights[k] = Math.max(t.heights[k], t.seaLevel + GROUND_M);
+      people[k] = 0;
+    } else if (side <= 5 && out > 12 && out <= BERTH_M) {
+      t.water[k] = WATER.sea;
+      t.heights[k] = Math.min(t.heights[k], t.seaLevel - DREDGED_M);
+      people[k] = 0;
+    } else if (t.water[k] === WATER.sea) {
+      // The bed slopes up from the berth to what it was.
+      const f = 1 - Math.min(1, M.hypot(side, Math.max(0, out - BERTH_M)) / SHOAL_M);
+      t.heights[k] = Math.min(t.heights[k], t.seaLevel - DREDGED_M * f);
+    }
+  }
+}
+const ringMiddle = (r: Ring): P2 => [r.reduce((s, p) => s + p[0], 0) / r.length, r.reduce((s, p) => s + p[1], 0) / r.length];
+
 /** Container colours: the big carriers' liveries, muted. */
 const BOX_COLORS = [0x2f6db5, 0xc0392b, 0xd9822b, 0x3e8e5a, 0x8e9aa6, 0x6b4f8a, 0xe2c044, 0x2b2f36, 0xb5651d];
 
@@ -100,6 +137,9 @@ export function buildPort(
   rail: RailPoint[], avoid: Ring[], rng: Rng,
   /** Only sites with a road to one of these nodes will do (given the roads the site cuts). */
   joined?: (cut: ReadonlySet<number>) => (node: number) => boolean,
+  /** The whole quay on open water, however the shore bends: the terminal is built out into the sea
+   * (see `reclaimPort`), as ports on open coasts are. */
+  deep = false,
 ): PortResult | null {
   const isOpen = (x: number, y: number) => {
     if (x < 0 || y < 0 || x >= bounds.widthM || y >= bounds.heightM) return false;
@@ -142,7 +182,11 @@ export function buildPort(
       if (vl < 1) continue;
       const v: P2 = [vx / vl, vy / vl], u: P2 = [-v[1], v[0]];
       const f: Frame = { c, u, v };
+      const out = deep ? quayLine(f) : 0;
+      if (out === null) continue;
+      f.c = W(f, 0, out);
       const s = score(f);
+      if (s) s.score += out / 60;
       if (s && joined) all.push({ f, ...s });
       if (s && (!best || s.score < best.score)) best = { f, ...s };
     }
@@ -161,6 +205,16 @@ export function buildPort(
   if (!best) return null;
   return layout(best.f, best.cut);
 
+  /** How far out from the shore the first straight line lies that is all water, m. */
+  function quayLine(f: Frame): number | null {
+    for (let q = 0; q <= DEEP_OUT_M; q += 5) {
+      let open = true;
+      for (let s = -L / 2; s <= L / 2 && open; s += 20) for (const tt of [q + 16, q + 40]) { const [x, y] = W(f, s, tt); if (!isOpen(x, y)) { open = false; break; } }
+      if (open) return q;
+    }
+    return null;
+  }
+
   function score(f: Frame): { score: number; cut: Set<number> } | null {
     const corners = [W(f, -L / 2, -D), W(f, L / 2, -D), W(f, L / 2, 0), W(f, -L / 2, 0)];
     if (corners.some(([x, y]) => x < 30 || y < 30 || x > bounds.widthM - 30 || y > bounds.heightM - 30)) return null;
@@ -176,7 +230,7 @@ export function buildPort(
         hi = Math.max(hi, h);
       }
     }
-    if (dry / n < 0.85 || hi - lo > relief) return null;
+    if (dry / n < (deep ? 0.5 : 0.85) || hi - lo > relief) return null;
     // Open water in front: a berth pocket 250 m out along the whole quay.
     let open = 0, m = 0;
     for (let s = -L / 2; s <= L / 2; s += 40) for (let tt = 40; tt <= 280; tt += 60) {
@@ -184,7 +238,7 @@ export function buildPort(
       m++;
       if (isOpen(x, y)) open++;
     }
-    if (open / m < 0.85) return null;
+    if (open / m < (deep ? 0.97 : 0.85)) return null;
     // Clear of the railway, the airport and highways.
     const pad = (p: Pt) => {
       const [s, tt] = local(f, p);

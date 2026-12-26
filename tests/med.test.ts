@@ -85,10 +85,14 @@ describe("Mediterranean sliders", () => {
     expect(share(homes(hi), (b) => b.roof === "terrace")).toBeGreaterThan(share(homes(lo), (b) => b.roof === "terrace") + 0.4);
   });
 
-  it("builds hotels along the shore, and only there", () => {
-    const hotels = hi.buildings.filter((b) => b.kind === "hotel");
+  it("builds large hotels along the shore, and only small ones in town", () => {
+    const small = (b: City["buildings"][number]) => b.zone === ZONE.mixed || b.footprintM2 <= 520;
+    const hotels = hi.buildings.filter((b) => b.kind === "hotel" && !small(b));
     expect(hotels.length).toBeGreaterThan(2);
-    expect(lo.buildings.filter((b) => b.kind === "hotel").length).toBe(0);
+    const inTown = lo.buildings.filter((b) => b.kind === "hotel");
+    expect(inTown.length).toBeGreaterThan(0);
+    expect(inTown.length).toBeLessThan(8);
+    expect(inTown.every(small)).toBe(true);
     const shore = waterPolygons(hi.terrain, hi.bounds.widthM, hi.bounds.heightM).flatMap((w) => w.rings);
     for (const b of hotels) {
       const p = ringCentroid(b.outer);

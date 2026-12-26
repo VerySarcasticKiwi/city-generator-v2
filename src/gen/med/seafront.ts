@@ -86,8 +86,9 @@ const BUILT = new Set<number>([ZONE.cbd, ZONE.mixed, ZONE.resHigh, ZONE.resLow, 
 
 /** Sets the beach apart along the city's shore, and gives the land behind it to hotels a stretch at a
  * time, `wanted` (0 to 1) of the first row and less of the streets behind it. Where a main road runs
- * along the shore the beach ends there, and the first row stands across the road. */
-export function zoneShore(zone: Uint8Array, t: Terrain, oldTown: Uint8Array, onMainRoad: (k: number) => boolean, wanted: number, patch: (x: number, y: number) => number, hotelsM: number): Shore {
+ * along the shore the beach ends there, and the first row stands across the road. No beach where it is
+ * `closed` (beside a container port). */
+export function zoneShore(zone: Uint8Array, t: Terrain, oldTown: Uint8Array, onMainRoad: (k: number) => boolean, wanted: number, patch: (x: number, y: number) => number, hotelsM: number, closed: (k: number) => boolean = () => false): Shore {
   const { cols, rows, cellM, water } = t, toShore = shoreDistance(t), on = new Uint8Array(cols * rows);
   const built = distanceTransform((k) => BUILT.has(zone[k]) && !oldTown[k] && toShore[k] >= BEACH_M && toShore[k] < BEACH_M + FRONT_M, cols, rows, cellM);
   // What can be walked to from the water without crossing a main road.
@@ -99,7 +100,7 @@ export function zoneShore(zone: Uint8Array, t: Terrain, oldTown: Uint8Array, onM
     for (const m of [i > 0 ? k - 1 : -1, i < cols - 1 ? k + 1 : -1, k - cols, k + cols]) if (m >= 0 && m < on.length && !sand[m] && water[m] === WATER.land && toShore[m] < BEACH_M) { sand[m] = 1; queue.push(m); }
   }
   for (let k = 0; k < on.length; k++) {
-    if (water[k] !== WATER.land || oldTown[k] || toShore[k] > hotelsM || zone[k] === ZONE.transport) continue;
+    if (water[k] !== WATER.land || oldTown[k] || closed(k) || toShore[k] > hotelsM || zone[k] === ZONE.transport) continue;
     if (sand[k]) {
       if (built[k] < BEACH_M + 25) { on[k] = SHORE.beach; zone[k] = ZONE.rural; }
       continue;

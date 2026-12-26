@@ -12,7 +12,7 @@
 
 import type { RoadNetwork } from "../../gen/types";
 import type { RoadClass } from "../../gen/roads/classes";
-import { CLASS_RANK, CUL_DE_SAC_PAVED_RADIUS_M, EURO_TURNING_RADIUS_M, ROAD_SPECS } from "../../gen/roads/classes";
+import { CLASS_RANK, CUL_DE_SAC_PAVED_RADIUS_M, EURO_TURNING_RADIUS_M, PLAIN_END_RADIUS_M, ROAD_SPECS } from "../../gen/roads/classes";
 import { isLimitedAccess } from "../../gen/roads/interchanges";
 import type { P2 } from "../../gen/geom";
 import type { RoadVariant } from "../../gen/roads/graph";
@@ -293,7 +293,7 @@ export function buildRoadGeometry(net: RoadNetwork, opts: RoadOptions = {}): Roa
     if (deg[n] !== 1) return;
     const e = net.edges.find((x) => x.a === n || x.b === n)!;
     if (e.cls !== "local") return;
-    const c: P2 = [p.x, p.y], r = euro ? EURO_TURNING_RADIUS_M : CUL_DE_SAC_PAVED_RADIUS_M, z = Z_CLASS.local;
+    const c: P2 = [p.x, p.y], r = p.plain ? PLAIN_END_RADIUS_M : euro ? EURO_TURNING_RADIUS_M : CUL_DE_SAC_PAVED_RADIUS_M, z = Z_CLASS.local;
     const ring = (rad: number) => Array.from({ length: 33 }, (_, k) => add(c, [Math.cos((k / 32) * Math.PI * 2) * rad, Math.sin((k / 32) * Math.PI * 2) * rad] as P2));
     const pave = ring(r), v = ring(r + (euro ? 0.6 : 1.5)), sw = ring(r + (euro ? 2.6 : 3.3));
     for (let k = 0; k < 32; k++) {

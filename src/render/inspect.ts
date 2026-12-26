@@ -302,7 +302,7 @@ export class Inspector {
 
   private building(k: number): InspectInfo {
     const c = this.city, b = c.buildings[k];
-    const label = b.kind === "restaurant" && b.parcel < 0 ? "Beach bar" : isResort(b) ? "Resort hotel" : BUILDING_LABEL[b.kind];
+    const label = b.kind === "restaurant" && b.parcel < 0 ? "Beach bar" : isResort(b) && b.zone !== ZONE.mixed ? "Resort hotel" : b.kind === "station" && c.params.euro ? "Railway station" : BUILDING_LABEL[b.kind];
     // A landmark's building carries the landmark's name.
     const owner = b.parcel >= 0 ? (c.landmarks ?? []).find((l) => l.parcel === b.parcel) : undefined;
     let name: string | null = b.name ?? (owner ? this.placeIn(owner.site) : null);
@@ -312,6 +312,7 @@ export class Inspector {
     const rows: [string, string][] = [];
     if (name) rows.push(["Type", label]);
     const stories = b.kind === "watertower" || b.kind === "chimney" ? null : b.floors;
+    if (b.venue?.name) rows.push([b.venue.kind === "cafe" ? "Cafe" : "Restaurant", `${b.venue.name}, ground floor`]);
     if (stories) rows.push(["Floors", String(stories)]);
     rows.push(["Height", metres(top(b))]);
     rows.push(["Footprint", `${fmt(b.footprintM2)} m²`]);

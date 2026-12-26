@@ -31,6 +31,7 @@ import { ZONE } from "./zoning";
 import { cellIndex, heightAt, isWater } from "./roads/field";
 import { specsOf } from "./roads/classes";
 import { barrierTest, buildTransport, clearanceLines, nearLinesTest } from "./special/transport";
+import { reclaimPort } from "./special/port";
 import { RAIL_ROW_M, frontageLines, type Rail } from "./special/rail";
 import { nameCity } from "./names";
 import { FOREST_CELL_M, growForest, markPolygon } from "./special/forest";
@@ -50,6 +51,8 @@ import { buildEuroZoning } from "./euro/zoning";
 import { buildEuroBuildings, euroLotRule } from "./euro/buildings";
 import { siteSquares, townHall } from "./euro/squares";
 import { southernLook } from "./med/look";
+import { dropStreets, fillStubs, idleStreets, plainEnds } from "./med/stubs";
+import { openVenues } from "./med/venues";
 import { hotelPalms, layPools } from "./med/pools";
 import { BEACH_M, SHORE, beachGround, dressSeafront, laySeafront, railByShore, seafrontWalks, shoreAt } from "./med/seafront";
 import { southernTree } from "./med/trees";
@@ -155,11 +158,12 @@ export const STAGES: readonly Stage[] = [
     weight: 3,
     run: (ctx) => {
       const c = ctx.city;
-      const { transport, roads, interchanges } = buildTransport(c.terrain!, c.density!, ctx.scratch.primary!, c.bounds!, ctx.params.population, ctx.rng, c.oldTown, (w) => allows(ctx.params, w), isEuro(ctx.params) ? 0 : undefined, isMed(ctx.params) ? railByShore(c.terrain!) : undefined);
+      const { transport, roads, interchanges } = buildTransport(c.terrain!, c.density!, ctx.scratch.primary!, c.bounds!, ctx.params.population, ctx.rng, c.oldTown, (w) => allows(ctx.params, w), isEuro(ctx.params) ? 0 : undefined, isMed(ctx.params) ? railByShore(c.terrain!) : undefined, isMed(ctx.params));
       c.interchanges = interchanges;
       ctx.scratch.primary = roads;
       c.roads = { nodes: roads.nodes, edges: roads.edges, ...(roads.euro ? { euro: true } : {}) };
       c.transport = transport;
+      if (isMed(ctx.params) && transport.port && !transport.port.harbour) reclaimPort(c.terrain!, transport.port, c.density!.people);
       if (isEuro(ctx.params)) addVillages(c.terrain!, c.density!, c.bounds!, roads, ctx.params, ctx.params.euro.villages, [transport.airport?.site, transport.port?.site].filter((r): r is Ring => !!r), ctx.rng("euro-villages"));
     },
   },
@@ -242,6 +246,10 @@ export const STAGES: readonly Stage[] = [
         },
       );
       const g = isEuro(ctx.params) ? withoutNearMisses(laid) : laid;
+      if (isMed(ctx.params)) {
+        const t = c.terrain!, z = c.zoning!.zone;
+        plainEnds(g, (x, y) => z[cellIndex(t, x, y)] === ZONE.suburban || z[cellIndex(t, x, y)] === ZONE.industrial);
+      }
       c.roads = { nodes: g.nodes, edges: g.edges, ...(g.euro ? { euro: true } : {}) };
       ctx.scratch.streets = g;
       // Rail crossings of roads that were taken back go with them.
@@ -370,6 +378,7 @@ export const STAGES: readonly Stage[] = [
       c.parcels = sites.parcels;
       c.landmarks = sites.landmarks;
       ctx.scratch.landmarkBuildings = sites.buildings;
+      if (isMed(ctx.params)) takeBack(ctx, fillStubs(ctx.scratch.streets!, c.parcels, c.blocks, c.landmarks));
       if (euro) {
         const used = heldTest([...held, ...c.parcels.map((p) => p.outer)]);
         const farms = siteFarms(ctx.scratch.streets!, c.bounds!, (x, y) => farOut(c.density!, x, y) > 1.06 && !isWater(t, x, y) && !used(x, y), c.blocks, ctx.rng("euro-farms"));
@@ -405,6 +414,13 @@ export const STAGES: readonly Stage[] = [
       if (euro && allows(ctx.params, "churches")) houses = addVillageChurches(houses, c.parcels!, c.density!, held);
       if (!ot || euro) houses = addChurches(houses, c.parcels!, ctx.params, ctx.rng("churches"));
       if (allows(ctx.params, "factories")) houses = addFactories(houses, c.parcels!, ctx.rng("factories"));
+      if (isMed(ctx.params)) openVenues(houses, ot!, c.squares ?? [], c.roads!, ctx.params.population, ctx.rng("med-venues"));
+      if (isMed(ctx.params)) {
+        // A street that lost its last house may leave the one before it with none.
+        const keep: P2[] = [...c.transport!.gates.map((p): P2 => [p.x, p.y]), ...(c.campus?.drive ?? []), ...(c.tracks ?? []).flat(), ...(c.oldTown ? c.oldTown.outline : [])];
+        const all = [...houses, ...(ctx.scratch.landmarkBuildings ?? []), ...transportBuildings(c.transport!)];
+        for (let pass = 0; pass < 3; pass++) takeBack(ctx, idleStreets(ctx.scratch.streets!, all, keep));
+      }
       // Everyone whose home made way for a church or a car park finds another; students in the
       // residence halls are part of the population, so the rest of the town holds that many fewer.
       settle(houses, ctx.params.population - (c.campus?.beds ?? 0));
@@ -478,7 +494,9 @@ export const STAGES: readonly Stage[] = [
           ...roadStrips(ctx.scratch.streets!).map((r) => [closedRing(r)]),
           ...[[-500, -500, W + 500, 0], [-500, H, W + 500, H + 500], [-500, -500, 0, H + 500], [W, -500, W + 500, H + 500]].map(([a, b, x, y]): Ring[] => [closedRing([[a, b], [x, b], [x, y], [a, y]])]),
         ];
-        const shore = c.density!.resort;
+        const shore = c.density!.resort, docks = c.transport!.port;
+        // No bathing beside a container port.
+        if (isMed(ctx.params) && docks && !docks.harbour) taken.push([closedRing(grownSite(docks.site, 200))]);
         wf.beaches = siteBeaches(open, { zoneAt, heightAt: (x, y) => heightAt(t, x, y), taken, ...(shore ? { widthAt: (x, y) => (shoreAt(shore, x, y) === SHORE.beach ? BEACH_M : undefined) } : {}) }, W, H, ctx.rng("beaches"));
       }
       if (allows(ctx.params, "marina") && ctx.params.population >= MARINA_MIN_POPULATION) {
@@ -581,6 +599,14 @@ export const STAGES: readonly Stage[] = [
     },
   },
 ];
+
+/** Takes streets out of the city again. */
+function takeBack(ctx: StageContext, drop: ReadonlySet<number>): void {
+  if (!drop.size) return;
+  const c = ctx.city, g = dropStreets(ctx.scratch.streets!, drop, c.roundabouts);
+  ctx.scratch.streets = g;
+  c.roads = { nodes: g.nodes, edges: g.edges, ...(g.euro ? { euro: true } : {}) };
+}
 
 /** European streets: short blocks near the centre, streets that join up farther out, and an old
  * town whose lanes run round the inside of the walls and out through the gates. */
