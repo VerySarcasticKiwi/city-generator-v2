@@ -41,7 +41,7 @@ const BLOCK_MAX_FLOORS = 7;
 /** Smallest city with housing estates, and with tall slabs and towers among them. */
 export const ESTATES_MIN_POPULATION = 20_000, TOWERS_MIN_POPULATION = 60_000;
 /** Floor area of a block of flats per person, stairs and walls included, m². */
-export const FLAT_M2_PER_PERSON = 62;
+export const FLAT_M2_PER_PERSON = 68;
 /** The same in a Mediterranean city, where one flat in four is let to visitors or stands empty. */
 const MED_FLAT_M2_PER_PERSON = 84;
 /** People in one house, by kind. */
@@ -373,7 +373,7 @@ export function buildEuroBuildings(
     const near = nearWalls(ot, x, y) < HEIGHT_ZONE_M;
     const cap = Math.min(params.maxFloors, near ? limit + 2 : Infinity);
     const put = (ring: Ring, kind: BuildingKind, roof: RoofKind, floors: number, most: number) => {
-      if (med && type !== "town" && !staysOn(lot.outer, ring)) return;
+      if (type !== "town" && !staysOn(lot.outer, ring)) return;
       const f = Math.max(1, Math.min(floors, most));
       out.push({ outer: ring, kind, roof, floors: f, heightM: 0, residents: 0, parcel: pi, zone: lot.zone, footprintM2: Math.abs(ringArea(ring)), most, type });
     };

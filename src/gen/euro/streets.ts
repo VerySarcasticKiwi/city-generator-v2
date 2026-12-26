@@ -20,7 +20,7 @@ import { cellIndex, heightAt, isWater, segmentWet } from "../roads/field";
 import { filterEdges, segIntersect, type Pt, type RoadGraph } from "../roads/graph";
 import type { OldTown } from "../oldtown";
 import type { Terrain } from "../terrain";
-import { addFrontage, addLocal, addStretches, CLEARANCE_M, nearParallelRoad, type Quarter, type StreetCtx } from "../roads/local";
+import { addFrontage, addLocal, addStretches, CLEARANCE_M, type Quarter, type StreetCtx } from "../roads/local";
 import { pavedM, ROAD_SPECS } from "../roads/classes";
 import { M } from "../dmath";
 
@@ -29,7 +29,7 @@ type Mix = readonly (readonly [number, number, number])[];
 interface Course { zones: ReadonlySet<number>; strips: Mix; cross: Mix }
 
 const COURSES: readonly Course[] = [
-  { zones: new Set<number>([ZONE.mixed, ZONE.resHigh, ZONE.cbd, ZONE.resLow]), strips: [[0.45, 44, 58], [0.27, 62, 92], [0.28, 100, 160]], cross: [[0.44, 42, 62], [0.26, 62, 110], [0.3, 120, 220]] },
+  { zones: new Set<number>([ZONE.mixed, ZONE.resHigh, ZONE.cbd, ZONE.resLow]), strips: [[0.3, 46, 62], [0.22, 70, 105], [0.48, 130, 205]], cross: [[0.22, 44, 66], [0.2, 75, 135], [0.58, 170, 310]] },
   { zones: new Set<number>([ZONE.commercial, ZONE.industrial]), strips: [[0.5, 130, 180], [0.5, 180, 260]], cross: [[0.5, 150, 220], [0.5, 220, 340]] },
 ];
 /** Closer streets in a Mediterranean city, whose villas stand on ordinary blocks too. */
@@ -37,8 +37,11 @@ const MED_COURSES: readonly Course[] = [
   { zones: new Set<number>([...COURSES[0].zones, ZONE.suburban]), strips: [[0.36, 38, 50], [0.2, 56, 90], [0.44, 105, 165]], cross: [[0.36, 39, 56], [0.2, 64, 110], [0.44, 125, 220]] },
   COURSES[1],
 ];
-/** Chance that a cross street carries straight on over the long street; in a Mediterranean city. */
-const THROUGH = 0.24, MED_THROUGH = 0.36;
+/** Chance that a cross street carries straight on over the long street, where one comes from the other
+ * side within this distance, m; in a Mediterranean city, within CORNER_M. */
+const THROUGH = 0.95, THROUGH_FROM_M = 140, MED_THROUGH = 0.36;
+/** Corners of two streets on either side of a third are either opposite or not much nearer than this, m. */
+const CORNER_M = 45;
 /** Otherwise its corner is at least this far from the one opposite, m. */
 const STAGGER_M = 24;
 /** Bends of the whole pattern: size and distance between them, m. */
@@ -109,12 +112,11 @@ export function layCourses(ctx: StreetCtx, rings: Pt[][], q: Quarter): void {
     return { x: x + BEND_M * bend.noise(x / BEND_LENGTH_M, y / BEND_LENGTH_M), y: y + BEND_M * bend.noise(x / BEND_LENGTH_M + 50, y / BEND_LENGTH_M) };
   };
   const straight = (s: number, o: number): Pt => ({ x: q.x + u.x * s + n.x * o, y: q.y + u.y * s + n.y * o });
-  /** The stretches of a line of the pattern inside the area. (In European cities a cross street that
-   * meets no main road is left out, and their blocks are long. Mediterranean ones have them all.) */
+  /** The stretches of a line of the pattern inside the area. */
   const inside = (s0: number, o0: number, s1: number, o1: number): [number, number][] => {
     const a = straight(s0, o0), b = straight(s1, o1), ts = ringCrossings(a, b, rings), out: [number, number][] = [];
-    if (med && insideRings(a, rings)) ts.unshift(0);
-    if (med && ts.length % 2) ts.push(1);
+    if (insideRings(a, rings)) ts.unshift(0);
+    if (ts.length % 2) ts.push(1);
     for (let i = 0; i + 1 < ts.length; i += 2) out.push([ts[i], ts[i + 1]]);
     return out;
   };
@@ -164,7 +166,11 @@ export function layCourses(ctx: StreetCtx, rings: Pt[][], q: Quarter): void {
         own.push(s0 + 2);
         for (let s = s0 + 2 + draw(course.cross, rng); s < s1 - 38; s += draw(course.cross, rng)) {
           const near = before.reduce((best, v) => (Math.abs(v - s) < Math.abs(best - s) ? v : best), Infinity);
-          if (Math.abs(near - s) < 45) s = rng.next() < (med ? MED_THROUGH : THROUGH) ? near : near + (s < near && near - STAGGER_M - own[own.length - 1] > 40 ? -1 : 1) * rng.range(STAGGER_M, 45);
+          const off = Math.abs(near - s);
+          if (off < (med ? CORNER_M : THROUGH_FROM_M)) {
+            if (rng.next() < (med ? MED_THROUGH : THROUGH)) s = near;
+            else if (off < CORNER_M) s = near + (s < near && near - STAGGER_M - own[own.length - 1] > 40 ? -1 : 1) * rng.range(STAGGER_M, CORNER_M);
+          }
           if (s < s1 - 38 && s - own[own.length - 1] > 38) own.push(s);
         }
         own.push(s1 - 2);
@@ -177,7 +183,7 @@ export function layCourses(ctx: StreetCtx, rings: Pt[][], q: Quarter): void {
         const ok = pts.every((p, i) => {
           if (p.x <= 0 || p.y <= 0 || p.x >= ctx.W || p.y >= ctx.H || isWater(t, p.x, p.y)) return false;
           if (i && Math.abs(heightAt(t, p.x, p.y) - heightAt(t, pts[i - 1].x, pts[i - 1].y)) / (len / k) > ROAD_SPECS.local.maxGrade) return false;
-          return i === 0 || i === k || (mine(p) && !(med ? roadBeside(g, p, n, 32) : nearParallelRoad(g, p, n, 32)));
+          return i === 0 || i === k || (mine(p) && !roadBeside(g, p, n, 32));
         });
         if (ok) for (let i = 0; i < k; i++) addLocal(ctx, pts[i], pts[i + 1]);
       }
@@ -191,7 +197,7 @@ const CLOSE_CHANCE: Partial<Record<number, number>> = { [ZONE.suburban]: 0.95, [
 /** In a Mediterranean city there are fewer. */
 const MED_CLOSES = 1.1;
 /** Blocks smaller than this have none; larger ones may have one more per this much, m². */
-const CLOSE_MIN_M2 = 6000, CLOSE_PER_M2 = 9000;
+const CLOSE_MIN_M2 = 6000, CLOSE_PER_M2 = 7500, MED_CLOSE_PER_M2 = 9000;
 /** Length of a close, its distance from other streets at the end and on the way, and from corners, m. */
 const CLOSE_MIN_M = 44, CLOSE_MAX_M = 110, CLOSE_CLEAR_M = 34, CLOSE_SIDE_M = 28, CLOSE_CORNER_M = 24;
 
@@ -249,7 +255,7 @@ export function addCloses(ctx: StreetCtx, near: (p: Pt, r: number) => boolean): 
     const sides = ring.map((a, i) => ({ a, b: ring[(i + 1) % ring.length] }));
     const corners = ring.filter((p) => p.corner);
     const tips: Pt[] = [];
-    const most = Math.min(8, Math.floor((area - CLOSE_MIN_M2) / CLOSE_PER_M2) + 1);
+    const most = Math.min(8, Math.floor((area - CLOSE_MIN_M2) / (ctx.params.med ? MED_CLOSE_PER_M2 : CLOSE_PER_M2)) + 1);
     for (let trial = 0; trial < 14 * most && tips.length < most; trial++) {
       const { a, b } = sides[Math.floor(rng.next() * sides.length)], u = rng.range(0.1, 0.9);
       const l = M.hypot(b.x - a.x, b.y - a.y), kind = cls.get(`${Math.min(a.v, b.v)},${Math.max(a.v, b.v)}`);
