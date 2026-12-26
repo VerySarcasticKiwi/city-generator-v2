@@ -214,7 +214,7 @@ export const MED_PARAMS: readonly MedParamDef[] = [
   { key: "flats", label: "Blocks of flats", min: 0, max: 1, step: 0.05, format: pct,
     note: "Low gives houses in rows and villas. High fills the newer quarters with blocks of four to seven floors with balconies." },
   { key: "resort", label: "Seaside hotels", min: 0, max: 1, step: 0.05, format: (v) => (v === 0 ? "None" : pct(v)),
-    note: "How much of the shore is hotels, resorts, restaurants and beach bars, and how far the city stretches along it. The town itself has its own restaurants and small hotels. It needs a coast or a lake." },
+    note: "How much of the shore is hotels, resorts and beach bars, and how far the city stretches along it. It needs a coast or a lake; the town has its own restaurants." },
   { key: "groves", label: "Olive groves and vineyards", min: 0, max: 1, step: 0.05, format: pct,
     note: "Share of the farmland planted with olives, vines, oranges and almonds. The rest is dry pasture, stubble and scrub." },
   { key: "scattered", label: "Houses in the country", min: 0, max: 1, step: 0.05, format: pct,
