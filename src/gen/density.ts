@@ -9,6 +9,7 @@ import type { Rng } from "./rng";
 import { Noise2D } from "./noise";
 import { WATER, type Terrain } from "./terrain";
 import { distanceTransform } from "./raster";
+import type { Shore } from "./med/seafront";
 import { M } from "./dmath";
 
 export interface Centre {
@@ -44,8 +45,8 @@ export interface DensityField {
   villages?: Village[];
   /** European cities: the middle of the business district. */
   business?: { x: number; y: number };
-  /** Mediterranean cities: the cells of the seaside hotels. */
-  resort?: { on: Uint8Array; cols: number; rows: number; cellM: number };
+  /** Mediterranean cities: what the land by the shore is for (med/seafront.ts). */
+  resort?: Shore;
 }
 
 /** Slider 0..1 to density gradient b (per km). Measured North American values run from about

@@ -18,8 +18,11 @@ import type { Tree } from "./parks";
 export interface Promenade {
   ring: Ring;
   areaM2: number;
-  /** The run of shore it follows, for the tree row and the railing. */
+  /** The run of shore it follows, for the tree row and the railing (empty where another piece of the
+   * same promenade has it). */
   shore: P2[];
+  /** Mediterranean cities: it runs behind a beach, not along the water's edge. */
+  seaside?: true;
 }
 
 export interface Beach {
@@ -182,13 +185,16 @@ export interface BeachSiteApi {
   heightAt: (x: number, y: number) => number;
   /** Land already taken: blocks, rail, port and airport, the campus and golf course. */
   taken: Polygon[];
+  /** Width of the beach where something else than chance sets it, given a point 20 m inland. */
+  widthAt?: (x: number, y: number) => number | undefined;
 }
 
 /** Sandy beaches along sea and lake shores outside the built-up area, on gentle ground. */
 export function siteBeaches(sea: Polygon[], api: BeachSiteApi, w: number, h: number, rng: Rng): Beach[] {
   const noise = new Noise2D(rng);
   const width = (s: Seg) => {
-    const m = along(s, 0);
+    const m = along(s, 0), set = api.widthAt?.(...along(s, 20));
+    if (set) return set;
     return BEACH_MIN_M + (BEACH_MAX_M - BEACH_MIN_M) * Math.min(1, Math.max(0, 0.5 + noise.fbm(m[0] / 300, m[1] / 300, 2)));
   };
   const out: Beach[] = [];

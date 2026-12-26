@@ -40,7 +40,7 @@ export interface LayoutOptions {
 }
 
 /** Zoom limits (metres per CSS px) for each kind of label. */
-export const LABEL_MAX_MPP = { exit: 2.5, local: 1.1, arterial: 3.2, highway: 25, river: 10, district: 9, downtown: 7, park: 2.5, landmark: 5, water: 20 } as const;
+export const LABEL_MAX_MPP = { exit: 2.5, local: 1.1, arterial: 3.2, highway: 25, river: 10, district: 9, downtown: 7, park: 2.5, landmark: 5, venue: 1.2, water: 20 } as const;
 /** The city's own name shows when zoomed out past this. */
 export const CITY_NAME_MIN_MPP = 7;
 
@@ -59,11 +59,12 @@ const STYLES = {
   water: style(13, 500, "#2b66a0", { italic: true, spacingPx: 1 }),
   river: style(12, 500, "#2b66a0", { italic: true, spacingPx: 1 }),
   landmark: style(11, 600, "#4b3f36"),
+  venue: style(10.5, 600, "#8a3d5a"),
 };
 /** Night label colours, by day colour: light text on a dark halo. */
 const NIGHT_FILL: Record<string, string> = {
   "#2b3038": "#f1f3f7", "#3b4048": "#e4e8ee", "#5a6069": "#b9c0cb", "#2f343b": "#e9ecf1", "#3d424a": "#d6dae1",
-  "#2e6a34": "#9fd3a4", "#2b66a0": "#8fbbe8", "#4b3f36": "#e8d6c4",
+  "#2e6a34": "#9fd3a4", "#2b66a0": "#8fbbe8", "#4b3f36": "#e8d6c4", "#8a3d5a": "#f0b7cb",
 };
 const NIGHT_HALO = "rgba(8,11,20,0.88)";
 const scaled = (s: LabelStyle, k: number): LabelStyle =>
@@ -253,6 +254,7 @@ export function layoutLabels(names: CityNames, o: LayoutOptions): PlacedLabel[] 
     for (const s of art) along(s.name, STYLES.arterial, s.path, 520);
   }
   if (o.mpp <= LABEL_MAX_MPP.landmark) for (const p of places("landmark")) { const q = pt(p.x, p.y); if (q) point(p.name, STYLES.landmark, q[0], q[1] - 14 * k); }
+  if (o.mpp <= LABEL_MAX_MPP.venue) for (const p of places("venue")) { const q = pt(p.x, p.y); if (q && visible(p, 55)) point(p.name, STYLES.venue, q[0], q[1]); }
   if (o.mpp <= LABEL_MAX_MPP.park) for (const p of places("park")) { const q = pt(p.x, p.y); if (q && visible(p, 45)) point(p.name, STYLES.park, q[0], q[1]); }
   if (o.mpp <= LABEL_MAX_MPP.river) for (const r of names.waterLines) if (inView(bbox(r))) along(r.name, STYLES.river, r.path, 700, 3);
   if (o.mpp <= LABEL_MAX_MPP.local) {

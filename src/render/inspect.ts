@@ -17,6 +17,7 @@ import type { RoadVariant } from "../gen/roads/graph";
 import { convexHull, distToSegment, ringArea, ringCentroid, type P2, type Ring } from "../gen/geom";
 import { pavedM, specsOf, type RoadClass } from "../gen/roads/classes";
 import { ZONE, ZONE_LABELS, zoneLabel, type ZoneId } from "../gen/zoning";
+import { isResort } from "../gen/med/venues";
 import type { LandmarkKind } from "../gen/special/landmarks";
 
 export interface InspectInfo {
@@ -32,15 +33,21 @@ export interface InspectInfo {
 /** Kinds people live in; the rest only show jobs. */
 const HOMES = new Set<string>(["house", "apartment", "mixed", "townhouse", "tenement", "rowhouse", "farm", "dorm"]);
 /** Gross floor area per job, by kind (typical planning ratios). */
-const M2_PER_JOB: Partial<Record<string, number>> = { office: 25, townhall: 30, mixed: 40, retail: 50, mall: 50, industrial: 90, factory: 90 };
+const M2_PER_JOB: Partial<Record<string, number>> = { office: 25, townhall: 30, mixed: 40, retail: 50, mall: 50, industrial: 90, factory: 90, hotel: 90, restaurant: 20 };
 
 export const BUILDING_LABEL: Record<BuildingKind, string> = {
   house: "House", apartment: "Apartment building", office: "Office building", mixed: "Shops with homes above",
-  retail: "Shop", industrial: "Industrial building", farm: "Farmhouse", barn: "Barn", townhouse: "Town house", tenement: "Town block house", rowhouse: "Terraced house", townhall: "Town hall", annex: "Yard building", hotel: "Hotel", castle: "Castle", civic: "Public building", church: "Church",
+  retail: "Shop", industrial: "Industrial building", farm: "Farmhouse", barn: "Barn", townhouse: "Town house", tenement: "Town block house", rowhouse: "Terraced house", townhall: "Town hall", annex: "Yard building", hotel: "Hotel", restaurant: "Restaurant", castle: "Castle", civic: "Public building", church: "Church",
   mall: "Shopping mall", garage: "Parking garage", stadium: "Stadium", arena: "Arena", theatre: "Performing arts center",
   college: "University building", dorm: "Residence hall", school: "School", hospital: "Hospital", fire: "Fire station",
   watertower: "Water tower", chapel: "Cemetery chapel", clubhouse: "Golf clubhouse", plant: "Power plant",
   chimney: "Chimney", station: "Railroad station", terminal: "Airport terminal", hangar: "Hangar",
+};
+
+/** Umbrellas for hire on a Mediterranean beach. */
+const umbrellas = (c: City, ring: Ring): [string, string][] => {
+  const n = (c.seafront?.sunbeds ?? []).filter((s) => pointInRing([s.x, s.y], ring)).length;
+  return n ? [["Umbrellas", String(n)]] : [];
 };
 
 /** Street classes and layouts of European cities. */
@@ -175,6 +182,9 @@ export class Inspector {
       const ring = [[-15, -w], [15, -w], [15, w], [-15, w]].map(([a, b]): P2 => [st.x + ux * a - uy * b, st.y + uy * a + ux * b]);
       return { kind: "landmark", title: st.name, subtitle: "Tram stop", rows: [[st.routes.length > 1 ? "Lines" : "Line", st.routes.map((n) => { const r = c.trams!.routes.find((q) => q.number === n); return r ? `${n} (${r.name})` : String(n); }).join(", ")]], outline: { ring, z: 0.9 } };
     }
+    for (const t of c.seafront?.terraces ?? []) {
+      if (pointInRing(p, t.ring)) return { kind: "landmark", title: t.name ?? "Restaurant", subtitle: "Restaurant terrace", rows: [["Tables", String(t.parasols.length)]], outline: { ring: t.ring, z: 0.6 } };
+    }
     for (const sq of c.squares ?? []) {
       if (!pointInRing(p, sq.ring)) continue;
       const rows: [string, string][] = [["Area", area(Math.abs(ringArea(sq.ring)))]];
@@ -237,7 +247,7 @@ export class Inspector {
     for (const [i, b] of (wf?.beaches ?? []).entries()) {
       if (!pointInRing(p, b.ring) || b.holes.some((h) => pointInRing(p, h))) continue;
       const name = wn?.beaches[i];
-      return { kind: "park", title: name ?? "Beach", subtitle: name ? "Beach" : undefined, rows: [["Shoreline", length(b.lengthM)], ["Sand", area(b.areaM2)]], outline: { ring: b.ring, z: 0.6 } };
+      return { kind: "park", title: name ?? "Beach", subtitle: name ? "Beach" : undefined, rows: [["Shoreline", length(b.lengthM)], ["Sand", area(b.areaM2)], ...umbrellas(c, b.ring)], outline: { ring: b.ring, z: 0.6 } };
     }
     // Parks: a park lot, named after the label nearest to it.
     for (const lot of c.parcels) {
@@ -292,10 +302,10 @@ export class Inspector {
 
   private building(k: number): InspectInfo {
     const c = this.city, b = c.buildings[k];
-    const label = BUILDING_LABEL[b.kind];
+    const label = b.kind === "restaurant" && b.parcel < 0 ? "Beach bar" : isResort(b) ? "Resort hotel" : BUILDING_LABEL[b.kind];
     // A landmark's building carries the landmark's name.
     const owner = b.parcel >= 0 ? (c.landmarks ?? []).find((l) => l.parcel === b.parcel) : undefined;
-    let name: string | null = owner ? this.placeIn(owner.site) : null;
+    let name: string | null = b.name ?? (owner ? this.placeIn(owner.site) : null);
     if (!name && c.golf && b.kind === "clubhouse") name = this.placeIn(c.golf.site);
     if (!name && c.campus && (b.kind === "college" || b.kind === "dorm") && pointInRing(ringCentroid(b.outer), c.campus.site)) name = this.placeIn(c.campus.site);
     if (!name && b.kind === "church") name = this.placeIn(grow(b.outer, 8));
@@ -307,6 +317,7 @@ export class Inspector {
     rows.push(["Footprint", `${fmt(b.footprintM2)} m²`]);
     if (stories && stories > 1) rows.push(["Floor area", `${fmt(b.footprintM2 * stories)} m²`]);
     if (HOMES.has(b.kind) && b.residents >= 0.5) rows.push(["Residents", `about ${fmt(b.residents)}`]);
+    if (b.kind === "hotel") rows.push(["Rooms", `about ${fmt(Math.max(6, (b.footprintM2 * b.floors) / 42))}`]);
     const perJob = M2_PER_JOB[b.kind];
     if (perJob && stories) rows.push(["Jobs", `about ${fmt(Math.max(1, (b.footprintM2 * stories) / perJob))}`]);
     if (b.kind !== "watertower" && b.kind !== "chimney") rows.push(["Roof", ROOF_LABEL[b.roof]]);

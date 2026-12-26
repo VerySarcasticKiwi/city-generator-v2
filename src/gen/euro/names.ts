@@ -10,6 +10,8 @@ import { cellIndex } from "../roads/field";
 import { ZONE } from "../zoning";
 import { M } from "../dmath";
 import { farOut } from "./site";
+import { SHORE, shoreAt } from "../med/seafront";
+import { nameVenues } from "../med/venues";
 import { MED_WORDS } from "../med/names";
 
 /** The words that names are made of. */
@@ -37,6 +39,10 @@ const EURO_WORDS: NameWords = {
 
 /** "St. Anne's", "St. Nicholas'", "Holy Cross". */
 const ofSaint = (s: string): string => (/^St\./.test(s) ? (s.endsWith("s") ? `${s}'` : `${s}'s`) : s);
+
+/** Streets and promenades along a Mediterranean beach. */
+const SEA_STREETS = ["Seafront Boulevard", "Beach Road", "Lido Street", "Marine Parade", "Coral Coast Road", "Sea Street", "Bathers' Street", "Sandy Road", "Shore Road", "Bay Street"];
+const SEA_WALKS = ["Lungomare", "The Corniche", "Paseo Marítimo", "Promenade des Bains", "Riva", "Paralia Walk", "Lower Promenade", "Upper Promenade", "Fishermen's Walk", "Sunset Promenade"];
 
 /** Draws names, each only once. */
 class Pool {
@@ -66,6 +72,7 @@ export function euroNames(city: City, base: CityNames, rng: Rng): CityNames {
   const renamed = new Map<string, string>();
   const middle = (s: NamedStreet): P2 => s.path[s.path.length >> 1];
   const local = (s: NamedStreet): string => {
+    if (d.resort && byBeach(s)) { const n = nm.take(() => nm.pick(SEA_STREETS), 12); if (n) return n; }
     const p = middle(s), zone = zoneAt(p), f = farOut(d, p[0], p[1]);
     const suffix = s.lengthM < 130 ? ["Lane", "Lane", "Close", "Row"] : f > 0.75 ? ["Street", "Street", "Lane", "Road", "Way"] : ["Street", "Street", "Street", "Street", "Lane"];
     if (/^(Railroad|Rail|Track|Depot|Front)/.test(s.name)) { const n = nm.take(() => nm.pick(["Station Street", "Railway Street", "Locomotive Street", "Platform Street", "Signal Street", "Junction Street"]), 8); if (n) return n; }
@@ -73,6 +80,11 @@ export function euroNames(city: City, base: CityNames, rng: Rng): CityNames {
     return nm.take(() => { const pool = nm.pick(pools), w = nm.pick(pool); return `${ofSaint(w)} ${nm.pick(suffix)}`; }, 40)
       ?? nm.take(() => `${nm.pick(["Upper", "Lower", "New", "Old", "Little", "Great", "North", "South", "East", "West"])} ${nm.pick([...PLANTS, ...LAND, ...PEOPLE, ...CITIES])} ${nm.pick(["Street", "Lane", "Road"])}`, 200)
       ?? `Street ${renamed.size + lanes.size + 1}`;
+  };
+  /** Whether a street runs along the beach. */
+  const byBeach = (s: NamedStreet): boolean => {
+    const on = s.path.filter(([x, y]) => [[18, 0], [-18, 0], [0, 18], [0, -18]].some(([a, b]) => shoreAt(d.resort, x + a, y + b) === SHORE.beach)).length;
+    return s.lengthM > 150 && on > 0.6 * s.path.length;
   };
   const motorway = `A${rng.int(1, 9)}`;
   const arterial = (s: NamedStreet): string => {
@@ -140,6 +152,8 @@ export function euroNames(city: City, base: CityNames, rng: Rng): CityNames {
     if (p.kind === "downtown") return "Old Town";
     if (p.kind === "water") return n.replace(/^Lake .*$/, () => waters("Lake")).replace(/^.* (River|Lake|Bay|Sound|Creek)$/, (_, w: string) => waters(w));
     if (p.kind === "park") {
+      const own = shoreNames?.get(`${p.x},${p.y}`);
+      if (own) return own;
       const what = /Playground/.test(n) ? "Playground" : /Regional|Open Space/.test(n) ? "City Forest" : null;
       return parks.take(() => `${nm.pick([...PLANTS, ...LAND, ...PEOPLE])} ${what ?? nm.pick(["Park", "Park", "Gardens", "Green"])}`, 60) ?? n;
     }
@@ -178,6 +192,18 @@ export function euroNames(city: City, base: CityNames, rng: Rng): CityNames {
       : kind === "Lake" ? `Lake ${nm.pick(LAKES)}` : `${nm.pick(BAYS)} Bay`));
     return w;
   };
+  // Promenades and beaches of a Mediterranean city keep their own names on the map.
+  const walks = city.params.med ? (base.waterfront?.promenades ?? []).map((_, i) => nm.take(() => nm.pick(SEA_WALKS), 12) ?? `Promenade ${i + 1}`) : [];
+  const sands = city.params.med ? (base.waterfront?.beaches ?? []).map((_, i) => nm.take(() => `${nm.pick(BEACHES)} Beach`, 30) ?? `Beach ${i + 1}`) : [];
+  const shoreNames = city.params.med ? new Map<string, string>() : null;
+  if (shoreNames && base.waterfront) {
+    const { promenades, beaches } = base.waterfront;
+    for (const p of base.places) if (p.kind === "park") {
+      const i = promenades.indexOf(p.name), k = beaches.indexOf(p.name);
+      if (i >= 0) shoreNames.set(`${p.x},${p.y}`, walks[i]);
+      else if (k >= 0) shoreNames.set(`${p.x},${p.y}`, sands[k]);
+    }
+  }
   // The church on the market square is the cathedral, so it is named first.
   const rank = (p: PlaceLabel) => (p.kind === "landmark" ? 1 + M.hypot(p.x - ot.centre[0], p.y - ot.centre[1]) / 1e6 : 0);
   const order = base.places.map((p, i) => ({ p, i })).sort((a, b) => rank(a.p) - rank(b.p) || a.i - b.i);
@@ -205,9 +231,10 @@ export function euroNames(city: City, base: CityNames, rng: Rng): CityNames {
     s.name = v ? `${v} Market` : nm.take(() => `${nm.pick(SQUARES)} Square`) ?? `Square ${i}`;
     places.push({ name: s.name, kind: "landmark", x: s.centre[0], y: s.centre[1], sizeM: 45 });
   });
+  if (city.params.med) places.push(...nameVenues(city, rng));
   return {
     ...base, city: name, streets, places,
     waterLines: base.waterLines.map((w) => ({ ...w, name: waters("River") })),
-    ...(base.waterfront ? { waterfront: { promenades: base.waterfront.promenades.map((_, i) => (i ? `Promenade ${i + 1}` : "Promenade")), beaches: base.waterfront.beaches.map((_, i) => (city.params.med && (nm.take(() => `${nm.pick(BEACHES)} Beach`, 12)) || (i ? `Beach ${i + 1}` : "City Beach"))), ...(base.waterfront.marina ? { marina: `${name} Marina` } : {}) } } : {}),
+    ...(base.waterfront ? { waterfront: { promenades: city.params.med ? walks : base.waterfront.promenades.map((_, i) => (i ? `Promenade ${i + 1}` : "Promenade")), beaches: city.params.med ? sands : base.waterfront.beaches.map((_, i) => (i ? `Beach ${i + 1}` : "City Beach")), ...(base.waterfront.marina ? { marina: `${name} Marina` } : {}) } } : {}),
   };
 }

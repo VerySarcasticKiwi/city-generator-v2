@@ -27,8 +27,8 @@ export type BuildingKind =
   // European cities (euro/buildings.ts): houses of closed blocks, terraces, the town hall,
   // workshops and stables in the yards; the castle and the public buildings (euro/landmarks.ts).
   | "tenement" | "rowhouse" | "townhall" | "barn" | "annex" | "castle" | "civic"
-  // Mediterranean cities: hotels and holiday flats by the sea.
-  | "hotel"
+  // Mediterranean cities: hotels and restaurants by the sea.
+  | "hotel" | "restaurant"
   // Landmarks (special/landmarks.ts).
   | "mall" | "garage" | "stadium" | "arena" | "theatre"
   // University campus (special/campus.ts): academic halls, library and tower; residence halls.
@@ -67,6 +67,8 @@ export interface Building {
   roofHex?: number;
   /** Colour of the walls, where not one of the kind's usual ones, sRGB. */
   wallHex?: number;
+  /** What it is called, where it has a name of its own (hotels and restaurants by the sea). */
+  name?: string;
 }
 
 export interface Rule {

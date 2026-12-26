@@ -29,6 +29,7 @@ import { cellIndex } from "../roads/field";
 import type { Terrain } from "../terrain";
 import { ZONE } from "../zoning";
 import { M } from "../dmath";
+import { SHORE, shoreAt } from "../med/seafront";
 import { farOut, withinWalls } from "./site";
 
 /** Blocks of flats farther out than this stand on open ground, not in closed blocks (0 = centre,
@@ -58,17 +59,21 @@ const LOT = {
   tower: { frontageM: 46, maxDepthM: 60, minAreaM2: 900, maxAreaM2: 4_000 },
   /** A Mediterranean block of flats on a plot of its own. */
   palazzina: { frontageM: 25, maxDepthM: 34, minAreaM2: 380, maxAreaM2: 1_250 },
-  hotel: { frontageM: 66, maxDepthM: 78, minAreaM2: 1_300, maxAreaM2: 8_000 },
+  hotel: { frontageM: 58, maxDepthM: 62, minAreaM2: 1_100, maxAreaM2: 6_000 },
+  /** Restaurants and flats between the hotels of the first row behind the beach. */
+  eatery: { frontageM: 28, maxDepthM: 42, minAreaM2: 420, maxAreaM2: 1_400 },
   /** One building round a courtyard, where others stand house by house. */
   court: { frontageM: 56, maxDepthM: 50, minAreaM2: 1_150, maxAreaM2: 3_800 },
 } satisfies Record<string, ParcelRule>;
 
-type Type = "town" | "block" | "narrow" | "estate" | "terrace" | "villa" | "tower" | "works" | "palazzina" | "hotel" | "other";
+type Type = "town" | "block" | "narrow" | "estate" | "terrace" | "villa" | "tower" | "works" | "palazzina" | "hotel" | "eatery" | "other";
 
 function typeAt(zone: number, x: number, y: number, d: DensityField, walls: OldTown, population: number, med?: MedParams): Type {
   const small = population < ESTATES_MIN_POPULATION;
   if (med) {
-    if (zone === ZONE.resHigh && onResort(d, x, y)) return "hotel";
+    const shore = zone === ZONE.resHigh ? shoreAt(d.resort, x, y) : SHORE.none;
+    if (shore === SHORE.front) return patchAt(x + 11, y + 5, EATERY_PATCH_M) < EATERY_SHARE ? "eatery" : "hotel";
+    if (shore === SHORE.hotels) return "hotel";
     // Flats went up between the houses a street at a time.
     const open = zone === ZONE.resHigh && !small && farOut(d, x, y) >= ESTATES_FROM;
     const share = open ? 0.75 : zone === ZONE.resHigh && small ? med.flats : zone === ZONE.resLow ? 0.1 + 0.8 * med.flats : zone === ZONE.suburban ? 0.3 * med.flats : 0;
@@ -103,11 +108,6 @@ export function patchAt(x: number, y: number, sizeM: number): number {
   return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
 }
 
-function onResort(d: DensityField, x: number, y: number): boolean {
-  const r = d.resort;
-  return !!r && r.on[Math.min(r.rows - 1, Math.max(0, Math.floor(y / r.cellM))) * r.cols + Math.min(r.cols - 1, Math.max(0, Math.floor(x / r.cellM)))] === 1;
-}
-
 /** Old-town plots run deep into the block, behind a narrow front. */
 const TOWN_LOT: ParcelRule = { ...OLD_TOWN_LOT, maxDepthM: 42, maxAreaM2: 480 };
 
@@ -126,12 +126,17 @@ const towerRule = { ...BUILDING_RULES[ZONE.cbd]!, front: [2, 6] as [number, numb
 const worksRule = { ...BUILDING_RULES[ZONE.industrial]!, front: [6, 12] as [number, number], side: 4, rear: 5, width: [26, 130] as [number, number], depth: [24, 100] as [number, number] };
 
 const palazzinaRule = { ...BUILDING_RULES[ZONE.resHigh]!, front: [2.5, 5] as [number, number], side: 2.5, rear: 3, width: [13, 27] as [number, number], depth: [12, 19] as [number, number] };
-const hotelRule = { ...BUILDING_RULES[ZONE.resHigh]!, front: [8, 16] as [number, number], side: 5, rear: 14, width: [32, 86] as [number, number], depth: [15, 19] as [number, number] };
+const hotelRule = { ...BUILDING_RULES[ZONE.resHigh]!, front: [5, 11] as [number, number], side: 4, rear: 12, width: [34, 92] as [number, number], depth: [16, 21] as [number, number] };
+/** A small hotel, and a restaurant with its tables in front. */
+const pensionRule = { ...hotelRule, front: [3, 6] as [number, number], side: 3, rear: 5, width: [16, 32] as [number, number], depth: [12, 17] as [number, number] };
+const restaurantRule = { ...hotelRule, front: [8, 11] as [number, number], side: 2, rear: 3, width: [13, 24] as [number, number], depth: [10, 15] as [number, number] };
+/** Share of the first row that is restaurants and flats, and the patches they stand in, m. */
+const EATERY_SHARE = 0.3, EATERY_PATCH_M = 55;
 
 /** Clay tiles on most detached houses, sRGB. */
 const HOUSE_TILES = [0xa9563c, 0x9c4d36, 0xb4623f, 0x8d4a3a, 0xa85a44, 0x7d4438, 0xb86a48];
 /** Height of a storey, m. */
-const STOREY: Partial<Record<BuildingKind, number>> = { townhouse: 3.2, tenement: 3.4, apartment: 2.9, rowhouse: 2.9, house: 3, office: 3.8, retail: 4.5, industrial: 8, farm: 3, barn: 5, annex: 3.4, hotel: 3.1 };
+const STOREY: Partial<Record<BuildingKind, number>> = { townhouse: 3.2, tenement: 3.4, apartment: 2.9, rowhouse: 2.9, house: 3, office: 3.8, retail: 4.5, industrial: 8, farm: 3, barn: 5, annex: 3.4, hotel: 3.1, restaurant: 4 };
 
 /** Houses in a row, whose eaves are never quite level with the next. */
 const WALL_TO_WALL = new Set<BuildingKind>(["townhouse", "tenement"]);
@@ -428,8 +433,18 @@ export function buildEuroBuildings(
       if (ring) put(ring, "apartment", "flat", Math.max(2, floors), Math.min(cap, BLOCK_MAX_FLOORS + 1));
       else { const r = loose(villaRule); if (r) put(r, "house", "hip", 2, 3); }
     } else if (type === "hotel") {
-      const ring = loose(hotelRule) ?? loose(palazzinaRule);
-      if (ring) put(ring, "hotel", "flat", Math.round((people < ESTATES_MIN_POPULATION ? 2.6 : 3.8) + 5 * f * u + f), Math.min(cap, 10));
+      // Slabs, resorts with wings round their garden, and small hotels where there is less room.
+      const usual = people < ESTATES_MIN_POPULATION ? 2.6 : 3.8, winged = lot.areaM2 > 2_200 && u < 0.5 ? wingedSlab(lot, 54 + 60 * u, 34 + 20 * f, 16, u < 0.3) : null;
+      if (winged) { put(winged, "hotel", "flat", Math.round(usual + 2.5 * f), Math.min(cap, 10)); return; }
+      const ring = loose(hotelRule);
+      if (ring) { put(ring, "hotel", "flat", Math.round(usual + 5 * f * u + f), Math.min(cap, 10)); return; }
+      const small = loose(pensionRule) ?? loose(palazzinaRule);
+      if (small) put(small, "hotel", "flat", Math.min(Math.abs(ringArea(small)) < 230 ? 3 : 6, Math.round(usual - 0.6 + 1.6 * f)), Math.min(cap, 6));
+    } else if (type === "eatery") {
+      const ring = u < 0.62 ? loose(restaurantRule) : null;
+      if (ring) { put(ring, "restaurant", roofFor(ring), f < 0.8 ? 1 : 2, 2); return; }
+      const flats = loose(palazzinaRule);
+      if (flats) put(flats, "apartment", "flat", Math.round(2.4 + 2.6 * med!.flats + 1.4 * f), Math.min(cap, BLOCK_MAX_FLOORS + 1));
     } else if (type === "terrace") {
       const rows = alongStreets(lot, 9.5, false);
       for (const ring of rows) put(ring, "rowhouse", roofFor(ring), f < 0.75 ? 2 : 3, 3);
