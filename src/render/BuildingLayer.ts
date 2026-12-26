@@ -17,9 +17,11 @@ export function heightColor(h: number, out = new THREE.Color()): THREE.Color {
 
 export function buildBuildingLayer(buildings: Building[]): { group: THREE.Group; outlines: THREE.LineSegments } {
   const pos: number[] = [], col: number[] = [], line: number[] = [];
-  const c = new THREE.Color();
+  const c = new THREE.Color(), roof = new THREE.Color();
   for (const b of buildings) {
     heightColor(b.heightM, c);
+    // Mediterranean roofs show their own colour: tiles, clay paving and whitewash.
+    if (b.wallHex !== undefined && b.roofHex !== undefined) c.lerp(roof.setHex(b.roofHex, THREE.SRGBColorSpace), 0.55);
     const contour = b.outer.map(([x, y]) => new THREE.Vector2(x, y));
     for (const tri of THREE.ShapeUtils.triangulateShape(contour, [])) {
       for (const k of tri) {

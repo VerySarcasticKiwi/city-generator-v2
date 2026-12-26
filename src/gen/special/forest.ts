@@ -38,12 +38,16 @@ export interface Forest {
   trees: ForestTrees;
 }
 
-export const FOREST_SPECIES = ["oak", "maple", "linden", "birch", "pine", "spruce"] as const satisfies readonly TreeSpecies[];
-const PINE = 4, SPRUCE = 5, BIRCH = 3;
+export const FOREST_SPECIES = ["oak", "maple", "linden", "birch", "pine", "spruce",
+  // Mediterranean woods, groves and scrub.
+  "stone-pine", "holm-oak", "cypress", "olive", "orange", "almond", "plane", "shrub"] as const satisfies readonly TreeSpecies[];
+const PINE = 4, SPRUCE = 5, BIRCH = 3, STONE_PINE = 6, HOLM_OAK = 7, CYPRESS = 8, SHRUB = 13;
 /** Canopy radius and height ranges, m: closed woodland grows taller and narrower than park trees. */
 const SIZE: { r: [number, number]; h: [number, number] }[] = [
   { r: [4.5, 6.5], h: [14, 20] }, { r: [4.2, 6.2], h: [13, 19] }, { r: [4, 5.6], h: [12, 18] },
   { r: [3, 4.4], h: [11, 17] }, { r: [3, 4.4], h: [15, 23] }, { r: [2.8, 4], h: [14, 22] },
+  { r: [4, 6], h: [11, 17] }, { r: [3.4, 5], h: [8, 12] }, { r: [1.2, 1.8], h: [10, 16] }, { r: [2, 3], h: [4, 6] },
+  { r: [1.8, 2.4], h: [3.6, 5] }, { r: [1.8, 2.5], h: [4, 5.5] }, { r: [4, 5.5], h: [12, 18] }, { r: [1.8, 2.4], h: [1.6, 3] },
 ];
 
 /** Grid the free land is measured on, m. */
@@ -79,8 +83,9 @@ export function markPolygon(mask: Uint8Array, rings: Ring[], cols: number, rows:
   }
 }
 
-/** `taken` marks the cells of a FOREST_CELL_M grid that are in use for anything else. */
-export function growForest(taken: Uint8Array, cols: number, rows: number, w: number, h: number, rng: Rng): Forest {
+/** `taken` marks the cells of a FOREST_CELL_M grid that are in use for anything else. `southern` woods
+ * are of stone pine and holm oak. */
+export function growForest(taken: Uint8Array, cols: number, rows: number, w: number, h: number, rng: Rng, southern = false): Forest {
   const cell = FOREST_CELL_M, n = cols * rows;
   const clear = distanceTransform((k) => taken[k] === 1, cols, rows, cell);
   // Opening: only land with a wide enough middle, and what lies round that middle.
@@ -109,7 +114,7 @@ export function growForest(taken: Uint8Array, cols: number, rows: number, w: num
     if (!wood[k] || clear[k] <= cell) continue;
     const edge = clear[k] - cell / 2;
     const conifers = 0.38 + 0.9 * stands.fbm(px / 420, py / 420, 3);
-    const s = mix < conifers ? (kind < 0.55 ? PINE : SPRUCE) : kind < (edge < 12 ? 0.45 : 0.12) ? BIRCH : kind < 0.62 ? 0 : kind < 0.9 ? 1 : 2;
+    const s = southern ? (edge < 9 && kind < 0.5 ? SHRUB : mix < conifers + 0.12 ? (kind < 0.93 ? STONE_PINE : CYPRESS) : HOLM_OAK) : mix < conifers ? (kind < 0.55 ? PINE : SPRUCE) : kind < (edge < 12 ? 0.45 : 0.12) ? BIRCH : kind < 0.62 ? 0 : kind < 0.9 ? 1 : 2;
     const z = SIZE[s];
     const crown = Math.min((z.r[0] + (z.r[1] - z.r[0]) * size) * grow, edge + 1);
     if (crown < MIN_CROWN_M) continue;

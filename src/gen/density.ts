@@ -44,6 +44,8 @@ export interface DensityField {
   villages?: Village[];
   /** European cities: the middle of the business district. */
   business?: { x: number; y: number };
+  /** Mediterranean cities: the cells of the seaside hotels. */
+  resort?: { on: Uint8Array; cols: number; rows: number; cellM: number };
 }
 
 /** Slider 0..1 to density gradient b (per km). Measured North American values run from about

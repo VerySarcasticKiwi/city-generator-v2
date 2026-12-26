@@ -25,7 +25,9 @@ import { M } from "../dmath";
 
 export type TreeSpecies =
   | "maple" | "oak" | "linden" | "birch" | "pine" | "spruce" | "blue-spruce"
-  | "cherry" | "redbud" | "copper-beech" | "honey-locust";
+  | "cherry" | "redbud" | "copper-beech" | "honey-locust"
+  // Mediterranean cities (med/trees.ts).
+  | "olive" | "orange" | "almond" | "holm-oak" | "stone-pine" | "cypress" | "palm" | "plane" | "oleander" | "shrub";
 
 export interface Tree {
   x: number;
@@ -81,7 +83,7 @@ const PLAYGROUND_MAX_PARK_M2 = 250_000;
 
 /** Size ranges by species: canopy radius and height, m (typical mature sizes, kept within 2-6 m
  * radius and 6-20 m height). */
-const SPECIES: Record<TreeSpecies, { r: [number, number]; h: [number, number]; conifer?: boolean }> = {
+export const SPECIES: Record<TreeSpecies, { r: [number, number]; h: [number, number]; conifer?: boolean }> = {
   maple: { r: [3.5, 6], h: [10, 16] },
   oak: { r: [4, 6], h: [10, 17] },
   linden: { r: [3, 5], h: [10, 15] },
@@ -93,6 +95,16 @@ const SPECIES: Record<TreeSpecies, { r: [number, number]; h: [number, number]; c
   redbud: { r: [2.2, 3.5], h: [6, 8.5] },
   "copper-beech": { r: [3.5, 5.5], h: [9, 14] },
   "honey-locust": { r: [3, 5], h: [8, 13] },
+  olive: { r: [2, 3], h: [4, 6] },
+  orange: { r: [1.7, 2.4], h: [3.6, 5] },
+  almond: { r: [1.8, 2.5], h: [4, 5.5] },
+  "holm-oak": { r: [3, 5], h: [7, 11] },
+  "stone-pine": { r: [3.6, 5.6], h: [10, 16] },
+  cypress: { r: [0.9, 1.4], h: [9, 16], conifer: true },
+  palm: { r: [2.2, 3], h: [8, 13] },
+  plane: { r: [3, 4.8], h: [9, 14] },
+  oleander: { r: [1.2, 1.9], h: [2.2, 3.4] },
+  shrub: { r: [0.8, 1.6], h: [1.2, 2.4] },
 };
 /** Grove species and their shares. */
 const GROVE_MIX: [TreeSpecies, number][] = [["maple", 0.26], ["oak", 0.2], ["linden", 0.14], ["birch", 0.1], ["pine", 0.14], ["spruce", 0.11], ["blue-spruce", 0.05]];

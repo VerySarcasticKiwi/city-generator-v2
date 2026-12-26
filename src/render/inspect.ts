@@ -36,7 +36,7 @@ const M2_PER_JOB: Partial<Record<string, number>> = { office: 25, townhall: 30, 
 
 export const BUILDING_LABEL: Record<BuildingKind, string> = {
   house: "House", apartment: "Apartment building", office: "Office building", mixed: "Shops with homes above",
-  retail: "Shop", industrial: "Industrial building", farm: "Farmhouse", barn: "Barn", townhouse: "Town house", tenement: "Town block house", rowhouse: "Terraced house", townhall: "Town hall", annex: "Yard building", castle: "Castle", civic: "Public building", church: "Church",
+  retail: "Shop", industrial: "Industrial building", farm: "Farmhouse", barn: "Barn", townhouse: "Town house", tenement: "Town block house", rowhouse: "Terraced house", townhall: "Town hall", annex: "Yard building", hotel: "Hotel", castle: "Castle", civic: "Public building", church: "Church",
   mall: "Shopping mall", garage: "Parking garage", stadium: "Stadium", arena: "Arena", theatre: "Performing arts center",
   college: "University building", dorm: "Residence hall", school: "School", hospital: "Hospital", fire: "Fire station",
   watertower: "Water tower", chapel: "Cemetery chapel", clubhouse: "Golf clubhouse", plant: "Power plant",
@@ -52,6 +52,7 @@ const VARIANT_NOTE: Record<RoadVariant, string> = {
 const CROP_LABEL: Record<Crop, string> = {
   wheat: "Wheat field", barley: "Barley field", rapeseed: "Rapeseed field", maize: "Maize field", beet: "Beet field", ploughed: "Ploughed field",
   meadow: "Meadow", pasture: "Pasture", orchard: "Orchard", allotment: "Allotment garden",
+  olive: "Olive grove", vineyard: "Vineyard", citrus: "Orange grove", almond: "Almond grove", stubble: "Wheat stubble", drygrass: "Dry pasture", scrub: "Scrub",
 };
 const SQUARE_NOTE = { market: "Market square", village: "Village square", town: "Town square" } as const;
 
@@ -62,7 +63,7 @@ export const LANDMARK_LABEL: Record<LandmarkKind, string> = {
   supermarket: "Supermarket", retailpark: "Retail park", petrol: "Petrol station", castle: "Castle", civic: "Public building",
 };
 
-const ROOF_LABEL = { flat: "Flat", gable: "Pitched (gable)", hip: "Pitched (hip)", sawtooth: "Sawtooth" } as const;
+const ROOF_LABEL = { flat: "Flat", gable: "Pitched (gable)", hip: "Pitched (hip)", sawtooth: "Sawtooth", terrace: "Roof terrace", dome: "Dome" } as const;
 const CELL = 50;
 
 const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
@@ -453,7 +454,7 @@ function top(b: Building): number {
 
 /** Top for hit testing: a pitched roof rises a little above the walls. */
 function hitTop(b: Building): number {
-  return b.heightM + (b.roof === "flat" ? 0 : 2);
+  return b.heightM + (b.roof === "flat" || b.roof === "terrace" ? 0 : 2);
 }
 
 function grow(r: Ring, m: number): Ring {

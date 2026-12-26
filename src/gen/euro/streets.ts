@@ -15,13 +15,13 @@ import { distToSegment, obb, ringArea, ringCentroid, type P2 } from "../geom";
 import { traceCells } from "../waterOutline";
 import { resample } from "../roads/route";
 import { pointInRing } from "../buildings";
-import { extractFaces, ringCrossings } from "../roads/faces";
+import { extractFaces, insideRings, ringCrossings } from "../roads/faces";
 import { cellIndex, heightAt, isWater, segmentWet } from "../roads/field";
-import { segIntersect, type Pt, type RoadGraph } from "../roads/graph";
+import { filterEdges, segIntersect, type Pt, type RoadGraph } from "../roads/graph";
 import type { OldTown } from "../oldtown";
 import type { Terrain } from "../terrain";
 import { addFrontage, addLocal, addStretches, CLEARANCE_M, nearParallelRoad, type Quarter, type StreetCtx } from "../roads/local";
-import { ROAD_SPECS } from "../roads/classes";
+import { pavedM, ROAD_SPECS } from "../roads/classes";
 import { M } from "../dmath";
 
 /** Share of the distances and their range, m. */
@@ -32,8 +32,13 @@ const COURSES: readonly Course[] = [
   { zones: new Set<number>([ZONE.mixed, ZONE.resHigh, ZONE.cbd, ZONE.resLow]), strips: [[0.45, 44, 58], [0.27, 62, 92], [0.28, 100, 160]], cross: [[0.44, 42, 62], [0.26, 62, 110], [0.3, 120, 220]] },
   { zones: new Set<number>([ZONE.commercial, ZONE.industrial]), strips: [[0.5, 130, 180], [0.5, 180, 260]], cross: [[0.5, 150, 220], [0.5, 220, 340]] },
 ];
-/** Chance that a cross street carries straight on over the long street. */
-const THROUGH = 0.24;
+/** Closer streets in a Mediterranean city, whose villas stand on ordinary blocks too. */
+const MED_COURSES: readonly Course[] = [
+  { zones: new Set<number>([...COURSES[0].zones, ZONE.suburban]), strips: [[0.36, 38, 50], [0.2, 56, 90], [0.44, 105, 165]], cross: [[0.36, 39, 56], [0.2, 64, 110], [0.44, 125, 220]] },
+  COURSES[1],
+];
+/** Chance that a cross street carries straight on over the long street; in a Mediterranean city. */
+const THROUGH = 0.24, MED_THROUGH = 0.36;
 /** Otherwise its corner is at least this far from the one opposite, m. */
 const STAGGER_M = 24;
 /** Bends of the whole pattern: size and distance between them, m. */
@@ -68,25 +73,52 @@ export function lineParks(ctx: StreetCtx): void {
   }
 }
 
+/** Streets of a planned quarter at equal distances, or null where the quarter grew by itself. The same
+ * for every area between main roads, so that its streets carry on across them. */
+function gridPlan(q: Quarter, share: number): { strip: number; cross: number } | null {
+  const u = (salt: number) => {
+    let h = Math.imul(Math.round(q.x) + salt, 0x9e3779b1) ^ Math.imul(Math.round(q.y) - salt, 0x85ebca6b);
+    h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+    return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
+  };
+  return u(1) < share ? { strip: 58 + 44 * u(2), cross: 72 + 70 * u(3) } : null;
+}
+
+/** Whether another road runs along `dir` within `within` of p. One that p's own street carries on from,
+ * on the far side of a crossing, is none. */
+function roadBeside(g: RoadGraph, p: Pt, dir: Pt, within: number): boolean {
+  for (const k of g.edgesNear(p.x - within, p.y - within, p.x + within, p.y + within)) {
+    const a = g.nodes[g.edges[k].a], b = g.nodes[g.edges[k].b], l = M.hypot(b.x - a.x, b.y - a.y) || 1;
+    if (Math.abs((b.x - a.x) * dir.x + (b.y - a.y) * dir.y) / l < Math.SQRT1_2 || distToSegment([p.x, p.y], [a.x, a.y], [b.x, b.y]) >= within) continue;
+    if ([a, b].some((q) => Math.abs((q.x - p.x) * dir.y - (q.y - p.y) * dir.x) > ON_LINE_M)) return true;
+  }
+  return false;
+}
+const ON_LINE_M = 9;
+
 /** Fills the part of a quarter that lies inside `rings` (an area between main roads). */
 export function layCourses(ctx: StreetCtx, rings: Pt[][], q: Quarter): void {
   const { t, z, g, rng } = ctx;
   const xs = rings.flat().map((p) => p.x), ys = rings.flat().map((p) => p.y);
   if (Math.min(...xs) > q.x + q.reach || Math.max(...xs) < q.x - q.reach || Math.min(...ys) > q.y + q.reach || Math.max(...ys) < q.y - q.reach) return;
   const u = { x: M.cos(q.theta), y: M.sin(q.theta) }, n = { x: -u.y, y: u.x };
-  const bend = new Noise2D(rng);
+  const bend = new Noise2D(rng), med = ctx.params.med, plan = med ? gridPlan(q, med.grid) : null;
   const at = (s: number, o: number): Pt => {
+    if (plan) return straight(s, o);
     const x = q.x + u.x * s + n.x * o, y = q.y + u.y * s + n.y * o;
     return { x: x + BEND_M * bend.noise(x / BEND_LENGTH_M, y / BEND_LENGTH_M), y: y + BEND_M * bend.noise(x / BEND_LENGTH_M + 50, y / BEND_LENGTH_M) };
   };
   const straight = (s: number, o: number): Pt => ({ x: q.x + u.x * s + n.x * o, y: q.y + u.y * s + n.y * o });
-  /** The stretches of a line of the pattern inside the area. */
+  /** The stretches of a line of the pattern inside the area. (In European cities a cross street that
+   * meets no main road is left out, and their blocks are long. Mediterranean ones have them all.) */
   const inside = (s0: number, o0: number, s1: number, o1: number): [number, number][] => {
-    const ts = ringCrossings(straight(s0, o0), straight(s1, o1), rings), out: [number, number][] = [];
+    const a = straight(s0, o0), b = straight(s1, o1), ts = ringCrossings(a, b, rings), out: [number, number][] = [];
+    if (med && insideRings(a, rings)) ts.unshift(0);
+    if (med && ts.length % 2) ts.push(1);
     for (let i = 0; i + 1 < ts.length; i += 2) out.push([ts[i], ts[i + 1]]);
     return out;
   };
-  for (const course of COURSES) {
+  for (const course of med ? MED_COURSES : COURSES) {
     const mine = (p: Pt) => course.zones.has(z.zone[cellIndex(t, p.x, p.y)]) && q.holds(p);
     let any = false;
     for (let a = -q.reach; a < q.reach && !any; a += 60) for (let b = -q.reach; b < q.reach && !any; b += 60) {
@@ -95,7 +127,9 @@ export function layCourses(ctx: StreetCtx, rings: Pt[][], q: Quarter): void {
     }
     if (!any) continue;
     const lines: number[] = [];
-    for (let o = -q.reach + rng.range(0, 60); o < q.reach; o += draw(course.strips, rng)) lines.push(o);
+    const planned = course === MED_COURSES[0] ? plan : null;
+    if (planned) for (let k = Math.ceil(-q.reach / planned.strip); k * planned.strip < q.reach; k++) lines.push(k * planned.strip);
+    else for (let o = -q.reach + rng.range(0, 60); o < q.reach; o += draw(course.strips, rng)) lines.push(o);
     for (const o of lines) for (const [a, b] of inside(-q.reach, o, q.reach, o)) {
       const len = (b - a) * 2 * q.reach, k = Math.max(1, Math.ceil(len / SAMPLE_M)), pts: Pt[] = [];
       for (let i = 0; i <= k; i++) pts.push(at(-q.reach + (a + ((b - a) * i) / k) * 2 * q.reach, o));
@@ -119,10 +153,18 @@ export function layCourses(ctx: StreetCtx, rings: Pt[][], q: Quarter): void {
       const own: number[] = [];
       for (const [s0, s1] of runs) {
         if (s1 - s0 < 40) continue;
+        if (planned) {
+          // Every cross street carries on through all the strips.
+          const c = planned.cross, first = Math.ceil((s0 + 2) / c), last = Math.floor((s1 - 2) / c);
+          if (first * c - s0 > 34 || first > last) own.push(s0 + 2);
+          for (let k = first; k <= last; k++) own.push(k * c);
+          if (s1 - last * c > 34 || first > last) own.push(s1 - 2);
+          continue;
+        }
         own.push(s0 + 2);
         for (let s = s0 + 2 + draw(course.cross, rng); s < s1 - 38; s += draw(course.cross, rng)) {
           const near = before.reduce((best, v) => (Math.abs(v - s) < Math.abs(best - s) ? v : best), Infinity);
-          if (Math.abs(near - s) < 45) s = rng.next() < THROUGH ? near : near + (s < near && near - STAGGER_M - own[own.length - 1] > 40 ? -1 : 1) * rng.range(STAGGER_M, 45);
+          if (Math.abs(near - s) < 45) s = rng.next() < (med ? MED_THROUGH : THROUGH) ? near : near + (s < near && near - STAGGER_M - own[own.length - 1] > 40 ? -1 : 1) * rng.range(STAGGER_M, 45);
           if (s < s1 - 38 && s - own[own.length - 1] > 38) own.push(s);
         }
         own.push(s1 - 2);
@@ -135,7 +177,7 @@ export function layCourses(ctx: StreetCtx, rings: Pt[][], q: Quarter): void {
         const ok = pts.every((p, i) => {
           if (p.x <= 0 || p.y <= 0 || p.x >= ctx.W || p.y >= ctx.H || isWater(t, p.x, p.y)) return false;
           if (i && Math.abs(heightAt(t, p.x, p.y) - heightAt(t, pts[i - 1].x, pts[i - 1].y)) / (len / k) > ROAD_SPECS.local.maxGrade) return false;
-          return i === 0 || i === k || (mine(p) && !nearParallelRoad(g, p, n, 32));
+          return i === 0 || i === k || (mine(p) && !(med ? roadBeside(g, p, n, 32) : nearParallelRoad(g, p, n, 32)));
         });
         if (ok) for (let i = 0; i < k; i++) addLocal(ctx, pts[i], pts[i + 1]);
       }
@@ -146,6 +188,8 @@ export function layCourses(ctx: StreetCtx, rings: Pt[][], q: Quarter): void {
 
 /** Chance of a close in a block with room for one, by what stands there. */
 const CLOSE_CHANCE: Partial<Record<number, number>> = { [ZONE.suburban]: 0.95, [ZONE.resLow]: 0.9, [ZONE.resHigh]: 0.8, [ZONE.mixed]: 0.6 };
+/** In a Mediterranean city there are fewer. */
+const MED_CLOSES = 1.1;
 /** Blocks smaller than this have none; larger ones may have one more per this much, m². */
 const CLOSE_MIN_M2 = 6000, CLOSE_PER_M2 = 9000;
 /** Length of a close, its distance from other streets at the end and on the way, and from corners, m. */
@@ -233,7 +277,7 @@ export function addCloses(ctx: StreetCtx, near: (p: Pt, r: number) => boolean): 
       }
       if (!fine) continue;
       const way = path.slice(0, fine), tip = way[way.length - 1];
-      if (rng.next() > CLOSE_CHANCE[z.zone[cellIndex(t, tip.x, tip.y)]]!) { tips.push(tip); continue; }
+      if (rng.next() > CLOSE_CHANCE[z.zone[cellIndex(t, tip.x, tip.y)]]! * (ctx.params.med ? MED_CLOSES : 1)) { tips.push(tip); continue; }
       // As one or two straight pieces.
       const mid = way[Math.floor(way.length / 2)];
       const first = addLocal(ctx, p, mid);
@@ -242,6 +286,33 @@ export function addCloses(ctx: StreetCtx, near: (p: Pt, r: number) => boolean): 
       tips.push(tip, mid);
     }
   }
+}
+
+/** Room between the end of a street and the edge of the road beyond it, m. */
+const TIP_CLEAR_M = 10.5;
+
+/** The streets without the last pieces of those that stop just short of another street, where in
+ * truth they would join it or stop sooner. */
+export function withoutNearMisses(g: RoadGraph): RoadGraph {
+  for (let pass = 0; pass < 3; pass++) {
+    const drop = new Set<number>();
+    g.adj.forEach((at, n) => {
+      if (at.length !== 1) return;
+      const own = g.edges[at[0]], back = own.a === n ? own.b : own.a, p = g.nodes[n];
+      if (own.cls !== "local" || own.bridge || g.adj[back].length < 2) return;
+      const reach = TIP_CLEAR_M + 15;
+      const short = g.edgesNear(p.x - reach, p.y - reach, p.x + reach, p.y + reach).some((k) => {
+        const e = g.edges[k];
+        if (k === at[0] || e.a === back || e.b === back || e.bridge || e.cls === "highway" || e.cls === "ramp") return false;
+        const a = g.nodes[e.a], b = g.nodes[e.b];
+        return distToSegment([p.x, p.y], [a.x, a.y], [b.x, b.y]) < pavedM(e, true) / 2 + TIP_CLEAR_M;
+      });
+      if (short) drop.add(at[0]);
+    });
+    if (!drop.size) break;
+    g = filterEdges(g, (k) => !drop.has(k));
+  }
+  return g;
 }
 
 /** How near the line of the walls a road runs along it, m. */

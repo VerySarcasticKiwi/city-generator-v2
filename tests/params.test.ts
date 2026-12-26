@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PARAMS, EURO_PARAMS, NUMERIC_PARAMS, deriveInfo, normalizeParams } from "../src/params";
+import { DEFAULT_PARAMS, EURO_PARAMS, MED_PARAMS, NUMERIC_PARAMS, deriveInfo, normalizeParams } from "../src/params";
 
 describe("normalizeParams", () => {
   it("keeps valid defaults unchanged", () => {
@@ -50,7 +50,7 @@ describe("deriveInfo", () => {
 
 describe("slider notes", () => {
   it("explains every slider in a sentence or three", () => {
-    const notes = [...NUMERIC_PARAMS.flatMap((d) => [d.note, ...(d.euroNote ? [d.euroNote] : [])]), ...EURO_PARAMS.map((d) => d.note)];
+    const notes = [...NUMERIC_PARAMS.flatMap((d) => [d.note, ...(d.euroNote ? [d.euroNote] : [])]), ...EURO_PARAMS.flatMap((d) => [d.note, ...(d.medNote ? [d.medNote] : [])]), ...MED_PARAMS.map((d) => d.note)];
     for (const n of notes) {
       expect(n).toMatch(/^[A-Z0-9].*\.$/);
       expect(n.length).toBeGreaterThan(40);

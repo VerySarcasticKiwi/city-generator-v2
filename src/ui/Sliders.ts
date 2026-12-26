@@ -1,4 +1,4 @@
-import { EURO_PARAMS, NUMERIC_PARAMS, STYLE_OPTIONS, WATER_OPTIONS, MAX_SEED, naturalMaxFloors, normalizeParams, withStyle, type CityParams, type CityStyle, type EuroParams, type LandmarkId } from "../params";
+import { EURO_PARAMS, MED_PARAMS, NUMERIC_PARAMS, STYLE_OPTIONS, WATER_OPTIONS, MAX_SEED, naturalMaxFloors, normalizeParams, withStyle, type CityParams, type CityStyle, type EuroParams, type LandmarkId, type MedParams } from "../params";
 import { LANDMARKS, landmarkFits } from "../landmarkList";
 import { infoButton } from "./InfoTip";
 
@@ -103,23 +103,30 @@ export function buildParamForm(form: HTMLFormElement, initial: CityParams, onCha
     sliders.set(def.key, { input, output, format: def.format });
   }
 
-  // Settings only European cities have, shown with that style.
+  // Settings only some styles have, shown with those styles.
+  const ownSliders = <K extends string>(prefix: string, defs: readonly { key: K; label: string; min: number; max: number; step: number; format: (v: number) => string }[], note: (k: number) => string) => {
+    const made = new Map<K, { input: HTMLInputElement; output: HTMLOutputElement; format: (v: number) => string }>();
+    defs.forEach((def, k) => {
+      const input = document.createElement("input");
+      input.type = "range";
+      input.min = String(def.min);
+      input.max = String(def.max);
+      input.step = String(def.step);
+      const output = document.createElement("output");
+      output.className = "value";
+      output.htmlFor.add(`param-${prefix}-${def.key}`);
+      field(`param-${prefix}-${def.key}`, def.label, input, output, () => note(k));
+      input.addEventListener("input", update);
+      made.set(def.key, { input, output, format: def.format });
+    });
+    return made;
+  };
+  section("sec-med", "Mediterranean city");
+  const medSection = body.parentElement!;
+  const medSliders = ownSliders<keyof MedParams>("med", MED_PARAMS, (k) => MED_PARAMS[k].note);
   section("sec-euro", "European city");
   const euroSection = body.parentElement!;
-  const euroSliders = new Map<keyof EuroParams, { input: HTMLInputElement; output: HTMLOutputElement; format: (v: number) => string }>();
-  for (const def of EURO_PARAMS) {
-    const input = document.createElement("input");
-    input.type = "range";
-    input.min = String(def.min);
-    input.max = String(def.max);
-    input.step = String(def.step);
-    const output = document.createElement("output");
-    output.className = "value";
-    output.htmlFor.add(`param-euro-${def.key}`);
-    field(`param-euro-${def.key}`, def.label, input, output, () => def.note);
-    input.addEventListener("input", update);
-    euroSliders.set(def.key, { input, output, format: def.format });
-  }
+  const euroSliders = ownSliders<keyof EuroParams>("euro", EURO_PARAMS, (k) => (current.med && EURO_PARAMS[k].medNote) || EURO_PARAMS[k].note);
 
   // Landmark checklist: checked means "build it if the town is big enough and there is room".
   const details = document.createElement("details");
@@ -199,15 +206,20 @@ export function buildParamForm(form: HTMLFormElement, initial: CityParams, onCha
     }
     const euro = current.euro;
     euroSection.hidden = !euro;
+    euroSection.firstElementChild!.textContent = current.med ? "Old town, roads and transit" : "European city";
     // European cities are not laid out on a grid.
     sliders.get("gridRegularity")!.input.closest<HTMLElement>(".field")!.hidden = !!euro;
-    if (euro) for (const [key, s] of euroSliders) {
-      const v = euro[key], lo = Number(s.input.min), hi = Number(s.input.max);
+    medSection.hidden = !current.med;
+    for (const def of EURO_PARAMS) euroSliders.get(def.key)!.input.closest<HTMLElement>(".field")!.hidden = !!current.med && def.medNote === null;
+    const show = (v: number, s: { input: HTMLInputElement; output: HTMLOutputElement; format: (v: number) => string }) => {
+      const lo = Number(s.input.min), hi = Number(s.input.max);
       s.input.value = String(v);
       s.output.value = s.format(v);
       s.input.setAttribute("aria-valuetext", s.format(v));
       s.input.style.setProperty("--fill", `${((v - lo) / (hi - lo)) * 100}%`);
-    }
+    };
+    if (euro) for (const [key, s] of euroSliders) show(euro[key], s);
+    if (current.med) for (const [key, s] of medSliders) show(current.med[key], s);
     let on = 0, possible = 0;
     for (const e of LANDMARKS) {
       const c = checks.get(e.id)!;
@@ -237,6 +249,11 @@ export function buildParamForm(form: HTMLFormElement, initial: CityParams, onCha
       const euro = { ...current.euro };
       for (const [key, s] of euroSliders) euro[key] = Number(s.input.value);
       raw.euro = euro;
+    }
+    if (current.med) {
+      const med = { ...current.med };
+      for (const [key, s] of medSliders) med[key] = Number(s.input.value);
+      raw.med = med;
     }
     raw.skip = [...checks].filter(([, c]) => !c.input.checked).map(([id]) => id);
     current = normalizeParams(raw);
