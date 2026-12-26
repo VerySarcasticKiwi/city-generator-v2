@@ -7,7 +7,7 @@ import * as clip from "../clip";
 import { boundsOf, closeRing, disc, distToSegment, openRing, ringArea, strip, type P2, type Ring } from "../geom";
 import { pointInRing } from "../buildings";
 import type { Parcel } from "../parcels";
-import { specsOf } from "../roads/classes";
+import { rowOf } from "../roads/classes";
 import { filterEdges, type RoadGraph } from "../roads/graph";
 import type { Landmark } from "../special/landmarks";
 import type { Roundabout } from "../euro/roundabouts";
@@ -49,13 +49,13 @@ export function dropStreets(g: RoadGraph, drop: ReadonlySet<number>, roundabouts
 /** Streets that end inside one lot, with the lot on both sides of them. The lots (and what is laid out
  * on them) close over the gap. */
 export function fillStubs(g: RoadGraph, parcels: Parcel[], blocks: Block[], landmarks: Landmark[]): Set<number> {
-  const drop = new Set<number>(), specs = specsOf(g), boxes = parcels.map((p) => boundsOf(p.outer));
+  const drop = new Set<number>(), boxes = parcels.map((p) => boundsOf(p.outer));
   const lotAt = (x: number, y: number) => parcels.findIndex((p, i) => x > boxes[i][0] && y > boxes[i][1] && x < boxes[i][2] && y < boxes[i][3] && pointInRing([x, y], p.outer) && !p.holes.some((h) => pointInRing([x, y], h)));
   const filled = new Map<number, clip.Polygon[]>();
   for (const { edges } of deadEnds(g)) {
     let lot = -1;
     const inside = edges.every((k) => {
-      const [a, b] = ends(g, k), l = M.hypot(b[0] - a[0], b[1] - a[1]) || 1, off = specs[g.edges[k].cls].rightOfWayM / 2 + 3;
+      const [a, b] = ends(g, k), l = M.hypot(b[0] - a[0], b[1] - a[1]) || 1, off = rowOf(g, g.edges[k]) / 2 + 3;
       return [1, -1].every((side) => {
         // (By its junction the street still runs between the corners of the lot.)
         const q = lotAt((a[0] + b[0]) / 2 - (side * off * (b[1] - a[1])) / l, (a[1] + b[1]) / 2 + (side * off * (b[0] - a[0])) / l);
@@ -67,14 +67,14 @@ export function fillStubs(g: RoadGraph, parcels: Parcel[], blocks: Block[], land
     if (!inside || lot < 0) continue;
     for (const k of edges) {
       drop.add(k);
-      const [a, b] = ends(g, k), hw = specs[g.edges[k].cls].rightOfWayM / 2 + 1;
+      const [a, b] = ends(g, k), hw = rowOf(g, g.edges[k]) / 2 + 1;
       filled.set(lot, [...(filled.get(lot) ?? []), [closeRing(strip(a, b, hw))], [closeRing(disc(a, hw + 9.5, 16))], [closeRing(disc(b, hw + 9.5, 16))]]);
     }
   }
   for (const [i, gaps] of filled) {
     const p = parcels[i], was = Math.abs(ringArea(p.outer)), [x0, y0, x1, y1] = boxes[i];
     const roads = g.edgesNear(x0 - 20, y0 - 20, x1 + 20, y1 + 20).filter((k) => !drop.has(k)).flatMap((k): clip.Polygon[] => {
-      const [a, b] = ends(g, k), hw = specs[g.edges[k].cls].rightOfWayM / 2;
+      const [a, b] = ends(g, k), hw = rowOf(g, g.edges[k]) / 2;
       return [[closeRing(strip(a, b, hw))], [closeRing(disc(a, hw, 12))], [closeRing(disc(b, hw, 12))]];
     });
     // Only the ground of the gap itself: nothing of the lots beside it.

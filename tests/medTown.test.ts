@@ -56,6 +56,34 @@ describe.each(all)("A Mediterranean city %s", (_, c) => {
   });
 });
 
+describe("The land and the old town", () => {
+  it("has hills behind the town, on slopes the roads keep off", () => {
+    for (const [, c] of all) {
+      const { heights, water } = c.terrain;
+      let lo = Infinity, hi = -Infinity;
+      heights.forEach((h, k) => { if (water[k] === WATER.land) { lo = Math.min(lo, h); hi = Math.max(hi, h); } });
+      expect(hi - lo).toBeGreaterThan(100);
+      expect(hi - lo).toBeLessThan(450);
+      // Roads run along the valleys: no deep cuttings or high banks.
+      for (const n of c.roads.nodes) if (!n.overpass) expect(Math.abs(n.z - heights[cellIndex(c.terrain, n.x, n.y)])).toBeLessThan(22);
+    }
+  });
+
+  it("has narrow lanes between houses that stand close", () => {
+    for (const [, c] of all) {
+      const ot = c.oldTown!, widths = c.roads.edges.flatMap((e) => (e.rowM ? [e.rowM] : [])).sort((a, b) => a - b);
+      expect(widths[Math.floor(0.1 * widths.length)]).toBeLessThan(4.5);
+      expect(widths[widths.length - 1]).toBeLessThan(9);
+      let most = 0;
+      for (let x = -200; x <= 200; x += 100) for (let y = -200; y <= 200; y += 100) {
+        const at: P2 = [ot.centre[0] + x, ot.centre[1] + y];
+        most = Math.max(most, c.buildings.reduce((s, b) => s + (gap(ringCentroid(b.outer), at) < 250 ? b.footprintM2 : 0), 0) / (Math.PI * 250 ** 2));
+      }
+      expect(most).toBeGreaterThan(0.42);
+    }
+  });
+});
+
 describe("The sea", () => {
   it("is not in the names of an inland city", () => {
     const names = [...inland.names.places.map((p) => p.name), ...inland.names.streets.map((s) => s.name)];

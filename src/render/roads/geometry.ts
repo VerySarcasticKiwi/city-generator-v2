@@ -27,6 +27,7 @@ export type Material =
 export interface Way {
   cls: RoadClass;
   variant?: RoadVariant;
+  rowM?: number;
   nodes: number[];
   pts: P2[];
   /** Per segment: carried on a bridge. */
@@ -45,6 +46,7 @@ export interface Arm {
   dir: P2;
   cls: RoadClass;
   variant?: RoadVariant;
+  rowM?: number;
   setback: number;
   /** Kerb points where the arm's pavement meets the junction polygon. */
   left: P2;
@@ -151,7 +153,7 @@ export function buildRoadGeometry(net: RoadNetwork, opts: RoadOptions = {}): Roa
     const arms: Arm[] = list.map(({ way, atStart }) => {
       const w = ways[way];
       const next = atStart ? w.pts[1] : w.pts[w.pts.length - 2];
-      return { way, atStart, dir: unit(sub(next, c)), cls: w.cls, variant: w.variant, setback: 0, left: c, right: c };
+      return { way, atStart, dir: unit(sub(next, c)), cls: w.cls, variant: w.variant, rowM: w.rowM, setback: 0, left: c, right: c };
     });
     arms.sort((a, b) => Math.atan2(a.dir[1], a.dir[0]) - Math.atan2(b.dir[1], b.dir[0]));
     const m = arms.length;
@@ -445,7 +447,7 @@ export function buildWays(net: RoadNetwork): Way[] {
   const through = (n: number, k: number): number => {
     const cls = net.edges[k].cls;
     const same = inc[n].filter((x) => net.edges[x].cls === cls);
-    if (inc[n].length === 2 && same.length === 2 && net.edges[same[0]].variant !== net.edges[same[1]].variant) return -1;
+    if (inc[n].length === 2 && same.length === 2 && (net.edges[same[0]].variant !== net.edges[same[1]].variant || net.edges[same[0]].rowM !== net.edges[same[1]].rowM)) return -1;
     if (inc[n].length === 2 && same.length === 2) return same[0] === k ? same[1] : same[0];
     if (net.nodes[n].overpass && same.length === 2 && (cls === "highway" || inc[n].length === 4)) return same[0] === k ? same[1] : same[0];
     // Two highways crossing: each carries straight on.
@@ -499,7 +501,7 @@ export function buildWays(net: RoadNetwork): Way[] {
     const pts = nodes.map((x) => [net.nodes[x].x, net.nodes[x].y] as P2);
     let L = 0;
     for (let i = 0; i + 1 < pts.length; i++) L += len(sub(pts[i + 1], pts[i]));
-    ways.push({ cls: e0.cls, ...(e0.variant ? { variant: e0.variant } : {}), nodes, pts, bridge: segs.map((s) => net.edges[s].bridge), lengthM: L, trim: [0, 0] });
+    ways.push({ cls: e0.cls, ...(e0.variant ? { variant: e0.variant } : {}), ...(e0.rowM ? { rowM: e0.rowM } : {}), nodes, pts, bridge: segs.map((s) => net.edges[s].bridge), lengthM: L, trim: [0, 0] });
   });
   // Where two highways cross, the one with the later edge ids bridges the other.
   net.nodes.forEach((node, n) => {

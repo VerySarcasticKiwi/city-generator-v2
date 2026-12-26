@@ -48,8 +48,12 @@ export const EURO_MAIN_PAVED_M: Record<RoadVariant | "plain", number> = { plain:
 /** The dimensions of a street network's roads. */
 export const specsOf = (roads: { euro?: boolean }): Record<RoadClass, RoadSpec> => (roads.euro ? EURO_SPECS : ROAD_SPECS);
 
+/** Width of one street from front to front, m. */
+export const rowOf = (roads: { euro?: boolean }, e: { cls: RoadClass; rowM?: number }): number => e.rowM ?? specsOf(roads)[e.cls].rightOfWayM;
+
 /** Paved width of one street, kerb to kerb, m. */
-export function pavedM(e: { cls: RoadClass; variant?: RoadVariant }, euro: boolean): number {
+export function pavedM(e: { cls: RoadClass; variant?: RoadVariant; rowM?: number }, euro: boolean): number {
+  if (e.rowM) return e.variant === "ped" ? e.rowM - 0.4 : Math.min(EURO_SPECS[e.cls].pavementM, Math.max(2.8, e.rowM - 1.4));
   if (!euro) return ROAD_SPECS[e.cls].pavementM;
   return e.cls === "arterial" ? EURO_MAIN_PAVED_M[e.variant ?? "plain"] : EURO_SPECS[e.cls].pavementM;
 }
