@@ -43,6 +43,7 @@ export function buildEuroRoads(t: Terrain, d: DensityField, bounds: Bounds, para
   const euro = params.euro as EuroParams;
   const ctx: Ctx = { t, d, W: bounds.widthM, H: bounds.heightM, g: new RoadGraph(), rng, ot, hubs: [] };
   ctx.g.euro = true;
+  if (params.med) ctx.g.steep = true;
   if (params.population >= MOTORWAY_MIN_POPULATION) addMotorway(ctx, params);
   addRadials(ctx);
   addRings(ctx, ot, euro.rings - 1);

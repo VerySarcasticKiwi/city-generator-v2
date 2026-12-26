@@ -76,7 +76,7 @@ describe("Mediterranean sliders", () => {
       const round = Array.from({ length: 12 }, (_, k): P2 => [x + R * Math.cos((k * Math.PI) / 6), y + R * Math.sin((k * Math.PI) / 6)]);
       return heightAt(t, x, y) - round.reduce((s, p) => s + heightAt(t, p[0], p[1]), 0) / 12;
     };
-    expect(rise(hi)).toBeGreaterThan(rise(lo) + 15);
+    expect(rise(hi)).toBeGreaterThan(rise(lo) + 25);
   });
 
   it("whitewashes the houses and gives them terraces", () => {

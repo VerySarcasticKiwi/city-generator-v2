@@ -7,7 +7,7 @@
 
 import { pointInRing, type Building } from "../buildings";
 import * as clip from "../clip";
-import { boundsOf, disc, openRing, ringArea, strip, type P2, type Ring } from "../geom";
+import { boundsOf, disc, nearerThan, openRing, ringArea, strip, type P2, type Ring } from "../geom";
 import type { Rng } from "../rng";
 import { specsOf } from "../roads/classes";
 import { isLimitedAccess } from "../roads/interchanges";
@@ -274,5 +274,7 @@ export function dressSeafront(walks: Promenade[], beaches: Beach[], built: (x: n
       s = Math.max(s, end) + rng.range(18, 70) * (1.35 - 0.7 * resort);
     }
   }
-  return { sunbeds, terraces, bars };
+  // (Another walk's bar may stand among them, where two meet at a bend.)
+  const clear = (u: Sunbed) => !bars.some((b) => Math.abs(b.outer[0][0] - u.x) < 30 && Math.abs(b.outer[0][1] - u.y) < 30 && (pointInRing([u.x, u.y], b.outer) || nearerThan([u.x, u.y], b.outer, 1.2)));
+  return { sunbeds: sunbeds.filter(clear), terraces, bars };
 }

@@ -15,7 +15,7 @@ import { pointInRing } from "../gen/buildings";
 import type { Crop } from "../gen/euro/countryside";
 import type { RoadVariant } from "../gen/roads/graph";
 import { convexHull, distToSegment, ringArea, ringCentroid, type P2, type Ring } from "../gen/geom";
-import { pavedM, specsOf, type RoadClass } from "../gen/roads/classes";
+import { pavedM, rowOf, specsOf, type RoadClass } from "../gen/roads/classes";
 import { ZONE, ZONE_LABELS, zoneLabel, type ZoneId } from "../gen/zoning";
 import { isResort } from "../gen/med/venues";
 import type { LandmarkKind } from "../gen/special/landmarks";
@@ -348,7 +348,7 @@ export class Inspector {
     rows.push(["Rank", `${ROAD_RANK.indexOf(e.cls) + 1} of ${ROAD_RANK.length} (${RANK_NOTE[e.cls]})`]);
     if (!euro) rows.push(["Lanes", String(spec.lanes)]);
     rows.push(["Pavement", metres(pavedM(e, euro))]);
-    rows.push(["Right-of-way", metres(spec.rightOfWayM)]);
+    rows.push(["Right-of-way", metres(rowOf(c.roads, e))]);
     if (named) rows.push(["Length", length(named.lengthM)]);
     if (named?.shield) rows.push(["Route", named.shield.kind === "motorway" ? `Motorway ${named.shield.ref}` : `${named.shield.kind === "interstate" ? "Interstate" : "US"} ${named.shield.ref}`]);
     if (e.bridge) rows.push(["Bridge", "Yes"]);

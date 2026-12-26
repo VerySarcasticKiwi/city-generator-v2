@@ -26,9 +26,9 @@ type Euro = CityParams & { euro: EuroParams };
 const SPOKES = 72;
 
 /** People per km² of built-up land: about 5,200 in a compact city, 1,900 in a spread-out one (most
- * European cities of this size have 2,500 to 4,500). Mediterranean ones are a fifth denser. */
+ * European cities of this size have 2,500 to 4,500). Mediterranean ones are two fifths denser. */
 export function builtDensity(p: Pick<CityParams, "sprawl" | "med">): number {
-  return (5_200 - 3_300 * p.sprawl) * (p.med ? 1.2 : 1);
+  return (5_200 - 3_300 * p.sprawl) * (p.med ? 1.42 : 1);
 }
 
 /** Density from which land is part of the city, people/km². */

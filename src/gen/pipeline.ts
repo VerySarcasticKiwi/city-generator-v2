@@ -29,7 +29,7 @@ import { buildCityTrees, buildParks } from "./special/parks";
 import { WATER } from "./terrain";
 import { ZONE } from "./zoning";
 import { cellIndex, heightAt, isWater } from "./roads/field";
-import { specsOf } from "./roads/classes";
+import { rowOf, specsOf } from "./roads/classes";
 import { barrierTest, buildTransport, clearanceLines, nearLinesTest } from "./special/transport";
 import { reclaimPort } from "./special/port";
 import { RAIL_ROW_M, frontageLines, type Rail } from "./special/rail";
@@ -40,9 +40,10 @@ import { transportBuildings } from "./special/structures";
 import { campusBarriers, campusTrees, connectDrive, grownSite, layOutCampus, siteCampus, treesClearOfStreets } from "./special/campus";
 import { golfBarriers, layOutGolf, siteGolf } from "./special/golf";
 import { cemeteryTrees, siteCemeteries } from "./special/cemetery";
-import { distanceTransform, rasterizeRings } from "./raster";
+import { distanceTransform, rasterizeRings, rasterizeSegments } from "./raster";
 import { M } from "./dmath";
-import { buildEuroDensity, farOut, gridLanes, planEuroOldTown, withinWalls } from "./euro/site";
+import { buildEuroDensity, euroUrbanThreshold, farOut, gridLanes, planEuroOldTown, withinWalls } from "./euro/site";
+import { raiseBackdrop } from "./med/site";
 import { addVillages, buildEuroRoads, layGates } from "./euro/network";
 import { siteCastleAndMall, siteShops, stationTrees } from "./euro/landmarks";
 import { siteFarms } from "./euro/farms";
@@ -51,6 +52,7 @@ import { buildEuroZoning } from "./euro/zoning";
 import { buildEuroBuildings, euroLotRule } from "./euro/buildings";
 import { siteSquares, townHall } from "./euro/squares";
 import { southernLook } from "./med/look";
+import { narrowLanes } from "./med/lanes";
 import { dropStreets, fillStubs, idleStreets, plainEnds } from "./med/stubs";
 import { openVenues } from "./med/venues";
 import { hotelPalms, layPools } from "./med/pools";
@@ -165,6 +167,13 @@ export const STAGES: readonly Stage[] = [
       c.transport = transport;
       if (isMed(ctx.params) && transport.port && !transport.port.harbour) reclaimPort(c.terrain!, transport.port, c.density!.people);
       if (isEuro(ctx.params)) addVillages(c.terrain!, c.density!, c.bounds!, roads, ctx.params, ctx.params.euro.villages, [transport.airport?.site, transport.port?.site].filter((r): r is Ring => !!r), ctx.rng("euro-villages"));
+      if (isMed(ctx.params)) {
+        const t = c.terrain!, d = c.density!, { cols, rows, cellM } = t, urban = euroUrbanThreshold(ctx.params.sprawl) * (cellM / 1000) ** 2;
+        const line = (a: Pt, b: Pt): [Pt, Pt] => [a, b], g = ctx.scratch.primary!, main = transport.rail?.main ?? [];
+        const ways = rasterizeSegments([...g.edges.map((e) => line(g.nodes[e.a], g.nodes[e.b])), ...main.slice(1).map((q, k) => line(main[k], q))], cols, rows, cellM);
+        const sites = rasterizeRings([...transport.reserved, ...interchanges.flatMap((ic) => ic.infields), ...(d.villages ?? []).map((v) => disc([v.x, v.y], v.radiusM + 60, 20))], cols, rows, cellM);
+        raiseBackdrop(t, (k) => ways[k] === 1 || sites[k] === 1 || d.people[k] >= urban, d.centres[0], ctx.params.terrainRoughness, ctx.rng("med-hills"));
+      }
     },
   },
   {
@@ -248,6 +257,7 @@ export const STAGES: readonly Stage[] = [
       const g = isEuro(ctx.params) ? withoutNearMisses(laid) : laid;
       if (isMed(ctx.params)) {
         const t = c.terrain!, z = c.zoning!.zone;
+        narrowLanes(g, withinWalls(c.oldTown!), ctx.rng("med-lanes"));
         plainEnds(g, (x, y) => z[cellIndex(t, x, y)] === ZONE.suburban || z[cellIndex(t, x, y)] === ZONE.industrial);
       }
       c.roads = { nodes: g.nodes, edges: g.edges, ...(g.euro ? { euro: true } : {}) };
@@ -659,7 +669,7 @@ function roadStrips(g: RoadGraph, bridges = false): Ring[] {
   const out: Ring[] = [];
   for (const e of g.edges) {
     if (e.bridge && !bridges) continue;
-    const hw = specsOf(g)[e.cls].rightOfWayM / 2;
+    const hw = rowOf(g, e) / 2;
     out.push(strip(at(e.a), at(e.b), hw));
     for (const n of [e.a, e.b]) r[n] = Math.max(r[n], hw);
   }

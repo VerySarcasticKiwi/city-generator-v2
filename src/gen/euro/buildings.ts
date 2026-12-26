@@ -18,8 +18,8 @@
 import { type CityParams, type EuroParams, type MedParams } from "../../params";
 import { convexOverlap, insideWithMargin, pointInRing, BUILDING_RULES, frontEdges, frontStrip, placeBehind, placeFacing, type Building, type BuildingKind, type RoofKind } from "../buildings";
 import type { DensityField } from "../density";
-import { difference } from "../clip";
-import { boundsOf, clipHalfPlane, distToSegment, ringArea, ringCentroid, type P2, type Ring } from "../geom";
+import { difference, intersection } from "../clip";
+import { openRing, boundsOf, clipHalfPlane, distToSegment, ringArea, ringCentroid, type P2, type Ring } from "../geom";
 import { homeCapacity, RESIDENTIAL_SHARE, shareOut } from "../homes";
 import { insideOldTown, type OldTown } from "../oldtown";
 import { farmBuildings } from "./farms";
@@ -44,7 +44,7 @@ export const ESTATES_MIN_POPULATION = 20_000, TOWERS_MIN_POPULATION = 60_000;
 /** Floor area of a block of flats per person, stairs and walls included, m². */
 export const FLAT_M2_PER_PERSON = 68;
 /** The same in a Mediterranean city, where one flat in four is let to visitors or stands empty. */
-const MED_FLAT_M2_PER_PERSON = 84;
+const MED_FLAT_M2_PER_PERSON = 74;
 /** People in one house, by kind. */
 const HOUSEHOLD: Partial<Record<BuildingKind, number>> = { house: 2.6, rowhouse: 2.4, farm: 3.5 };
 
@@ -321,12 +321,12 @@ function fillWorks(lot: Parcel, there: Ring[]): Ring[] {
 
 /** Whether the walls of a building keep to its lot. On the long thin lots along a railway, which bend so
  * little that they pass for straight, they may not. */
-function staysOn(lot: Ring, r: Ring): boolean {
+function staysOn(lot: Ring, r: Ring, off = 1.5): boolean {
   return r.every((a, i) => {
-    const b = r[(i + 1) % r.length], n = Math.ceil(M.hypot(b[0] - a[0], b[1] - a[1]) / 8);
+    const b = r[(i + 1) % r.length], n = Math.ceil(M.hypot(b[0] - a[0], b[1] - a[1]) / (off < 1 ? 3 : 8));
     for (let k = 1; k < n; k++) {
       const p: P2 = [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n];
-      if (!pointInRing(p, lot) && lot.every((c, j) => distToSegment(p, c, lot[(j + 1) % lot.length]) > 1.5)) return false;
+      if (!pointInRing(p, lot) && lot.every((c, j) => distToSegment(p, c, lot[(j + 1) % lot.length]) > off)) return false;
     }
     return true;
   });
@@ -383,6 +383,15 @@ export function buildEuroBuildings(
     const cap = Math.min(params.maxFloors, near ? limit + 2 : Infinity);
     const put = (ring: Ring, kind: BuildingKind, roof: RoofKind, floors: number, most: number) => {
       if (type !== "town" && !staysOn(lot.outer, ring)) return;
+      // Along a narrow lane that bends, the front follows the bend.
+      if (med && type === "town" && !staysOn(lot.outer, ring, 0.35)) {
+        const kept = intersection([ring], [lot.outer]);
+        if (kept.length !== 1 || kept[0].length !== 1) return;
+        const r = openRing(kept[0][0] as Ring);
+        if (r.length < 4 || Math.abs(ringArea(r)) < 28) return;
+        ring = ringArea(r) < 0 ? r.reverse() : r;
+        if (ring.length > 4 && roof === "gable") roof = "flat";
+      }
       // Too small to live in, it is a store or a garage; and a very slim house does not go high.
       if (med && HOMES.has(kind)) {
         if (Math.abs(ringArea(ring)) < HOME_MIN_M2) { kind = "annex"; most = 1; }
@@ -398,12 +407,15 @@ export function buildEuroBuildings(
     const f = rng.next(), u = rng.next();
     if (type === "town") {
       const floors = Math.min(limit, coreFloorsAt(f) + extra);
-      const depth = rng.range(9, 13), wings = alongStreets(lot, depth, lot.areaM2 > 190), side = pi % 2 === 0, w = rng.range(4, 5.4), fill = rng.range(0.55, 1), v = rng.next();
+      const depth = med ? rng.range(10, 15) : rng.range(9, 13), wings = alongStreets(lot, depth, lot.areaM2 > 190), side = pi % 2 === 0, w = med ? rng.range(5, 7.5) : rng.range(4, 5.4), fill = rng.range(med ? 0.7 : 0.55, 1), v = rng.next();
       for (const ring of wings) put(ring, "townhouse", roofFor(ring), floors, limit);
-      if (wings.length === 1 && v < 0.86) {
+      if (wings.length === 1 && v < (med ? 0.96 : 0.86)) {
         const { wing, shed } = yardBuildings(lot, depth, w, side, fill > 0.88 ? 1 : fill);
         if (wing) put(wing, "townhouse", roofFor(wing), Math.max(1, floors - 1), Math.max(1, floors - 1));
         if (shed) put(shed, "annex", roofFor(shed), 1, 1);
+        // On a broad plot a second wing closes the patio on its other side.
+        const across = med && wing && lot.frontageM > 13 + w ? yardBuildings(lot, depth, 0.8 * w, !side, 0.75 * fill).wing : null;
+        if (across && convex(across) && convex(wing!) && !convexOverlap(across, wing!) && !(shed && convexOverlap(across, shed))) put(across, "townhouse", roofFor(across), Math.max(1, floors - 1), Math.max(1, floors - 1));
       }
     } else if (type === "block") {
       const most = Math.min(cap, BLOCK_MAX_FLOORS + (roomy ? 0 : 1));

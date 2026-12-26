@@ -16,7 +16,7 @@ import { isInfield, isLimitedAccess } from "./roads/interchanges";
 import * as clip from "./clip";
 import type { MultiPolygon, Polygon } from "./clip";
 import { extractFaces } from "./roads/faces";
-import { CUL_DE_SAC_PAVED_RADIUS_M, EURO_TURNING_RADIUS_M, specsOf } from "./roads/classes";
+import { CUL_DE_SAC_PAVED_RADIUS_M, EURO_TURNING_RADIUS_M, rowOf } from "./roads/classes";
 import type { RoadGraph } from "./roads/graph";
 import { disc, distToSegment, segDist2, openRing, ringArea, strip, type P2, type Ring } from "./geom";
 import { M } from "./dmath";
@@ -62,7 +62,7 @@ export function buildBlocks(
   });
   const deg = new Uint16Array(g.nodes.length);
   for (const e of g.edges) { deg[e.a]++; deg[e.b]++; }
-  const hw = (k: number) => specsOf(g)[g.edges[k].cls].rightOfWayM / 2;
+  const hw = (k: number) => rowOf(g, g.edges[k]) / 2;
   const nodeR = new Float64Array(g.nodes.length);
   g.edges.forEach((e, k) => {
     nodeR[e.a] = Math.max(nodeR[e.a], hw(k));
@@ -112,7 +112,7 @@ export function buildBlocks(
       const len = M.hypot(B[0] - A[0], B[1] - A[1]) || 1;
       const dir: P2 = [(B[0] - A[0]) / len, (B[1] - A[1]) / len];
       const r: { a: number; b: number; k: number; dir: P2 } | null = run;
-      if (r && deg[st.a] === 2 && g.edges[r.k].cls === g.edges[st.k].cls && dir[0] * r.dir[0] + dir[1] * r.dir[1] > COLLINEAR_COS) {
+      if (r && deg[st.a] === 2 && g.edges[r.k].cls === g.edges[st.k].cls && g.edges[r.k].rowM === g.edges[st.k].rowM && dir[0] * r.dir[0] + dir[1] * r.dir[1] > COLLINEAR_COS) {
         r.b = st.b;
         continue;
       }
@@ -121,6 +121,8 @@ export function buildBlocks(
     }
     flush();
     for (const n of corners) cut.push([closed(disc(P(n), nodeR[n], deg[n] === 2 ? 8 : 12))]);
+    // A broad lane that meets a narrow one at a slant reaches across it.
+    if (g.steep) for (const n of corners) for (const k of g.adj[n]) if (!edges.has(k) && g.edges[k].rowM) cut.push([closed(strip(P(g.edges[k].a), P(g.edges[k].b), hw(k)))]);
     const xs = ring.map((p) => p[0]), ys = ring.map((p) => p[1]);
     const fx0 = Math.min(...xs), fy0 = Math.min(...ys), fx1 = Math.max(...xs), fy1 = Math.max(...ys);
     const heldHere = held.filter((h) => h.x1 > fx0 && h.x0 < fx1 && h.y1 > fy0 && h.y0 < fy1).map((h) => h.ring);

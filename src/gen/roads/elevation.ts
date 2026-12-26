@@ -93,6 +93,9 @@ export function separateLevels(g: RoadGraph, crossings: RoadCrossing[] = []): vo
   });
 }
 
+/** How much steeper than usual the streets of a hill town may climb. */
+const STEEP = 1.6;
+
 /** Alternating projection onto each edge's grade constraint. Higher-class roads hold their
  * profile where they meet lower ones; equal classes meet halfway. Converges because a flat
  * profile satisfies every constraint. */
@@ -100,11 +103,12 @@ export function relaxGrades(g: RoadGraph, maxSweeps = 5000, levels: () => number
   // At an overpass the classes are decoupled, so no class holds another's profile there.
   const rank = g.nodes.map((node, n) => (node.overpass ? 0 : Math.max(0, ...g.adj[n].map((e) => CLASS_RANK[g.edges[e].cls]))));
   let worst = Infinity;
+  const limit = (cls: RoadClass) => ROAD_SPECS[cls].maxGrade * (g.steep && cls !== "highway" && cls !== "ramp" ? STEEP : 1);
   for (let sweep = 0; sweep < maxSweeps && worst > 1e-6; sweep++) {
     worst = sweep < LEVEL_SWEEPS ? levels() : 0;
     for (const ed of g.edges) {
       const A = g.nodes[ed.a], B = g.nodes[ed.b];
-      const lim = ROAD_SPECS[ed.cls].maxGrade * M.hypot(B.x - A.x, B.y - A.y);
+      const lim = limit(ed.cls) * M.hypot(B.x - A.x, B.y - A.y);
       const za = zFor(A, ed.cls), zb = zFor(B, ed.cls);
       const diff = zb - za;
       const excess = Math.abs(diff) - lim;

@@ -144,7 +144,7 @@ export const NUMERIC_PARAMS: readonly NumericParamDef[] = [
     note: "Extra centres are small downtowns of their own, with shops and taller blocks. The town needs 5,000 people for each extra one.",
     euroNote: "The first is the old town. The others are former villages the city has grown over, with their own shops. The city needs 5,000 people for each extra one." },
   { key: "terrainRoughness", label: "Terrain roughness", min: 0, max: 1, step: 0.05, format: pct,
-    note: "How hilly the land is. 0% is almost flat, 100% has hills of up to about 150 m. Fewer homes are built on steep ground." },
+    note: "How hilly the land is. 0% is almost flat, 100% has hills of up to 150 m, twice that behind a Mediterranean town. Few homes stand on steep ground." },
   { key: "gridRegularity", label: "Grid regularity", min: 0, max: 1, step: 0.05, format: pct,
     note: "Low gives winding streets, high gives straight ones at right angles. Below 35% the main roads fan out from the centre instead of forming a grid." },
   { key: "sprawl", label: "Suburban sprawl", min: 0, max: 1, step: 0.05, format: pct,
@@ -204,7 +204,7 @@ export interface MedParamDef extends Omit<NumericParamDef, "key" | "euroNote"> {
 
 export const MED_PARAMS: readonly MedParamDef[] = [
   { key: "hill", label: "Old town on a hill", min: 0, max: 1, step: 0.05, format: (v) => (v === 0 ? "Level" : pct(v)),
-    note: "How high the old town stands above the land round it. 0% puts it on level ground, 100% on a hill of about 60 m with stepped lanes." },
+    note: "How high the old town stands above the land round it. 0% puts it on level ground, 100% on a hill of up to 90 m with stepped lanes, lower close to the sea." },
   { key: "whitewash", label: "Whitewashed houses", min: 0, max: 1, step: 0.05, format: pct,
     note: "Share of the houses painted white, as on the Greek islands or in Andalusia. The others are ochre, cream and pink, as in Italy." },
   { key: "flatRoofs", label: "Roof terraces", min: 0, max: 1, step: 0.05, format: pct,

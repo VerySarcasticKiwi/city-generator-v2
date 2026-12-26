@@ -28,6 +28,8 @@ export interface RoadEdge {
   bridge: boolean;
   /** How a European street is laid out within its class's width (src/gen/euro/transit.ts). */
   variant?: RoadVariant;
+  /** From front to front, m, where it is narrower than its class (src/gen/med/lanes.ts). */
+  rowM?: number;
 }
 
 /** Tram tracks in the middle, bike lanes along the kerbs, both, closed to cars, or two lanes each way. */
@@ -50,6 +52,8 @@ const HASH_M = 100;
 export class RoadGraph {
   /** European streets, with their own widths (`specsOf`). */
   euro?: true;
+  /** Streets that climb steeper than their class usually does: a Mediterranean hill town's. */
+  steep?: true;
   nodes: RoadNode[] = [];
   edges: RoadEdge[] = [];
   /** Edge ids per node. */
@@ -366,6 +370,7 @@ export function components(g: RoadGraph): { comp: Int32Array; sizes: number[] } 
 export function filterEdges(g: RoadGraph, keep: (edge: number) => boolean): RoadGraph {
   const out = new RoadGraph();
   if (g.euro) out.euro = true;
+  if (g.steep) out.steep = true;
   const map = new Map<number, number>();
   const nodeFor = (n: number) => {
     let id = map.get(n);
@@ -377,7 +382,9 @@ export function filterEdges(g: RoadGraph, keep: (edge: number) => boolean): Road
     return id;
   };
   g.edges.forEach((ed, k) => {
-    if (keep(k)) out.addEdge(nodeFor(ed.a), nodeFor(ed.b), ed.cls, ed.bridge);
+    if (!keep(k)) return;
+    const id = out.addEdge(nodeFor(ed.a), nodeFor(ed.b), ed.cls, ed.bridge);
+    if (ed.rowM && id >= 0) { out.edges[id].rowM = ed.rowM; if (ed.variant) out.edges[id].variant = ed.variant; }
   });
   return out;
 }

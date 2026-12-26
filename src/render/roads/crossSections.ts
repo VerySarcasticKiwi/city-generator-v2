@@ -159,9 +159,19 @@ const PED_LANE: CrossSection = { ...CROSS_SECTIONS.lane, bands: [{ surface: "pav
 const whiteOnly = (x: CrossSection): CrossSection => ({ ...x, markings: x.markings.map((l) => ({ ...l, color: "white" })) });
 const EURO: Record<RoadClass, CrossSection> = { ...CROSS_SECTIONS, highway: whiteOnly(CROSS_SECTIONS.highway), arterial: EURO_ARTERIAL.plain, local: EURO_LOCAL };
 
+/** Lanes narrower than usual: paved from house to house, or setts with a step along the walls. */
+const NARROW = new Map<number, CrossSection>();
+function narrow(rowM: number, onFoot: boolean): CrossSection {
+  const key = onFoot ? -rowM : rowM, half = rowM / 2, setts = onFoot ? half : Math.max(1.4, Math.min(NH, half - 0.7));
+  let x = NARROW.get(key);
+  if (!x) NARROW.set(key, (x = { halfPavement: setts, halfOuter: half, bands: onFoot ? [{ surface: "paving", from: 0, to: half }] : [{ surface: "asphalt", from: 0, to: setts }, { surface: "sidewalk", from: setts, to: half }], markings: [] }));
+  return x;
+}
+
 /** The cross-section of a street: American unless `euro`. */
-export function sectionOf(w: { cls: RoadClass; variant?: RoadVariant }, euro: boolean): CrossSection {
+export function sectionOf(w: { cls: RoadClass; variant?: RoadVariant; rowM?: number }, euro: boolean): CrossSection {
   if (!euro) return CROSS_SECTIONS[w.cls];
+  if (w.rowM) return narrow(w.rowM, w.variant === "ped");
   if (w.cls === "arterial") return EURO_ARTERIAL[w.variant ?? "plain"];
   return w.cls === "lane" && w.variant === "ped" ? PED_LANE : EURO[w.cls];
 }
