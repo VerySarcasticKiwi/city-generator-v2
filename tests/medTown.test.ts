@@ -54,7 +54,7 @@ describe.each(all)("A Mediterranean city %s", (_, c) => {
   });
 
   it("lets nobody live in a shed", () => {
-    expect(c.buildings.filter((b) => b.residents > 0 && b.footprintM2 < 36).length).toBeLessThan(5);
+    expect(c.buildings.filter((b) => b.residents > 0 && b.footprintM2 < 36).length).toBeLessThan(4);
   });
 });
 
@@ -204,9 +204,9 @@ describe("Everyday Mediterranean things", () => {
     expect(squares).toBeGreaterThan(villages.length / 2);
   });
 
-  it("are trees in the yards, none inside a house", () => {
+  it("are trees in the yards and along the streets, none inside a house", () => {
     for (const c of cities) {
-      const own = c.buildings.filter((b) => b.kind === "tenement").slice(0, 400);
+      const own = c.buildings.filter((b) => b.kind === "townhouse" || b.kind === "tenement").filter((_, k) => k % 5 === 0);
       for (const b of own) for (const t of c.trees) if (Math.abs(t.x - b.outer[0][0]) < 40 && Math.abs(t.y - b.outer[0][1]) < 40) expect(pointInRing([t.x, t.y], b.outer)).toBe(false);
     }
   });
@@ -217,5 +217,30 @@ describe("Everyday Mediterranean things", () => {
     expect(houses.length).toBeGreaterThan(3);
     for (const h of houses) expect(glass.fields!.some((f) => f.crop === "greenhouse" && pointInRing(ringCentroid(h.outer), f.rings[0]))).toBe(true);
     expect(kinds(inland, "greenhouse")).toHaveLength(0);
+  });
+});
+
+describe("A Mediterranean old town", () => {
+  it.each(all)("%s is packed with houses round small patios", (_, c) => {
+    const o = c.oldTown!.centre, at = c.buildings.filter((b) => !b.baseM).map((b) => ({ p: ringCentroid(b.outer), m2: b.footprintM2 }));
+    let most = 0;
+    for (let x = -300; x <= 300; x += 50) for (let y = -300; y <= 300; y += 50) most = Math.max(most, at.reduce((s, b) => s + (gap(b.p, [o[0] + x, o[1] + y]) < 250 ? b.m2 : 0), 0) / (Math.PI * 250 ** 2));
+    // Real ones: 0.32 to 0.72, 0.59 in the middle.
+    expect(most).toBeGreaterThan(0.5);
+    expect(most).toBeLessThan(0.7);
+  });
+
+  it.each(all)("%s has no back house inside another or off its plot", (_, c) => {
+    const own = new Map<number, City["buildings"]>();
+    for (const b of c.buildings) if (b.parcel >= 0 && gap(ringCentroid(b.outer), c.oldTown!.centre) < c.oldTown!.radiusM) own.set(b.parcel, [...(own.get(b.parcel) ?? []), b]);
+    let looked = 0, faults = 0;
+    for (const [k, here] of own) for (const b of here) {
+      const [x, y] = ringCentroid(b.outer), inner = b.outer.map((p): P2 => [x + 0.9 * (p[0] - x), y + 0.9 * (p[1] - y)]);
+      looked++;
+      if (b.outer.length === 4 && (b.kind === "townhouse" || b.kind === "annex") && (here.some((h) => h !== b && inner.some((p) => pointInRing(p, h.outer))) || (b.kind === "townhouse" && !pointInRing([x, y], c.parcels[k].outer)))) faults++;
+    }
+    expect(looked).toBeGreaterThan(500);
+    // (Plots with a bent front leave a sliver or two of a wing in the house.)
+    expect(faults).toBeLessThan(4);
   });
 });

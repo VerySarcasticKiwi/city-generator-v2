@@ -52,3 +52,18 @@ export function yardTrees(parcels: Parcel[], buildings: Building[], held: Readon
   });
   return out;
 }
+
+/** Room a trunk needs from a wall, m. */
+const TRUNK_M = 0.8;
+
+/** Tells whether a tree would stand in or against a house: the lanes of old towns and villages are too
+ * narrow for the trees that line other streets. */
+export function againstHouse(buildings: Building[]): (x: number, y: number) => boolean {
+  const cells = new Map<number, Building[]>(), key = (i: number, j: number) => i * 100_003 + j;
+  for (const b of buildings) {
+    if (b.baseM) continue;
+    const [x0, y0, x1, y1] = boundsOf(b.outer).map((v, k) => Math.floor((v + (k < 2 ? -TRUNK_M : TRUNK_M)) / 40));
+    for (let i = x0; i <= x1; i++) for (let j = y0; j <= y1; j++) { const k = key(i, j), here = cells.get(k); if (here) here.push(b); else cells.set(k, [b]); }
+  }
+  return (x, y) => !!cells.get(key(Math.floor(x / 40), Math.floor(y / 40)))?.some((b) => pointInRing([x, y], b.outer) || nearerThan([x, y], b.outer, TRUNK_M));
+}

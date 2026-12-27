@@ -29,6 +29,7 @@ import { cellIndex } from "../roads/field";
 import type { Terrain } from "../terrain";
 import { ZONE } from "../zoning";
 import { M } from "../dmath";
+import { fillYard } from "../med/patios";
 import { SHORE, shoreAt } from "../med/seafront";
 import { farOut, withinWalls } from "./site";
 
@@ -244,6 +245,12 @@ function onBend(lot: Parcel, depth: number): Ring | null {
   return ringArea(ring) < 0 ? [...ring].reverse() : ring;
 }
 
+/** Whether a building in the yard stands partly inside the house in front of it. */
+const runsInto = (r: Ring, house: Ring): boolean => {
+  const [x, y] = ringCentroid(r);
+  return r.some((p) => pointInRing([x + 0.9 * (p[0] - x), y + 0.9 * (p[1] - y)], house));
+};
+
 /** What stands in the yard behind the house: a wing back along one side of the plot, and a workshop or
  * stable across its end. `depth` is that of the house. */
 function yardBuildings(lot: Parcel, depth: number, wingW: number, side: boolean, fill: number): { wing: Ring | null; shed: Ring | null } {
@@ -412,12 +419,22 @@ export function buildEuroBuildings(
       const depth = med ? rng.range(10, 15) : rng.range(9, 13), wings = alongStreets(lot, depth, lot.areaM2 > 190), side = pi % 2 === 0, w = med ? rng.range(5, 7.5) : rng.range(4, 5.4), fill = rng.range(med ? 0.7 : 0.55, 1), v = rng.next();
       for (const ring of wings) put(ring, "townhouse", roofFor(ring), floors, limit);
       if (wings.length === 1 && v < (med ? 0.96 : 0.86)) {
-        const { wing, shed } = yardBuildings(lot, depth, w, side, fill > 0.88 ? 1 : fill);
+        const yard = yardBuildings(lot, depth, w, side, fill > 0.88 ? 1 : fill);
+        const wing = med && yard.wing && runsInto(yard.wing, wings[0]) ? null : yard.wing, shed = med && yard.shed && runsInto(yard.shed, wings[0]) ? null : yard.shed;
         if (wing) put(wing, "townhouse", roofFor(wing), Math.max(1, floors - 1), Math.max(1, floors - 1));
         if (shed) put(shed, "annex", roofFor(shed), 1, 1);
         // On a broad plot a second wing closes the patio on its other side.
         const across = med && wing && lot.frontageM > 13 + w ? yardBuildings(lot, depth, 0.8 * w, !side, 0.75 * fill).wing : null;
         if (across && convex(across) && convex(wing!) && !convexOverlap(across, wing!) && !(shed && convexOverlap(across, shed))) put(across, "townhouse", roofFor(across), Math.max(1, floors - 1), Math.max(1, floors - 1));
+      }
+      if (med) {
+        const front = straightFront(lot) ?? frontEdges(lot)[0], there: Ring[] = [];
+        for (let k = out.length - 1; k >= 0 && out[k].parcel === pi; k--) there.push(out[k].outer);
+        // Back houses, a floor lower the farther they stand from the street, and stores.
+        if (front) fillYard(lot, front, there, side).forEach((r, k) => {
+          const high = Math.max(1, floors - (there.length || k ? 1 + (k % 2) : 0));
+          put(r, "townhouse", roofFor(r), high, high);
+        });
       }
     } else if (type === "block") {
       const most = Math.min(cap, BLOCK_MAX_FLOORS + (roomy ? 0 : 1));

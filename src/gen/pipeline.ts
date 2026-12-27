@@ -57,7 +57,7 @@ import { dropStreets, fillStubs, idleStreets, plainEnds } from "./med/stubs";
 import { openOffices, openVenues } from "./med/venues";
 import { hotelPalms, layPools } from "./med/pools";
 import { BEACH_M, SHORE, beachGround, dressSeafront, laySeafront, tablesOn, railByShore, seafrontWalks, shoreAt } from "./med/seafront";
-import { southernTree, yardTrees } from "./med/trees";
+import { againstHouse, southernTree, yardTrees } from "./med/trees";
 import { buildWalls, planWalls, wallGround } from "./med/walls";
 import { cemeteryWalls, siteRuins } from "./med/heritage";
 import { rockyShore } from "./med/rocks";
@@ -494,7 +494,8 @@ export const STAGES: readonly Stage[] = [
         all.push(...yardTrees(c.parcels!, c.buildings!, new Set(c.landmarks!.map((l) => l.parcel)), ctx.rng("med-yards")));
         all.push(...hotelPalms(c.parcels!, c.buildings!, c.pools ?? [], ctx.rng("med-palms")));
       }
-      c.trees = all.filter((tr) => !held(tr.x, tr.y) && !inChurch(tr.x, tr.y) && !onWall(tr.x, tr.y) && !byTomb(tr.x, tr.y));
+      const inHouse = isMed(ctx.params) ? againstHouse(c.buildings!) : () => false;
+      c.trees = all.filter((tr) => !inHouse(tr.x, tr.y) && !held(tr.x, tr.y) && !inChurch(tr.x, tr.y) && !onWall(tr.x, tr.y) && !byTomb(tr.x, tr.y));
       if (isEuro(ctx.params)) c.trees.push(...treesClearOfStreets(stationTrees(c.transport!.rail?.station ?? null), ctx.scratch.streets!));
     },
   },
