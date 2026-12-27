@@ -234,9 +234,11 @@ export function euroNames(city: City, base: CityNames, rng: Rng): CityNames {
   }
   if (d.business) places.push({ name: "Business District", kind: "district", x: d.business.x, y: d.business.y, sizeM: 450 });
   const hall = city.buildings.find((b) => b.kind === "townhall");
+  const RUINS = ["Roman Ruins", "Archaeological Park", "Ancient Ruins", "Old Forum"];
   const PUBLIC = ["City Museum", "Public Library", "District Court", "Covered Market", "Music School", "Savings Bank", "Main Post Office", "City Baths", "Concert Hall", "Art Gallery", "Land Registry", "College of Commerce", "Academy of Fine Arts", "Customs House", "Chamber of Trade", "Archive", "County Hall", "Science Museum", "Polytechnic", "Natural History Museum"];
   for (const l of city.landmarks ?? []) {
     if (l.kind === "civic") { const n = PUBLIC.find((q) => nm.claim(q)); if (n) places.push({ name: n, kind: "landmark", x: l.x, y: l.y, sizeM: 45 }); }
+    if (l.kind === "ruins") places.push({ name: RUINS[l.parcel % RUINS.length], kind: "landmark", x: l.x, y: l.y, sizeM: 50 });
     if (l.kind === "castle") places.push({ name: `${name} Castle`, kind: "landmark", x: l.x, y: l.y, sizeM: 90 });
     if (l.kind === "retailpark") places.push({ name: nm.take(() => `${nm.pick([...LAND, "North", "South", "East", "West"])} Retail Park`) ?? "Retail Park", kind: "landmark", x: l.x, y: l.y, sizeM: 90 });
   }

@@ -18,7 +18,7 @@ const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
 const BUILDING: Record<string, string> = {
   house: "#c9bfae", apartment: "#a99c8a", office: "#6f7f8f", mixed: "#9a7d6a", retail: "#b8b2a6",
   industrial: "#9aa3ab", farm: "#a3876b", barn: "#8f6a50", station: "#8f5f4a", terminal: "#8da0b0", hangar: "#a9b1b8",
-  townhouse: "#b0715a", tenement: "#b98468", rowhouse: "#c4a084", townhall: "#a8623f", annex: "#a98d76", castle: "#a39676", civic: "#b3a27e", church: "#8c8578", mall: "#b5a993", garage: "#9b9890", stadium: "#a7a49c", arena: "#8e98a3", theatre: "#b09a7c", college: "#a8705c", dorm: "#b2a08c", plant: "#a9aaa8", chimney: "#9a6a5a",
+  townhouse: "#b0715a", tenement: "#b98468", rowhouse: "#c4a084", townhall: "#a8623f", annex: "#a98d76", castle: "#a39676", civic: "#b3a27e", wall: "#8f8266", ruin: "#b9ab88", church: "#8c8578", mall: "#b5a993", garage: "#9b9890", stadium: "#a7a49c", arena: "#8e98a3", theatre: "#b09a7c", college: "#a8705c", dorm: "#b2a08c", plant: "#a9aaa8", chimney: "#9a6a5a",
   hotel: "#d9c3a0", restaurant: "#cf9a6e", school: "#b98a5e", hospital: "#b7a3a8", fire: "#b5564a", watertower: "#9db3c4", chapel: "#8c8578", clubhouse: "#a98f6d",
 };
 /** Fills for the open ground of parks, schools, landmarks, the campus and the golf course. */
@@ -94,9 +94,10 @@ export function citySVG(city: City, opts: { labels?: boolean } = {}): string {
     return `<path d="${d([at(L, 0), at(L * 0.3, B), at(-L, B * 0.8), at(-L, -B * 0.8), at(L * 0.3, -B)])}" fill="#f6f6f2" stroke="#7d8892" stroke-width="0.2"/>`;
   };
   const wf = city.waterfront;
-  if (wf && (wf.beaches.length || wf.promenades.length || wf.marina)) {
+  if (wf && (wf.beaches.length || wf.rocks?.length || wf.promenades.length || wf.marina)) {
     g("waterfront", [
       ...(wf.beaches.length ? [`<path d="${wf.beaches.map((b) => [b.ring, ...b.holes].map((r) => d(r)).join("")).join("")}" fill="#eedfb0" fill-rule="evenodd"/>`] : []),
+      ...(wf.rocks?.length ? [`<path d="${wf.rocks.map((b) => [b.ring, ...b.holes].map((r) => d(r)).join("")).join("")}" fill="#b8ad99" fill-rule="evenodd"/>`] : []),
       ...fill(wf.promenades.map((p) => p.ring), "#d8d0c0"),
       ...fill(wf.marina?.breakwater ?? [], "#8f8b84"),
       ...fill(wf.marina?.docks ?? [], "#b99c73"),
@@ -105,7 +106,7 @@ export function citySVG(city: City, opts: { labels?: boolean } = {}): string {
   }
 
   const port = city.transport.port;
-  if (port?.harbour) g("harbour", [...fill([port.site], "#b5aa98"), ...fill([port.wharf, ...port.piers], "#c9c0ae"), ...fill([port.harbour.slipway], "#8d8a83"), ...port.harbour.boats.map(boat)]);
+  if (port?.harbour) g("harbour", [...fill([port.site], "#b5aa98"), ...fill([port.wharf, ...port.piers], "#c9c0ae"), ...fill([port.harbour.slipway], "#8d8a83"), ...fill(port.harbour.docks ?? [], "#b99c73"), ...[...port.harbour.boats, ...(port.harbour.ferry ? [port.harbour.ferry] : [])].map(boat)]);
 
   const pk = city.parks;
   g("parks", [

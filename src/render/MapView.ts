@@ -10,7 +10,7 @@ import { ForestLayer } from "./ForestLayer";
 import { buildPoolLayer } from "./PoolLayer";
 import { buildFieldLayer } from "./FieldLayer";
 import { buildWaterLayer } from "./WaterLayer";
-import { buildWaterfrontLayer } from "./WaterfrontLayer";
+import { boulders, buildWaterfrontLayer } from "./WaterfrontLayer";
 import { waterPolygons } from "../gen/waterOutline";
 import { buildRoadMesh, CONCRETE, MARKINGS_MAX_MPP } from "./roads/RoadMesh";
 import { buildRailDecks, railOffGround, RoadLevels } from "./structures";
@@ -306,6 +306,8 @@ export class MapView {
         const sea = buildSeafront2d(city.seafront);
         this.cityGroup.add(sea.ground);
         sq.flat2d.add(sea.flat2d);
+        const stones = boulders(city.waterfront?.rocks ?? [], () => 0.05);
+        if (stones) sq.flat2d.add(stones);
       }
     } else if (city.oldTown) this.cityGroup.add(pavedSquare(city.oldTown.square, this.tex("setts"), TILE.setts[0]));
     const transport = buildTransportLayer(city.transport, [], !!city.params.med);
@@ -437,6 +439,8 @@ export class MapView {
     this.solid.add(buildGraveStones(city.landmarks ?? [], at), buildPlaygroundKit(city.parks, at), buildGolfPins(city.golf ?? null, at));
     if (city.params.euro) this.solid.add(buildSquares3d(city.squares ?? [], city.trams?.stops ?? [], at));
     if (city.seafront) this.solid.add(buildSeafront3d(city.seafront, at));
+    const stones = boulders(city.waterfront?.rocks ?? [], at);
+    if (stones) this.solid.add(stones);
     this.busStops3d = buildBusStops3d(city.buses?.stops ?? [], at);
     this.solid.add(this.busStops3d);
     const port = city.transport.port;

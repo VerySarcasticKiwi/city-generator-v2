@@ -15,6 +15,8 @@ const TILES = [0xc07a52, 0xb86c45, 0xc98a5f, 0xae6644, 0xcb9468, 0xb87d5c, 0xc48
 /** Paving of the roof terraces: clay, plaster and gravel; plaster alone on the white houses. */
 const TERRACE = [0xc89a78, 0xd9cbb4, 0xcfc3b0, 0xbfb6a8, 0xd3b698, 0xc2b8a8], PLASTER = [0xeeebe3, 0xe6e2d8, 0xf2efe8, 0xdfdad0];
 const DOME_BLUE = 0x3f77ad;
+/** The gun deck of a fortress. */
+const DECK = 0xc9bb98;
 
 /** Kinds that are painted and roofed like the houses round them. */
 const HOUSES = new Set<BuildingKind>(["house", "townhouse", "rowhouse", "tenement", "apartment", "hotel", "restaurant", "farm", "barn", "annex", "mixed"]);
@@ -52,7 +54,7 @@ export function southernLook(buildings: Building[], parcels: Parcel[], med: MedP
     if (!OLD_STONE.has(b.kind)) { out.push(b); return; }
     const wallHex = b.kind === "church" && white ? pick(WHITE, own(2)) : pick(STONE, own(2));
     const tower = b.kind === "church" && b.roof === "hip";
-    out.push({ ...b, wallHex, roofHex: pick(TILES, own(4)), ...(b.roof === "flat" ? { roof: "terrace" as const } : { pitch: tower ? 0.6 : LOW_PITCH }) });
+    out.push({ ...b, wallHex, roofHex: pick(TILES, own(4)), ...(b.kind === "castle" && b.roof === "flat" ? { roofHex: DECK } : b.roof === "flat" ? { roof: "terrace" as const } : { pitch: tower ? 0.6 : LOW_PITCH }) });
     // A dome over the crossing of every church with room for one.
     if (b.kind === "church" && b.roof === "gable" && b.outer.length === 4) {
       const d = dome(b, white && med.whitewash > 0.35 ? DOME_BLUE : pick(TILES, own(5)), wallHex);

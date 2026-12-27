@@ -128,7 +128,7 @@ export function auditCity(c: City): Finding[] {
     if (c.campus) fill(c.campus.site);
     if (c.golf) fill(c.golf.site);
     for (const p of c.waterfront.promenades) fill(p.ring);
-    for (const b of c.waterfront.beaches) fill(b.ring);
+    for (const b of [...c.waterfront.beaches, ...(c.waterfront.rocks ?? [])]) fill(b.ring);
     if (c.transport.port) fill(c.transport.port.site);
     // Road rights-of-way.
     E.forEach((e, k) => {
@@ -388,7 +388,7 @@ export function auditCity(c: City): Finding[] {
   }
 
   // --- Beaches under roads ---
-  for (const beach of c.waterfront.beaches) {
+  for (const beach of [...c.waterfront.beaches, ...(c.waterfront.rocks ?? [])]) {
     const r = beach.ring as Pt[];
     for (const k of new Set(r.flatMap((v) => near(v[0], v[1])))) {
       const e = E[k], a = P(e.a), b = P(e.b);

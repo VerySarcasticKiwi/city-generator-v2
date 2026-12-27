@@ -4,6 +4,7 @@
 import * as THREE from "three";
 import { CONTAINER, CRANE_GAUGE_M, type Crane, type Port } from "../gen/special/port";
 import type { P2, Ring } from "../gen/geom";
+import type { Boat } from "../gen/special/waterfront";
 import { boats } from "./WaterfrontLayer";
 
 const C = {
@@ -17,6 +18,11 @@ const C = {
   cobbles: 0xb5aa98,
   stone: 0xc9c0ae,
   slipway: 0x8d8a83,
+  dock: 0xb99c73,
+  hull: 0x24466b,
+  decks: 0xf7f7f4,
+  funnel: 0xc0432f,
+  light: 0xf4f1e8,
 };
 
 /** `flat2d` holds the top-down container and crane shapes, hidden in 2.5D. */
@@ -27,6 +33,9 @@ export function buildPortLayer(port: Port): { group: THREE.Group; flat2d: THREE.
   group.add(mesh(polys([port.wharf], 0.13), small ? C.stone : C.wharf));
   group.add(mesh(polys(port.piers, 0.13), small ? C.stone : C.pier));
   if (small) group.add(mesh(polys([small.slipway], 0.137), C.slipway), boats(small.boats));
+  if (small?.docks?.length) group.add(mesh(polys(small.docks, 0.075), C.dock));
+  if (small?.ferry) group.add(ferry(small.ferry));
+  if (small?.light) group.add(lighthouse(small.light));
   // Fender line along the berth face and pier edges.
   const fender: number[] = [];
   strip(port.quay[0], port.quay[1], 0.6, 0.135, fender);
@@ -56,6 +65,38 @@ export function buildPortLayer(port: Port): { group: THREE.Group; flat2d: THREE.
   flat2d.add(mesh(boom, C.crane, 0.9), mesh(legs, C.crane));
   group.add(flat2d);
   return { group, flat2d };
+}
+
+/** A car ferry: hull, two decks of cabins set back from the bow, and the funnel. */
+function ferry(f: Boat): THREE.Group {
+  const g = new THREE.Group(), L = f.lengthM, B = f.beamM;
+  const hull = new THREE.Shape(([[0.5, 0], [0.4, 0.34], [0.26, 0.5], [-0.5, 0.5], [-0.5, -0.5], [0.26, -0.5], [0.4, -0.34]] as P2[]).map(([x, y]) => new THREE.Vector2(x * L, y * B)));
+  const add = (geo: THREE.BufferGeometry, color: number) => {
+    const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: new THREE.Color().setHex(color, THREE.SRGBColorSpace) }));
+    m.castShadow = true;
+    g.add(m);
+  };
+  const box = (x: number, lx: number, ly: number, z0: number, lz: number) => new THREE.BoxGeometry(lx * L, ly * B, lz).translate(x * L, 0, z0 + lz / 2);
+  add(new THREE.ExtrudeGeometry(hull, { depth: 5, bevelEnabled: false }).translate(0, 0, 0.1), C.hull);
+  add(box(-0.06, 0.74, 0.94, 5.1, 3), C.decks);
+  add(box(-0.08, 0.62, 0.8, 8.1, 3), C.decks);
+  add(box(0.2, 0.06, 0.9, 11.1, 2.6), C.decks);
+  add(box(-0.26, 0.07, 0.3, 11.1, 4.5), C.funnel);
+  g.position.set(f.x, f.y, 0);
+  g.rotation.z = f.heading;
+  return g;
+}
+
+/** The light at the end of the mole: a white tower with a gallery and a red lantern. */
+function lighthouse(p: P2): THREE.Group {
+  const g = new THREE.Group();
+  for (const [r0, r1, z0, z1, color] of [[2.6, 2.6, 0.1, 1.4, C.stone], [1.9, 1.3, 1.4, 9.5, C.light], [1.9, 1.9, 9.5, 10, C.light], [0.9, 0.9, 10, 11.6, C.funnel], [1.1, 0.1, 11.6, 12.6, C.funnel]] as const) {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r1, r0, z1 - z0, 14).rotateX(Math.PI / 2).translate(0, 0, (z0 + z1) / 2), new THREE.MeshLambertMaterial({ color: new THREE.Color().setHex(color, THREE.SRGBColorSpace) }));
+    m.castShadow = true;
+    g.add(m);
+  }
+  g.position.set(p[0], p[1], 0);
+  return g;
 }
 
 /** Stacks as boxes and cranes as steel frames, for the 2.5D view. */

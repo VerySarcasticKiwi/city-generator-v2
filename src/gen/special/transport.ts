@@ -139,7 +139,7 @@ function euroPort(t: Terrain, d: DensityField, g: RoadGraph, bounds: Bounds, pop
   };
   const sea = population >= (med ? MED_CONTAINER_PORT_MIN_POPULATION : CONTAINER_PORT_MIN_POPULATION) && t.water.includes(WATER.sea);
   return (sea ? buildPort(t, d, g, bounds, population, rail, avoid, rng("port"), joined, med) : null)
-    ?? buildHarbour(t, d, g, bounds, population, ot, rail, avoid, joined(new Set()), rng("euro-harbour"));
+    ?? buildHarbour(t, d, g, bounds, population, ot, rail, avoid, joined(new Set()), rng("euro-harbour"), med);
 }
 
 const pt = (p: P2): Pt => ({ x: p[0], y: p[1] });
