@@ -26,5 +26,6 @@ export function transportBuildings(tr: Transport): Building[] {
   // Port transit sheds: single-storey steel, 10 m to the eaves. A small harbour has net lofts and
   // boat sheds with a pitched roof.
   if (tr.port) for (const s of tr.port.sheds) { if (tr.port.harbour) add(s, "hangar", 1, 5, "gable"); else add(s, "hangar", 1, 10, "flat"); }
+  for (const r of tr.port?.harbour?.tables ?? []) add(r.house, "restaurant", 1, 4.2, "hip");
   return out;
 }

@@ -69,6 +69,8 @@ export interface Port {
     boats: Boat[]; slipway: Ring;
     /** Mediterranean harbours: floating docks, the light at the end of the mole, and the ferry. */
     docks?: Ring[]; light?: P2; ferry?: Boat;
+    /** Restaurants on the quay, each with the ground its tables stand on. */
+    tables?: { house: Ring; deck: Ring }[];
   };
 }
 

@@ -2,6 +2,7 @@
  * Orange, because blue already means water on this map. */
 
 import type { City } from "../gen/types";
+import { SHORE } from "../gen/med/seafront";
 import { zoneLabel, type ZoneId } from "../gen/zoning";
 
 export type OverlayKind = "none" | "density" | "landValue" | "zoning" | "roads" | "buses" | "euro";
@@ -60,15 +61,17 @@ export const ZONE_COLORS: Record<Exclude<ZoneId, 0>, [number, number, number]> =
   10: [0x5a, 0x60, 0x6b],
   11: [0x2f, 0x6f, 0xa8],
 };
+/** Hotels by the sea of a Mediterranean city. */
+const HOTELS: [number, number, number] = [0xe0, 0x7f, 0xa8];
 const ZONE_ORDER: Exclude<ZoneId, 0>[] = [1, 2, 6, 3, 4, 5, 7, 11, 10, 8, 9];
 
 function zoningImage(city: City): OverlayImage {
-  const zone = city.zoning.zone;
+  const zone = city.zoning.zone, hotels = city.density.resort;
   const pixels = new Uint8ClampedArray(zone.length * 4);
   for (let k = 0; k < zone.length; k++) {
     const z = zone[k] as ZoneId;
     if (z === 0) continue;
-    const c = ZONE_COLORS[z];
+    const c = hotels?.on[k] === SHORE.hotels || hotels?.on[k] === SHORE.front ? HOTELS : ZONE_COLORS[z];
     const o = k * 4;
     pixels[o] = c[0];
     pixels[o + 1] = c[1];
@@ -79,7 +82,7 @@ function zoningImage(city: City): OverlayImage {
     pixels,
     max: 1,
     unit: "",
-    categories: ZONE_ORDER.map((z) => ({ label: zoneLabel(z, !!city.params.euro), color: `rgb(${ZONE_COLORS[z].join(",")})` })),
+    categories: ZONE_ORDER.flatMap((z) => [{ label: zoneLabel(z, !!city.params.euro), color: `rgb(${ZONE_COLORS[z].join(",")})` }, ...(z === 3 && hotels?.on.some((v) => v === SHORE.hotels || v === SHORE.front) ? [{ label: "Hotels", color: `rgb(${HOTELS.join(",")})` }] : [])]),
   };
 }
 

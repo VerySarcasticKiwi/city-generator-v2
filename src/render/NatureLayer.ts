@@ -332,9 +332,11 @@ function extents(ring: P2[], u: P2): { c: P2; hl: number; hw: number } {
 
 /** Landmark ground: paved plazas, playing fields with their markings, and school grounds (lawn,
  * blacktop, the running track, soccer pitches, ball diamonds, tennis courts, car parks). */
-export function buildLandmarkGround(landmarks: Landmark[]): THREE.Group {
+export function buildLandmarkGround(landmarks: Landmark[], south = false): THREE.Group {
   const plaza: number[] = [], grass: number[] = [], lines: number[] = [], yard: number[] = [], coal: number[] = [];
   const drive: number[] = [];
+  // Under a southern sun: paved school yards, gravel between the graves, dry grass round old stones.
+  const paved: number[] = [], gravel: number[] = [], dry: number[] = [];
   const lawn: number[] = [], top: number[] = [], court: number[] = [], track: number[] = [], dirt: number[] = [], outfield: number[] = [], infield: number[] = [], chalk: number[] = [], lot: number[] = [];
   const fillRing = (ring: P2[], z: number, out: number[]) => {
     const contour = ring.map(([x, y]) => new THREE.Vector2(x, y));
@@ -356,7 +358,8 @@ export function buildLandmarkGround(landmarks: Landmark[]): THREE.Group {
         const contour = g.ring.map(([x, y]) => new THREE.Vector2(x, y));
         const holes = l.parking.map((r) => r.map(([x, y]) => new THREE.Vector2(x, y)));
         const all = [...g.ring, ...l.parking.flat()];
-        for (const t of THREE.ShapeUtils.triangulateShape(contour, holes)) for (const k of t) lawn.push(all[k][0], all[k][1], SZ.lawn);
+        const under = !south ? lawn : l.kind === "cemetery" ? gravel : l.kind === "castle" || l.kind === "ruins" || l.kind === "civic" ? dry : paved;
+        for (const t of THREE.ShapeUtils.triangulateShape(contour, holes)) for (const k of t) under.push(all[k][0], all[k][1], SZ.lawn);
         continue;
       }
       if (g.kind === "blacktop") { fillRing(g.ring, SZ.surface, top); continue; }
@@ -456,9 +459,9 @@ export function buildLandmarkGround(landmarks: Landmark[]): THREE.Group {
   }
   const group = new THREE.Group();
   group.add(
-    mesh(lawn, SCHOOL_LAWN), mesh(top, BLACKTOP), mesh(lot, ASPHALT), mesh(court, COURT), mesh(track, TRACK),
-    mesh(plaza, PLAZA), mesh(grass, FIELD_GRASS), mesh(outfield, OUTFIELD), mesh(lines, FIELD_LINE),
-    mesh(dirt, DIRT), mesh(infield, OUTFIELD), mesh(chalk, FIELD_LINE), mesh(yard, 0xb9b6ad), mesh(coal, 0x3a3835), mesh(drive, ASPHALT),
+    mesh(lawn, SCHOOL_LAWN), mesh(paved, 0xd9ccb2), mesh(gravel, 0xd6cab0), mesh(dry, 0xc3c18c), mesh(top, south ? 0xb58a6e : BLACKTOP), mesh(lot, ASPHALT), mesh(court, COURT), mesh(track, TRACK),
+    mesh(plaza, PLAZA), mesh(grass, south ? 0x86a868 : FIELD_GRASS), mesh(outfield, OUTFIELD), mesh(lines, FIELD_LINE),
+    mesh(dirt, DIRT), mesh(infield, OUTFIELD), mesh(chalk, FIELD_LINE), mesh(yard, 0xb9b6ad), mesh(coal, 0x3a3835), mesh(drive, south ? 0xb9ad95 : ASPHALT),
   );
   return group;
 }

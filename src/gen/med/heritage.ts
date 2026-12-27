@@ -2,9 +2,10 @@
  * temple, a fortress against the pirates, and public buildings in palaces and cloisters. */
 
 import type { Block } from "../blocks";
-import { ringCentroid, type P2, type Ring } from "../geom";
+import { pointInRing, type Building } from "../buildings";
+import { distToLine, ringArea, ringCentroid, strip, type P2, type Ring } from "../geom";
 import type { Rng } from "../rng";
-import { fits, frame, type Plan, type SiteApi } from "../special/landmarks";
+import { fits, frame, type Landmark, type Plan, type SiteApi } from "../special/landmarks";
 import { ccw, rect } from "../special/sitepack";
 import { M } from "../dmath";
 import { ZONE } from "../zoning";
@@ -140,4 +141,42 @@ export function publicBuilding(L: Local, w: number, d: number, floors: number, u
   }
   // A plain front with a columned porch in the middle.
   return { parts: [part(rect(L, 0, w, 4, d), "hip"), part(rect(L, 0.32 * w, 0.68 * w, 0, 4), "flat", 0.72 * top)] };
+}
+
+/** What closes a cemetery in and lines its avenue: a wall all round with a gate, and the tombs of the
+ * better families. */
+export function cemeteryWalls(landmarks: Landmark[], rng: Rng): Building[] {
+  const out: Building[] = [];
+  const add = (r: Ring, kind: Building["kind"], heightM: number, look: Partial<Building>) => { const outer = ccw(r); out.push({ outer, kind, roof: "flat", floors: 1, heightM, residents: 0, parcel: -1, zone: ZONE.park, footprintM2: Math.abs(ringArea(outer)), ...look }); };
+  for (const l of landmarks) {
+    if (l.kind !== "cemetery") continue;
+    const site = ccw(l.site), avenue = l.paths?.[0]?.path ?? [], gate = avenue[0], n = site.length;
+    const inner = site.map((p, i): P2 => {
+      const a = site[(i + n - 1) % n], b = site[(i + 1) % n], la = away(a, p) || 1, lb = away(p, b) || 1;
+      const m: P2 = [-(p[1] - a[1]) / la - (b[1] - p[1]) / lb, (p[0] - a[0]) / la + (b[0] - p[0]) / lb], k = 1.4 / Math.max(1, m[0] * m[0] + m[1] * m[1]);
+      return [p[0] + m[0] * k, p[1] + m[1] * k];
+    });
+    for (let i = 0; i < n; i++) {
+      const a = inner[i], b = inner[(i + 1) % n], len = away(a, b), u: P2 = [(b[0] - a[0]) / (len || 1), (b[1] - a[1]) / (len || 1)];
+      if (len < 1.5) continue;
+      // Open where the avenue comes in.
+      const s = gate ? (gate[0] - a[0]) * u[0] + (gate[1] - a[1]) * u[1] : -99, off = gate ? Math.abs((gate[0] - a[0]) * -u[1] + (gate[1] - a[1]) * u[0]) : 99;
+      for (const [from, to] of off < 9 && s > 0 && s < len ? [[0, s - 3.6], [s + 3.6, len]] : [[0, len]]) if (to - from > 1.5) add(strip([a[0] + u[0] * from, a[1] + u[1] * from], [a[0] + u[0] * (to - 0.3), a[1] + u[1] * (to - 0.3)], 0.25), "wall", 2.6, { wallHex: 0xf1ece0, roofHex: 0xc9b79a });
+    }
+    let s = 0;
+    for (let i = 1; i < avenue.length; i++) {
+      const a = avenue[i - 1], b = avenue[i], len = away(a, b) || 1, u: P2 = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+      for (let t = 0; t < len; t += 1) {
+        s += 1;
+        if (s < 40 || s % 7 !== 0) continue;
+        for (const side of [1, -1]) {
+          const c: P2 = [a[0] + u[0] * t - u[1] * 5.2 * side, a[1] + u[1] * t + u[0] * 5.2 * side], half = rng.range(1.2, 1.8), seat = rng.next();
+          const ring: Ring = [[-half, -1.6], [half, -1.6], [half, 1.6], [-half, 1.6]].map(([p, q]): P2 => [c[0] + u[0] * p - u[1] * q, c[1] + u[1] * p + u[0] * q]);
+          if (seat < 0.2 || !ring.every((p) => pointInRing(p, site)) || out.some((o) => o.kind === "tomb" && away(o.outer[0], c) < 5) || (l.paths ?? []).some((d, k) => k > 0 && distToLine(c, d.path) < 5)) continue;
+          add(ring, "tomb", rng.range(2.6, 3.8), { roof: seat < 0.7 ? "gable" : "flat", wallHex: rng.pick([0xf0eadd, 0xe4dccb, 0xd9cfba]), roofHex: 0xcfc4ae, pitch: 0.5 });
+        }
+      }
+    }
+  }
+  return out;
 }

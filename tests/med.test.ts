@@ -108,7 +108,7 @@ describe("Mediterranean sliders", () => {
     expect(km).toBeGreaterThan(1);
     const near = (kind: string, m: number) => hi.buildings.filter((b) => b.kind === kind && at(ringCentroid(b.outer)) < m);
     expect(near("hotel", 250).length / km).toBeGreaterThan(12);
-    const bars = near("restaurant", BEACH_M).filter((b) => b.parcel < 0);
+    const bars = near("restaurant", BEACH_M).filter((b) => b.parcel < 0 && b.zone === ZONE.rural);
     expect(bars.length).toBeGreaterThan(2);
     expect((near("restaurant", 150).length + hi.seafront!.terraces.length) / km).toBeGreaterThan(12);
     expect(hi.seafront!.sunbeds.length).toBeGreaterThan(200);
@@ -120,7 +120,7 @@ describe("Mediterranean sliders", () => {
 
   it("keeps lots, umbrellas and beach bars off each other's ground", () => {
     const toShore = shoreDistance(hi.terrain), sand = hi.waterfront.beaches, wet = waterPolygons(hi.terrain, hi.bounds.widthM, hi.bounds.heightM);
-    const bars = hi.buildings.filter((b) => b.kind === "restaurant" && b.parcel < 0);
+    const bars = hi.buildings.filter((b) => b.kind === "restaurant" && b.parcel < 0 && b.zone === ZONE.rural);
     for (const u of hi.seafront!.sunbeds) {
       const p: P2 = [u.x, u.y];
       expect(bars.some((b) => pointInRing(p, b.outer))).toBe(false);

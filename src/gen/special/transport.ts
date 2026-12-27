@@ -20,6 +20,7 @@ import { tidyArterialEnds } from "../roads/primary";
 import type { P2, Ring } from "../geom";
 import { buildRail, corridorChunks, FRONTAGE_OFFSET_M, RAIL_ROW_M, type Rail, type RoadCrossing } from "./rail";
 import { clearOldTown } from "../euro/network";
+import { farOut } from "../euro/site";
 import { buildAirport, type Airport } from "./airport";
 import { buildPort, type Port, type PortResult } from "./port";
 import { buildHarbour, CONTAINER_PORT_MIN_POPULATION, MED_CONTAINER_PORT_MIN_POPULATION } from "../euro/harbour";
@@ -35,6 +36,9 @@ export interface Transport {
   /** Where the airport's and the port's access roads end. */
   gates: Pt[];
 }
+
+/** Farthest out a station may stand in a Mediterranean city; 1 is the edge of town. */
+const STATION_FARTHEST = 1.3;
 
 export const NO_TRANSPORT: Transport = { rail: null, airport: null, port: null, reserved: [], barriers: [], gates: [] };
 
@@ -66,6 +70,8 @@ function layTransport(
   // Ramps split the roads they join, so each attempt works on its own copy.
   const primary = filterEdges(primary0, () => true);
   const rail = withRail ? buildRail(t, d, primary, bounds, rng("rail"), ot, railCost) : null;
+  // A Mediterranean town whose station would lie far out in the fields has none.
+  if (med && rail?.station && d.extent && farOut(d, rail.station.centre[0], rail.station.centre[1]) > STATION_FARTHEST) rail.station = null;
   const ap = !allow("airport") ? null : buildAirport(t, d, primary, bounds, population, rail?.main ?? [], rng("airport"));
   let g = primary;
   let changed = false;

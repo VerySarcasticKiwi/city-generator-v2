@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { defaultsFor, normalizeParams } from "../src/params";
 import { generateCity } from "../src/gen/pipeline";
 import { pointInRing } from "../src/gen/buildings";
+import { farOut } from "../src/gen/euro/site";
 import { ringCentroid, type P2 } from "../src/gen/geom";
 import { cellIndex } from "../src/gen/roads/field";
 import { WATER } from "../src/gen/terrain";
@@ -155,5 +156,66 @@ describe("What is left of the past", () => {
       expect(own.length).toBeLessThan(c.params.population / 4_000);
       expect(new Set(own).size).toBeGreaterThan(1);
     }
+  });
+});
+
+describe("Everyday Mediterranean things", () => {
+  const cities = [inland, coast], kinds = (c: City, k: string) => c.buildings.filter((b) => b.kind === k);
+
+  it("are a few offices along the main streets, and no office district", () => {
+    for (const c of cities) {
+      expect(c.density.business).toBeFalsy();
+      expect(kinds(c, "office").length).toBeGreaterThan(0);
+      expect(kinds(c, "office").length).toBeLessThanOrEqual(12);
+      for (const b of kinds(c, "office")) expect(b.residents).toBe(0);
+    }
+  });
+
+  it("are one fire station, two in the largest cities", () => {
+    for (const c of cities) expect(c.landmarks.filter((l) => l.kind === "fire").length).toBeLessThanOrEqual(c.params.population >= 70_000 ? 2 : 1);
+  });
+
+  it("are a station at the edge of town or none", () => {
+    for (const c of cities) {
+      const s = c.transport.rail?.station;
+      if (s) expect(farOut(c.density, s.centre[0], s.centre[1])).toBeLessThanOrEqual(1.3);
+    }
+  });
+
+  it("are cemeteries inside a wall, tombs off the graves' paths, cypresses for trees", () => {
+    const graves = cities.flatMap((c) => c.landmarks.filter((l) => l.kind === "cemetery").map((l) => ({ c, l })));
+    expect(graves.length).toBeGreaterThan(0);
+    for (const { c, l } of graves) {
+      expect(kinds(c, "wall").some((w) => pointInRing(ringCentroid(w.outer), l.site))).toBe(true);
+      for (const t of c.trees) if (pointInRing([t.x, t.y], l.site)) expect(t.species).toBe("cypress");
+    }
+    for (const c of cities) for (const t of kinds(c, "tomb")) expect(graves.some((g) => g.c === c && pointInRing(ringCentroid(t.outer), g.l.site))).toBe(true);
+  });
+
+  it("are villages of attached houses with a square by the church", () => {
+    const villages = cities.flatMap((c) => (c.density.villages ?? []).map((v) => ({ c, v })));
+    expect(villages.length).toBeGreaterThan(2);
+    let squares = 0;
+    for (const { c, v } of villages) {
+      const near = (k: string) => kinds(c, k).filter((b) => gap(ringCentroid(b.outer), [v.x, v.y]) < 0.6 * v.radiusM).length;
+      expect(near("townhouse")).toBeGreaterThan(20 * near("house"));
+      if (c.squares!.some((q) => gap(ringCentroid(q.ring), [v.x, v.y]) < v.radiusM)) squares++;
+    }
+    expect(squares).toBeGreaterThan(villages.length / 2);
+  });
+
+  it("are trees in the yards, none inside a house", () => {
+    for (const c of cities) {
+      const own = c.buildings.filter((b) => b.kind === "tenement").slice(0, 400);
+      for (const b of own) for (const t of c.trees) if (Math.abs(t.x - b.outer[0][0]) < 40 && Math.abs(t.y - b.outer[0][1]) < 40) expect(pointInRing([t.x, t.y], b.outer)).toBe(false);
+    }
+  });
+
+  it("are greenhouses on the plains of some coasts", () => {
+    const glass = make({ seed: 851065304, population: 25_000, areaKm2: 15, water: "coast" });
+    const houses = kinds(glass, "greenhouse");
+    expect(houses.length).toBeGreaterThan(3);
+    for (const h of houses) expect(glass.fields!.some((f) => f.crop === "greenhouse" && pointInRing(ringCentroid(h.outer), f.rings[0]))).toBe(true);
+    expect(kinds(inland, "greenhouse")).toHaveLength(0);
   });
 });

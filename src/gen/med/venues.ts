@@ -24,6 +24,29 @@ const TABLES_APART_M = 13, INNS_APART_M = 60;
 /** Houses with a room on the ground floor large enough, m². */
 const TABLE_MIN_M2 = 55, INN_MIN_M2 = 105, INN_MAX_M2 = 520;
 
+/** People to an office building, the most a city has, and where they stand, m from the middle of town. */
+const PEOPLE_PER_OFFICE = 8_000, OFFICES_MOST = 12, OFFICES_M: [number, number] = [260, 1_500];
+
+/** Turns a few of the larger houses along the main streets into offices: such towns have a dozen at most,
+ * and no district of them. */
+export function openOffices(buildings: Building[], ot: OldTown, roads: RoadNetwork, population: number, rng: Rng): void {
+  const main = roads.edges.filter((e) => e.cls === "arterial" && !e.bridge).map((e): [P2, P2] => [[roads.nodes[e.a].x, roads.nodes[e.a].y], [roads.nodes[e.b].x, roads.nodes[e.b].y]]);
+  const most = Math.min(OFFICES_MOST, Math.round(population / PEOPLE_PER_OFFICE)), placed: P2[] = [];
+  const cands = buildings.flatMap((b) => {
+    if (!(b.kind === "tenement" || b.kind === "apartment") || b.footprintM2 < 220 || b.footprintM2 > 900 || b.floors < 3 || b.venue) return [];
+    const c = ringCentroid(b.outer), r = M.hypot(c[0] - ot.centre[0], c[1] - ot.centre[1]), u = rng.next();
+    if (r < OFFICES_M[0] || r > OFFICES_M[1] || !main.some(([p, q]) => Math.abs(p[0] - c[0]) < 90 && Math.abs(p[1] - c[1]) < 90 && distToSegment(c, p, q) < 28)) return [];
+    return [{ b, c, score: r / OFFICES_M[1] + u }];
+  }).sort((a, b) => a.score - b.score);
+  for (const { b, c } of cands) {
+    if (placed.length >= most) return;
+    if (placed.some((q) => M.hypot(q[0] - c[0], q[1] - c[1]) < 45)) continue;
+    b.kind = "office";
+    b.residents = 0;
+    placed.push(c);
+  }
+}
+
 /** Puts restaurants and cafes on the ground floor of houses in the town, thickest round its squares and in
  * the old town, and turns a few old houses into small hotels. */
 export function openVenues(buildings: Building[], ot: OldTown, squares: Square[], roads: RoadNetwork, population: number, rng: Rng): void {
@@ -78,7 +101,7 @@ export function nameVenues(city: City, own: Flavour, rng: Rng): PlaceLabel[] {
       b.name = take(() => of(pick(hotels)), () => of(pick([...own.cities, ...own.people])));
       label(b.name, ringCentroid(b.outer), 60);
     } else if (b.kind === "restaurant") {
-      b.name = b.parcel < 0 ? bar() : diner();
+      b.name = b.parcel < 0 && b.zone === ZONE.rural ? bar() : diner();
       label(b.name, ringCentroid(b.outer), b.parcel < 0 ? 34 : 26);
     } else if (b.venue) {
       b.venue.name = b.venue.kind === "cafe" ? cafe() : diner();

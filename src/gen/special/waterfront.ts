@@ -51,6 +51,8 @@ export interface Marina {
   docks: Ring[];
   /** Rock breakwater sheltering the basin. */
   breakwater: Ring[];
+  /** Mediterranean cities: the quay behind the docks, where the beach stops. */
+  quay?: Ring[];
   boats: Boat[];
   berths: number;
 }
@@ -77,6 +79,8 @@ const NO_BEACH_ZONES = new Set<number>([ZONE.cbd, ZONE.industrial, ZONE.transpor
 export const MARINA_MIN_POPULATION = 15_000;
 /** Marina basin: width along the shore and reach out from it, m. */
 const BASIN_W = 190, BASIN_D = 150;
+/** Depth of the quay behind it in a Mediterranean city, m. */
+const MARINA_QUAY_M = 22;
 
 interface Seg { a: P2; b: P2; land: P2; len: number }
 
@@ -238,6 +242,15 @@ export function siteBeaches(sea: Polygon[], api: BeachSiteApi, w: number, h: num
     }
   }
   return out;
+}
+
+/** The quay of a marina: the land behind its basin, a few metres deep. */
+export function marinaQuay(m: Marina, sea: Polygon[], taken: Polygon[]): Ring[] {
+  const hull = m.breakwater.flat(), c = ringCentroid(hull), dx = c[0] - m.x, dy = c[1] - m.y, l = M.hypot(dx, dy) || 1;
+  const n: P2 = [dx / l, dy / l], u: P2 = [n[1], -n[0]], half = BASIN_W / 2 + 8;
+  const at = (s: number, t: number): P2 => [m.x + u[0] * s + n[0] * t, m.y + u[1] * s + n[1] * t];
+  const land = clip.difference([closeRing([at(-half, -MARINA_QUAY_M), at(half, -MARINA_QUAY_M), at(half, 45), at(-half, 45)])], ...sea.map((p) => p.map(closeRing)), ...taken);
+  return pieces(land, 60).filter((p) => !p.holes.length).map((p) => p.ring);
 }
 
 export interface MarinaSiteApi {

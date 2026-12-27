@@ -227,9 +227,9 @@ export const DEFAULT_EURO: EuroParams = {
   oldTown: 0.5, coreFloors: 5, greenBelt: 0.5, squares: 5, business: 0.5, mixedUse: 0.5,
   rings: 2, roundabouts: 0.6, trams: 3, bikeLanes: 0.6, pedestrian: 0.6, villages: 6, woods: 0.25,
 };
-/** What the same settings start from in a Mediterranean city: no park belt or trams, more squares. */
+/** What the same settings start from in a Mediterranean city: no park belt, trams or towers, more squares. */
 export const DEFAULT_MED_EURO: EuroParams = {
-  ...DEFAULT_EURO, greenBelt: 0, squares: 6, business: 0.4, mixedUse: 0.6, trams: 0, bikeLanes: 0.25, pedestrian: 0.7, villages: 5, woods: 0.2,
+  ...DEFAULT_EURO, greenBelt: 0, squares: 6, business: 0, mixedUse: 0.6, trams: 0, bikeLanes: 0.25, pedestrian: 0.7, villages: 5, woods: 0.2,
 };
 
 export const WATER_OPTIONS: readonly { value: WaterMode; label: string }[] = [

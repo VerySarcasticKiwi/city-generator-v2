@@ -119,6 +119,13 @@ export function nightLights(city: City): Light[] {
     out.push({ x, y, r: 0.75 * Math.sqrt(bd.footprintM2) + 12, color: scale(LED, k) });
   }
 
+  // The seafront is the brightest walk in a Mediterranean town, and its hotels and tables are open late.
+  if (city.params.med) {
+    for (const p of city.waterfront?.promenades ?? []) if (p.shore.length > 1) walk(p.shore, 15, 7, (q) => out.push({ x: q[0], y: q[1], r: 13, color: scale(LANTERN, 0.3) }));
+    for (const t of city.seafront?.terraces ?? []) { const [x, y] = centroid(t.ring); out.push({ x, y, r: 11, color: scale(LANTERN, 0.45) }); }
+    for (const bd of city.buildings) if (bd.kind === "hotel" || bd.venue) { const [x, y] = centroid(bd.outer); out.push({ x, y, r: 0.75 * Math.sqrt(bd.footprintM2) + 10, color: scale(LED, bd.venue ? 0.07 : 0.11) }); }
+  }
+
   const ap = city.transport.airport;
   if (ap && !ap.grass) {
     const [a, b] = ap.axis;

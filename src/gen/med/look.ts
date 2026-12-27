@@ -19,8 +19,8 @@ const DOME_BLUE = 0x3f77ad;
 const DECK = 0xc9bb98;
 
 /** Kinds that are painted and roofed like the houses round them. */
-const HOUSES = new Set<BuildingKind>(["house", "townhouse", "rowhouse", "tenement", "apartment", "hotel", "restaurant", "farm", "barn", "annex", "mixed"]);
-const BLOCKS_OF_FLATS = new Set<BuildingKind>(["tenement", "apartment", "hotel"]);
+const HOUSES = new Set<BuildingKind>(["house", "townhouse", "rowhouse", "tenement", "apartment", "hotel", "restaurant", "farm", "barn", "annex", "mixed", "office", "station"]);
+const BLOCKS_OF_FLATS = new Set<BuildingKind>(["tenement", "apartment", "hotel", "office"]);
 const OLD_STONE = new Set<BuildingKind>(["church", "castle", "civic", "townhall", "chapel"]);
 /** Rise of a low tiled roof over half its span. */
 const LOW_PITCH = 0.36;

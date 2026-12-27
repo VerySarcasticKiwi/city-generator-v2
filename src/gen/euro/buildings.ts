@@ -71,6 +71,8 @@ type Type = "town" | "block" | "narrow" | "estate" | "terrace" | "villa" | "towe
 function typeAt(zone: number, x: number, y: number, d: DensityField, walls: OldTown, population: number, med?: MedParams): Type {
   const small = population < ESTATES_MIN_POPULATION;
   if (med) {
+    // The middle of a village: houses wall to wall round its church.
+    if ((zone === ZONE.mixed || zone === ZONE.resLow) && d.villages?.some((v) => M.hypot(v.x - x, v.y - y) < v.radiusM)) return "narrow";
     const shore = zone === ZONE.resHigh ? shoreAt(d.resort, x, y) : SHORE.none;
     if (shore === SHORE.front) return patchAt(x + 11, y + 5, EATERY_PATCH_M) < EATERY_SHARE ? "eatery" : "hotel";
     if (shore === SHORE.hotels) return "hotel";
@@ -427,9 +429,10 @@ export function buildEuroBuildings(
       for (const ring of wings) put(ring, "tenement", u < 0.12 ? "flat" : roofFor(ring), usual + (f < 0.24 ? -1 : f < 0.78 ? 0 : 1), most);
       if (!wings.length) { const r = loose(villaRule); if (r) put(r, "house", "hip", 2, 3); }
       // Near the old town the yards have filled up too.
-      if (wings.length === 1 && u < (near ? 0.6 : 0.2)) {
+      if (wings.length === 1 && u < (near ? 0.6 : med ? 0.8 : 0.2)) {
         const { wing, shed } = yardBuildings(lot, 14, 5.5, pi % 2 === 0, u < 0.3 ? 0.5 : 0.75);
-        if (wing) put(wing, "tenement", roofFor(wing), Math.max(1, usual - 1), Math.max(1, usual - 1));
+        // (Garages and stores across the back of a yard need no wing in front of them.)
+        if (wing && (near || u < 0.2)) put(wing, "tenement", roofFor(wing), Math.max(1, usual - 1), Math.max(1, usual - 1));
         if (shed) put(shed, "annex", "flat", 1, 1);
       }
     } else if (type === "narrow") {
