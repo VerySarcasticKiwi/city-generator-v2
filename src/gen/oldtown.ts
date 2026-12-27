@@ -35,6 +35,10 @@ export interface OldTown {
   /** European small towns that never had a ring road: the street on the line of the walls is an
    * ordinary one. */
   ringless?: true;
+  /** Mediterranean cities: the town meets the sea at a quay, with no beach in front of it. */
+  quay?: true;
+  /** Mediterranean cities: the stretches of the walls that still stand. */
+  walls?: P2[][];
 }
 
 /** Old towns of 250 to 700 m radius: about 1 km across for a town of 40,000 today. */

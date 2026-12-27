@@ -36,6 +36,8 @@ const BUSINESS_SEATS = [{ arms: 3, clearM: BUSINESS_CLEAR_M, edge: 0.92, scale: 
 const SHORE_HOTELS_M = 210;
 /** No hotels or beach this near a container port, m. */
 const PORT_SHORE_M = 240;
+/** Nor this near an old town with a quay, whose streets run down to the water that far inland, m. */
+const QUAY_SHORE_M = 230, QUAY_DEPTH_M = 120;
 /** Fewest people for a business district of its own. */
 export const BUSINESS_MIN_POPULATION = 15_000;
 
@@ -213,8 +215,11 @@ export function buildEuroZoning(
   const fixed = (z: number) => z === ZONE.none || z === ZONE.rural || z === ZONE.cbd || z === ZONE.transport;
   for (let pass = 0; pass < 2; pass++) majorityFilter(zone, cols, rows, 2, fixed);
   for (let k = 0; k < n; k++) if (inOld(k)) zone[k] = before[k];
+  // Old harbour quarters: shops and houses down to the quay.
+  const byQuay = (k: number) => ot.quay === true && dOld[k] < QUAY_SHORE_M;
+  if (toShore) for (let k = 0; k < n; k++) if (byQuay(k) && toShore[k] < QUAY_DEPTH_M && (zone[k] === ZONE.resHigh || zone[k] === ZONE.resLow || zone[k] === ZONE.suburban || zone[k] === ZONE.commercial)) zone[k] = ZONE.mixed;
   // The beach, and hotels behind it.
-  if (params.med) d.resort = zoneShore(zone, t, inOutline, (k) => dArt[k] < 0.8 * cellM, params.med.resort, (x, y) => 0.5 + 0.8 * noise.noise(x / 520 + 70, y / 520 - 40), SHORE_HOTELS_M, byPort);
+  if (params.med) d.resort = zoneShore(zone, t, inOutline, (k) => dArt[k] < 0.8 * cellM, params.med.resort, (x, y) => 0.5 + 0.8 * noise.noise(x / 520 + 70, y / 520 - 40), SHORE_HOTELS_M, (k) => byPort(k) || byQuay(k));
   let urbanKm2 = 0;
   for (let k = 0; k < n; k++) if (zone[k] !== ZONE.none && zone[k] !== ZONE.rural) urbanKm2 += cellKm2;
   return { zone, urbanKm2 };

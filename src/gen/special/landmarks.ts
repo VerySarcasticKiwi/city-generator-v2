@@ -29,7 +29,7 @@ import { M } from "../dmath";
 
 export type LandmarkKind = "mall" | "stadium" | "arena" | "theatre" | "plant" | SchoolLevel | "hospital" | "fire" | "watertower" | "cemetery"
   // European cities (euro/landmarks.ts).
-  | "supermarket" | "retailpark" | "petrol" | "castle" | "civic";
+  | "supermarket" | "retailpark" | "petrol" | "castle" | "civic" | "ruins";
 /** Schools (special/schools.ts). */
 export type SchoolLevel = "elementary" | "middle" | "high";
 

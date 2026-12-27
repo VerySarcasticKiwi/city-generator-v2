@@ -290,6 +290,9 @@ export function farOut(d: DensityField, x: number, y: number): number {
   return M.hypot(dx, dy) / extentAt(d, M.atan2(dy, dx));
 }
 
+/** Share of the Mediterranean old towns by the sea with a quay before them instead of a beach. */
+const QUAY_CHANCE = 0.65;
+
 /** Largest town that may do without a ring road round its old centre. */
 const RINGLESS_MAX_POPULATION = 15_000;
 
@@ -312,22 +315,25 @@ export function planEuroOldTown(t: Terrain, d: DensityField, bounds: Bounds, par
   const rough = plan === "planned" ? 0.2 : 1;
   const wave = [2, 3, 4, 5].map((k) => ({ k, a: (rough * rng.range(0.03, 0.1)) / Math.sqrt(k - 1), p: rng.range(0, 2 * Math.PI) }));
   const stretch = plan === "long" ? rng.range(0.52, 0.66) : plan === "planned" ? rng.range(0.7, 0.95) : rng.range(0.76, 0.95);
-  const axis = bankAlong(t, c, R * 1.6) ?? rng.range(0, Math.PI);
+  const bank = bankAlong(t, c, R * 1.6), axis = bank ?? rng.range(0, Math.PI);
+  // Mediterranean towns come in more shapes, and most of those by the sea have a quay before them.
+  const med = isMed(params), quay = med && rng.next() < QUAY_CHANCE && bank !== null, clear = quay ? 26 : 40;
+  const bastions = med && plan !== "planned" && rng.next() < 0.6 ? cornered(rng) : null;
   const N = 64;
   let radii: number[] = [];
   for (let i = 0; i < N; i++) {
     const th = (i / N) * 2 * Math.PI, cx = M.cos(th), sy = M.sin(th);
     const u = Math.abs(M.cos(th - axis)), v = Math.abs(M.sin(th - axis)) / stretch;
     const round = plan === "planned" ? 0.93 * M.pow(M.pow(u, 5) + M.pow(v, 5), 0.2) : M.hypot(u, v);
-    let r = (R * Math.sqrt(stretch) * (1 + wave.reduce((s, q) => s + q.a * M.sin(q.k * th + q.p), 0))) / round;
-    // The nearest bank is as far as the town goes.
-    for (let s = 60; s < r + 40; s += 10) {
+    let r = (R * Math.sqrt(stretch) * (bastions ? bastions(th - axis) : 1 + wave.reduce((s, q) => s + q.a * M.sin(q.k * th + q.p), 0))) / round;
+    // The nearest bank is as far as the town goes; down to a quay it goes a little farther than elsewhere.
+    for (let s = 60; s < (quay ? Math.max(r + 40, 1.5 * R) : r + 40); s += 10) {
       const x = c.x + s * cx, y = c.y + s * sy;
-      if (x < 60 || y < 60 || x > bounds.widthM - 60 || y > bounds.heightM - 60 || isWater(t, x, y)) { r = Math.max(110, s - 40); break; }
+      if (x < 60 || y < 60 || x > bounds.widthM - 60 || y > bounds.heightM - 60 || isWater(t, x, y)) { r = Math.max(110, s - clear); break; }
     }
     radii.push(r);
   }
-  for (let pass = 0; pass < (plan === "planned" ? 1 : 4); pass++) radii = radii.map((r, i) => Math.min(r, (radii[(i + N - 1) % N] + 2 * r + radii[(i + 1) % N]) / 4));
+  for (let pass = 0; pass < (plan === "planned" || bastions ? 1 : 4); pass++) radii = radii.map((r, i) => Math.min(r, (radii[(i + N - 1) % N] + 2 * r + radii[(i + 1) % N]) / 4));
   const at = (r: number, i: number): P2 => [c.x + r * M.cos((i / N) * 2 * Math.PI), c.y + r * M.sin((i / N) * 2 * Math.PI)];
   const outline: Ring = radii.map(at);
   const core: Ring | undefined = beltM ? radii.map((r, i) => at(Math.max(85, r - beltM), i)) : undefined;
@@ -345,7 +351,27 @@ export function planEuroOldTown(t: Terrain, d: DensityField, bounds: Bounds, par
       square.push([c.x + r * M.cos(th), c.y + r * M.sin(th)]);
     }
   }
-  return { centre: [c.x, c.y], radiusM: R, outline, square, ...(core ? { core } : {}), ...(plan === "planned" ? { gridAxis: axis } : {}), ...(ringless ? { ringless: true as const } : {}) };
+  return { centre: [c.x, c.y], radiusM: R, outline, square, ...(core ? { core } : {}), ...(plan === "planned" ? { gridAxis: axis } : {}), ...(ringless ? { ringless: true as const } : {}), ...(quay ? { quay: true as const } : {}) };
+}
+
+/** An outline of straight walls from corner to corner: its distance from the middle in each direction, in
+ * mean radii. Some reach out to one side, as towns on a headland or up a slope do. */
+function cornered(rng: Rng): (th: number) => number {
+  const n = rng.int(4, 7), turn = rng.range(0, 2 * Math.PI), out = rng.range(0, 0.3), to = rng.range(0, 2 * Math.PI);
+  const corners = Array.from({ length: n }, (_, i): P2 => {
+    const th = turn + ((i + rng.range(-0.24, 0.24)) / n) * 2 * Math.PI, r = rng.range(0.98, 1.3) * (1 + out * M.cos(th - to));
+    return [r * M.cos(th), r * M.sin(th)];
+  });
+  return (th) => {
+    const u: P2 = [M.cos(th), M.sin(th)];
+    for (let i = 0; i < n; i++) {
+      const a = corners[i], b = corners[(i + 1) % n], ex = b[0] - a[0], ey = b[1] - a[1], det = u[0] * ey - u[1] * ex;
+      if (Math.abs(det) < 1e-9) continue;
+      const r = (a[0] * ey - a[1] * ex) / det, w = (a[0] * u[1] - a[1] * u[0]) / det;
+      if (r > 0 && w >= -1e-9 && w <= 1 + 1e-9) return Math.max(0.6, Math.min(1.5, r));
+    }
+    return 1;
+  };
 }
 
 /** Direction of the nearest bank within `reach` of a point, or null where there is no water. */

@@ -21,6 +21,8 @@ import { extentAt } from "./site";
 export const CONTAINER_PORT_MIN_POPULATION = 50_000;
 /** On the Mediterranean, where the shore is for hotels, smaller cities keep to their fishing harbour. */
 export const MED_CONTAINER_PORT_MIN_POPULATION = 80_000;
+/** Smallest town with a ferry to the islands. */
+const FERRY_MIN_POPULATION = 30_000;
 /** Longest street from a harbour to the main roads, m. */
 const ACCESS_MAX_M = 480;
 
@@ -29,12 +31,15 @@ export function buildHarbour(
   rail: RailPoint[], avoid: Ring[],
   /** Nodes that belong to the town's own roads. */
   joined: (node: number) => boolean, rng: Rng,
+  /** A Mediterranean one: longer, with docks for yachts, a light and a ferry. */
+  med = false,
 ): PortResult | null {
   const open = (x: number, y: number) => {
     if (x < 0 || y < 0 || x >= bounds.widthM || y >= bounds.heightM) return false;
     const w = t.water[Math.floor(y / t.cellM) * t.cols + Math.floor(x / t.cellM)];
     return w === WATER.sea || w === WATER.lake;
   };
+  const sea = (x: number, y: number) => open(x, y) && t.water[Math.floor(y / t.cellM) * t.cols + Math.floor(x / t.cellM)] === WATER.sea;
   /** Length of the quay, land behind it, and how far the moles reach out, m. */
   let L = 0, depth = 0, basin = 0;
   const [cx, cy] = ot.centre;
@@ -55,7 +60,8 @@ export function buildHarbour(
   }
   cands.sort((a, b) => a.score - b.score);
   // As long as the town deserves, or what the shore has room for.
-  for ([L, depth, basin] of [[Math.round(130 + 110 * Math.min(1, population / 50_000)), 70, 85], [100, 48, 60], [74, 38, 46]]) for (const f of cands) {
+  const grown = Math.min(1, population / 80_000);
+  for ([L, depth, basin] of [...(med ? [[Math.round(170 + 190 * grown), 70, Math.round(100 + 60 * grown)], [Math.round(150 + 70 * grown), 64, 95]] : []), [Math.round(130 + 110 * Math.min(1, population / 50_000)), 70, 85], [100, 48, 60], [74, 38, 46]]) for (const f of cands) {
     const at = (s: number, q: number): P2 => [f.c[0] + f.u[0] * s + f.v[0] * q, f.c[1] + f.u[1] * s + f.v[1] * q];
     if (!fits(at)) continue;
     const gate = at(0, -depth), access = street({ x: gate[0], y: gate[1] }, f);
@@ -90,16 +96,18 @@ export function buildHarbour(
   }
 
   function street(p: Pt, f: { c: P2; v: P2 }): [Pt, Pt] | null {
-    const near: { q: Pt; d: number }[] = [];
+    const near: { q: Pt; d: number; id: number }[] = [];
     g.nodes.forEach((n, id) => {
       const dd = M.hypot(n.x - p.x, n.y - p.y);
       if (dd > ACCESS_MAX_M || dd < 30 || !joined(id) || g.adj[id].some((k) => g.edges[k].cls !== "arterial" || g.edges[k].bridge)) return;
       if ((n.x - p.x) * f.v[0] + (n.y - p.y) * f.v[1] > -0.35 * dd) return;
-      near.push({ q: { x: n.x, y: n.y }, d: dd });
+      near.push({ q: { x: n.x, y: n.y }, d: dd, id });
     });
     near.sort((a, b) => a.d - b.d);
-    for (const { q } of near.slice(0, 8)) {
-      if (segmentWet(t, p, q) || insideOldTown(ot, (p.x + q.x) / 2, (p.y + q.y) / 2)) continue;
+    for (const { q, id, d: l } of near.slice(0, 8)) {
+      // (Not so close along another road that the two would be taken for one.)
+      if (med && g.adj[id].some((k) => { const e = g.edges[k], v = g.nodes[e.a === id ? e.b : e.a]; return ((v.x - q.x) * (p.x - q.x) + (v.y - q.y) * (p.y - q.y)) / (l * (M.hypot(v.x - q.x, v.y - q.y) || 1)) > 0.92; })) continue;
+      if (segmentWet(t, p, q) || (med ? [0.15, 0.3, 0.5, 0.7, 0.85, 0.95] : [0.5]).some((f) => insideOldTown(ot, p.x + f * (q.x - p.x), p.y + f * (q.y - p.y)))) continue;
       if (rail.some((_, k) => k + 1 < rail.length && segIntersect(p, q, rail[k], rail[k + 1]))) continue;
       return [p, q];
     }
@@ -124,23 +132,37 @@ export function buildHarbour(
       const p = at(s, q);
       if (open(p[0], p[1])) boats.push({ x: p[0], y: p[1], heading: along, lengthM, beamM: lengthM * 0.32, sail });
     };
-    for (let s = -h + 34; s < h - 34; s += rng.range(15, 21)) if (rng.next() < 0.75) moor(s, 9.5, heading(rng.next() < 0.5 ? 1 : -1, 0), rng.range(10, 14), rng.next() < 0.2);
+    // Docks for yachts and sailing boats on the side away from the slipway, for fishing boats the quay.
+    const docks: Ring[] = [], yachts = med && L >= 140 ? Math.max(1, Math.floor((0.6 * L - 30) / 40)) : 0, upTo = yachts ? 48 + 40 * (yachts - 1) + 16 : 0;
+    for (let k = 0; k < yachts; k++) {
+      const s = -side * (h - 38 - 40 * k), end = basin - 30;
+      docks.push(rect(...span(s - 1.2, s + 1.2), 4, end));
+      for (let q = 14; q < end; q += rng.range(4.4, 5.4)) for (const way of [-1, 1]) if (rng.next() < 0.84) {
+        const len = rng.range(8, 13.5);
+        moor(s + way * (len / 2 + 1.8), q, heading(-way, 0), len, rng.next() < 0.6);
+      }
+    }
+    for (let s = -h + 34; s < h - 34; s += rng.range(15, 21)) if (!(-side * s > h - upTo) && rng.next() < 0.75) moor(s, 9.5, heading(rng.next() < 0.5 ? 1 : -1, 0), rng.range(10, 14), rng.next() < 0.2);
     for (const e of [h - 6, -h + 6]) for (let q = 24; q < basin - 14; q += rng.range(6, 8)) if (rng.next() < 0.7) {
       const len = rng.range(7, 10);
       moor(e - Math.sign(e) * (len / 2 + 1), q, heading(Math.sign(e), 0), len, rng.next() < 0.55);
     }
     const sheds: Ring[] = [];
-    const n = L > 180 ? 3 : L > 90 ? 2 : 1;
+    const n = med && L > 180 ? Math.round(L / 58) : L > 180 ? 3 : L > 90 ? 2 : 1;
     for (let k = 0; k < n; k++) {
       const s = n > 1 ? -h + 20 + ((L - 40) * (k + 0.5)) / n : -side * 0.25 * L, w = rng.range(20, 30) / 2, q0 = -depth + rng.range(6, 9);
       const r = rect(s - w, s + w, q0, q0 + 13);
       // Clear of the way in from the gate.
       if (Math.abs(s) - w > 6 && r.every(([x, y]) => !isWater(t, x, y))) sheds.push(r);
     }
+    // A light at the end of the mole, and the ferry on its outer side.
+    const tip = -side * (h - 0.55 * L), light = at(tip - side * 3, basin - 3), ship = Math.min(0.5 * L, 105), berth = [0, 0.25, 0.5, 0.75, 1].map((f) => at(-side * h + side * (4 + f * ship), basin + 14));
+    const ferry = med && population >= FERRY_MIN_POPULATION && berth.every((p) => sea(p[0], p[1])) && berth.every((_, i) => { const p = at(-side * h + side * (4 + (i / 4) * ship), basin + 60); return sea(p[0], p[1]); })
+      ? { x: berth[2][0], y: berth[2][1], heading: heading(side, 0), lengthM: ship, beamM: 0.17 * ship, sail: false } : undefined;
     return {
       port: {
         site: rect(-h, h, -depth, 0), wharf: rect(-h, h, -13, 5), piers, craneRails: [], cranes: [], stacks: [], sheds,
-        quay: [at(-h, 5), at(h, 5)], harbour: { boats, slipway: rect(slip[0], slip[1], -16, 13) },
+        quay: [at(-h, 5), at(h, 5)], harbour: { boats, slipway: rect(slip[0], slip[1], -16, 13), ...(med ? { docks, light, ...(ferry ? { ferry } : {}) } : {}) },
       },
       cut: new Set(), access,
     };

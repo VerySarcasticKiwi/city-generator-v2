@@ -65,7 +65,11 @@ export interface Port {
   /** Quay line (the berth face) from end to end. */
   quay: [P2, P2];
   /** A small harbour (European style) instead of a terminal: its boats, and the slipway. */
-  harbour?: { boats: Boat[]; slipway: Ring };
+  harbour?: {
+    boats: Boat[]; slipway: Ring;
+    /** Mediterranean harbours: floating docks, the light at the end of the mole, and the ferry. */
+    docks?: Ring[]; light?: P2; ferry?: Boat;
+  };
 }
 
 export interface PortResult {

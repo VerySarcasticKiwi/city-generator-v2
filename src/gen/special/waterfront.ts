@@ -58,6 +58,8 @@ export interface Marina {
 export interface Waterfront {
   promenades: Promenade[];
   beaches: Beach[];
+  /** Rocky shores (Mediterranean cities). */
+  rocks?: Beach[];
   marina: Marina | null;
 }
 
@@ -68,7 +70,7 @@ const PROMENADE_MIN_RUN_M = 150;
 const PROMENADE_ZONES = new Set<number>([ZONE.cbd, ZONE.mixed]);
 /** Beach width from the waterline varies between these, m. */
 const BEACH_MIN_M = 16, BEACH_MAX_M = 38;
-const BEACH_MIN_AREA_M2 = 2_500;
+const BEACH_MIN_AREA_M2 = 2_500, ROCKS_MIN_AREA_M2 = 500;
 /** No beach on built-up, industrial or port land. */
 const NO_BEACH_ZONES = new Set<number>([ZONE.cbd, ZONE.industrial, ZONE.transport, ZONE.campus]);
 /** Towns of this size or more on a coast or lake get a marina. */
@@ -187,9 +189,13 @@ export interface BeachSiteApi {
   taken: Polygon[];
   /** Width of the beach where something else than chance sets it, given a point 20 m inland. */
   widthAt?: (x: number, y: number) => number | undefined;
+  /** Which stretches to take, given a point on the shore, where sand and rock share it; `rock` takes
+   * bluffs as well. */
+  only?: (x: number, y: number) => boolean;
+  rock?: true;
 }
 
-/** Sandy beaches along sea and lake shores outside the built-up area, on gentle ground. */
+/** Sandy beaches (or rocky shores) along sea and lake shores outside the built-up area, on gentle ground. */
 export function siteBeaches(sea: Polygon[], api: BeachSiteApi, w: number, h: number, rng: Rng): Beach[] {
   const noise = new Noise2D(rng);
   const width = (s: Seg) => {
@@ -204,7 +210,8 @@ export function siteBeaches(sea: Polygon[], api: BeachSiteApi, w: number, h: num
         const p = along(s, 18);
         if (NO_BEACH_ZONES.has(api.zoneAt(p[0], p[1]))) return false;
         // Gentle ground only: no beach under a bluff.
-        return Math.abs(api.heightAt(...along(s, 34)) - api.heightAt(...along(s, 4))) < 4;
+        const gentle = Math.abs(api.heightAt(...along(s, 34)) - api.heightAt(...along(s, 4))) < 4;
+        return api.only ? (gentle && api.only(...along(s, 0))) !== (api.rock ?? false) : gentle;
       };
       for (const run of runsWhere(segs, ok)) {
         if (run.reduce((t, s) => t + s.len, 0) < 80) continue;
@@ -217,7 +224,7 @@ export function siteBeaches(sea: Polygon[], api: BeachSiteApi, w: number, h: num
         } catch {
           continue;
         }
-        for (const p of pieces(sand, BEACH_MIN_AREA_M2)) {
+        for (const p of pieces(sand, api.rock ? ROCKS_MIN_AREA_M2 : BEACH_MIN_AREA_M2)) {
           // Waterline length: the run's edges whose middle lies on this piece's boundary.
           let lengthM = 0;
           for (const s of run) {

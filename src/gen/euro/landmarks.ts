@@ -17,6 +17,7 @@ import { allows } from "../../params";
 import { insideWithMargin } from "../buildings";
 import { distToRing, ringArea, ringCentroid, type P2, type Ring } from "../geom";
 import { ZONE } from "../zoning";
+import { layOutFort, publicBuilding } from "../med/heritage";
 import { M } from "../dmath";
 import { fits, frame, MALL_MIN_POPULATION, type Plan, type SiteApi } from "../special/landmarks";
 import { catchments } from "../special/schools";
@@ -53,19 +54,21 @@ const MALL_REACH_M = 650;
 const PEOPLE_PER_PUBLIC_BUILDING = 2_600, PUBLIC_MIN_M2 = 1_010, PUBLIC_APART_M = 125;
 /** Smallest town that may have a castle, and how many of them do. */
 const CASTLE_MIN_POPULATION = 5_000, CASTLE_CHANCE = 0.35;
+/** Mediterranean cities: more castles, every other one a fortress, and fewer but more varied public buildings. */
+const MED_CASTLE_CHANCE = 0.62, MED_FORT_CHANCE = 0.32, MED_PEOPLE_PER_PUBLIC_BUILDING = 5_000;
 
 const away = (p: P2, q: P2) => M.hypot(p[0] - q[0], p[1] - q[1]);
 
 /** The castle first: it is the oldest. Then the shopping centre, which needs the best block. */
 export function siteCastleAndMall(api: SiteApi, params: CityParams, s: EuroSites, rng: Rng): void {
   const chance = rng.next();
-  if (params.population >= CASTLE_MIN_POPULATION && chance < CASTLE_CHANCE) siteCastle(api, params, s);
+  if (params.population >= CASTLE_MIN_POPULATION && chance < (params.med ? MED_CASTLE_CHANCE : CASTLE_CHANCE)) siteCastle(api, params, s, params.med !== undefined && chance < MED_FORT_CHANCE);
   if (params.population >= MALL_MIN_POPULATION && allows(params, "mall")) siteMall(api, params, s);
 }
 
 /** Public buildings, once the hospital, schools and theatre have theirs. */
 function sitePublicBuildings(api: SiteApi, params: CityParams, s: EuroSites): void {
-  const { ot } = s, most = Math.min(30, Math.round(params.population / PEOPLE_PER_PUBLIC_BUILDING));
+  const { ot } = s, most = Math.min(30, Math.round(params.population / (params.med ? MED_PEOPLE_PER_PUBLIC_BUILDING : PEOPLE_PER_PUBLIC_BUILDING)));
   if (params.population < CASTLE_MIN_POPULATION) return;
   const floors = Math.min(3, params.euro!.coreFloors, params.maxFloors), placed: P2[] = [];
   const cands = api.blocksFor(1_700, 7_000, new Set([ZONE.mixed, ZONE.cbd, ZONE.resHigh]), 0.7, true)
@@ -79,9 +82,10 @@ function sitePublicBuildings(api: SiteApi, params: CityParams, s: EuroSites): vo
     if (placed.some((q) => away(q, c) < PUBLIC_APART_M)) continue;
     const spot = largestIn(b, 74, 34, PUBLIC_MIN_M2, 4);
     if (!spot) continue;
+    const own = params.med ? publicBuilding(spot.L, spot.w, spot.d, floors, (b.id * 0.754878 + params.seed * 0.000137) % 1) : null;
     api.claim(b, {
-      kind: "civic", zone: api.zoneOf(b), dir: spot.u, parking: [], label: ringCentroid(spot.ring), ground: [{ ring: ccw(b.outer), kind: "plaza" }],
-      parts: [{ ring: spot.ring, heightM: 4.4 * floors + 1, floors, kind: "civic", roof: "hip" }],
+      kind: "civic", zone: api.zoneOf(b), dir: spot.u, parking: [], label: ringCentroid(spot.ring), ground: [{ ring: ccw(b.outer), kind: "plaza" }, ...(own?.yard ? [{ ring: own.yard, kind: "lawn" as const }] : [])],
+      parts: own?.parts ?? [{ ring: spot.ring, heightM: 4.4 * floors + 1, floors, kind: "civic", roof: "hip" }],
     });
     placed.push(c);
   }
@@ -98,7 +102,7 @@ export function siteShops(api: SiteApi, parcels: Parcel[], params: CityParams, s
 
 /* ---------------- Castle ---------------- */
 
-function siteCastle(api: SiteApi, params: CityParams, s: EuroSites): void {
+function siteCastle(api: SiteApi, params: CityParams, s: EuroSites, fort: boolean): void {
   const { ot } = s, floors = Math.min(3, params.euro!.coreFloors, params.maxFloors);
   const cands = api.blocksFor(2_600, 11_000, new Set([...HOMES, ZONE.cbd, ZONE.park]), 0.6, true)
     .map((b) => { const c = ringCentroid(b.outer); return { b, c, d: away(c, ot.centre) }; })
@@ -107,7 +111,7 @@ function siteCastle(api: SiteApi, params: CityParams, s: EuroSites): void {
     .map((q) => ({ ...q, score: s.heightAt(q.c) - 0.01 * q.d }))
     .sort((a, b) => b.score - a.score || a.b.id - b.b.id);
   for (const { b } of cands.slice(0, 25)) {
-    const plan = layOutCastle(b, floors, api.zoneOf(b));
+    const plan = fort ? layOutFort(b, api.zoneOf(b)) : layOutCastle(b, floors, api.zoneOf(b));
     if (plan) { api.claim(b, plan); return; }
   }
 }

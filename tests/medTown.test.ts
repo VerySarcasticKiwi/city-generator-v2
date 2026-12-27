@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { defaultsFor, normalizeParams } from "../src/params";
 import { generateCity } from "../src/gen/pipeline";
+import { pointInRing } from "../src/gen/buildings";
 import { ringCentroid, type P2 } from "../src/gen/geom";
 import { cellIndex } from "../src/gen/roads/field";
 import { WATER } from "../src/gen/terrain";
@@ -102,8 +103,57 @@ describe("The sea", () => {
     for (const p of port.site) expect(shoreAt(coast.density.resort, p[0], p[1])).not.toBe(SHORE.beach);
   });
 
-  it("has only a small harbour in a smaller city", () => {
-    const town = make({ seed: 501095241, population: 30_000, areaKm2: 17, water: "coast" });
-    expect(town.transport.port?.harbour).toBeTruthy();
+  const town = make({ seed: 501095241, population: 30_000, areaKm2: 17, water: "coast" });
+
+  it("has only a small harbour in a smaller city, with docks, a light and a ferry", () => {
+    const h = town.transport.port!.harbour!;
+    expect(h.docks!.length).toBeGreaterThan(0);
+    expect(h.boats.length).toBeGreaterThan(30);
+    expect(town.transport.port!.piers.some((r) => pointInRing(h.light!, r))).toBe(true);
+    if (h.ferry) expect(town.terrain.water[cellIndex(town.terrain, h.ferry.x, h.ferry.y)]).toBe(WATER.sea);
+  });
+
+  it("has rocks between its beaches", () => {
+    for (const c of [town, coast]) {
+      const long = (a: { lengthM: number }[]) => a.reduce((s, b) => s + b.lengthM, 0), { beaches, rocks } = c.waterfront!;
+      expect(long(rocks!)).toBeGreaterThan(300);
+      expect(long(beaches)).toBeGreaterThan(300);
+      for (const u of c.seafront!.sunbeds) expect(rocks!.some((r) => pointInRing([u.x, u.y], r.ring))).toBe(false);
+    }
+  });
+
+  it("comes up to the quay of the old town, with no beach between them", () => {
+    const quays = [town, coast].filter((c) => c.oldTown!.quay);
+    expect(quays.length).toBeGreaterThan(0);
+    for (const c of quays) for (const [x, y] of c.oldTown!.outline) for (const [a, b] of [[40, 0], [-40, 0], [0, 40], [0, -40]]) expect(shoreAt(c.density.resort, x + a, y + b)).not.toBe(SHORE.beach);
+  });
+});
+
+describe("What is left of the past", () => {
+  const cities = [make({ seed: 501095241, population: 20_000, areaKm2: 12, water: "none" }), make({ seed: 2302485682, population: 20_000, areaKm2: 12, water: "none" }), inland, coast];
+
+  it("is walls round some old towns, clear of streets and houses", () => {
+    const walled = cities.filter((c) => c.buildings.some((b) => b.kind === "wall"));
+    expect(walled.length).toBeGreaterThan(0);
+    for (const c of walled) {
+      const walls = c.buildings.filter((b) => b.kind === "wall"), houses = c.buildings.filter((b) => b.kind !== "wall");
+      for (const w of walls) {
+        const at = ringCentroid(w.outer);
+        for (const p of w.outer) expect(houses.some((h) => gap(ringCentroid(h.outer), at) < 80 && pointInRing(p, h.outer))).toBe(false);
+      }
+    }
+  });
+
+  it("is a castle or ruins in some", () => {
+    expect(cities.some((c) => c.landmarks.some((l) => l.kind === "ruins" || l.kind === "castle"))).toBe(true);
+  });
+
+  it("stands among public buildings of more than one shape", () => {
+    for (const c of [inland, coast]) {
+      const own = c.landmarks.filter((l) => l.kind === "civic").map((l) => c.buildings.filter((b) => b.parcel === l.parcel).length);
+      expect(own.length).toBeGreaterThan(2);
+      expect(own.length).toBeLessThan(c.params.population / 4_000);
+      expect(new Set(own).size).toBeGreaterThan(1);
+    }
   });
 });

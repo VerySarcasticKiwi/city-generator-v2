@@ -3,13 +3,15 @@
  * sailing boats), so they read from above in 2D and stand up in 2.5D. */
 
 import * as THREE from "three";
-import type { Boat, Waterfront } from "../gen/special/waterfront";
-import type { P2, Ring } from "../gen/geom";
+import { pointInRing } from "../gen/buildings";
+import type { Beach, Boat, Waterfront } from "../gen/special/waterfront";
+import { boundsOf, type P2, type Ring } from "../gen/geom";
 
 const C = {
   promenade: 0xd8d0c0,
   railing: 0x5b5f66,
   sand: 0xeedfb0,
+  rock: 0xb8ad99,
   wetSand: 0xd9c48e,
   breakwater: 0x8f8b84,
   dock: 0xb99c73,
@@ -29,6 +31,7 @@ export function buildWaterfrontLayer(wf: Waterfront | undefined): THREE.Group {
   if (wf.beaches.length) {
     group.add(mesh(polys(wf.beaches.map((b) => [b.ring, ...b.holes]), Z.beach), C.sand));
   }
+  if (wf.rocks?.length) group.add(mesh(polys(wf.rocks.map((b) => [b.ring, ...b.holes]), Z.beach), C.rock));
   if (wf.promenades.length) {
     group.add(mesh(polys(wf.promenades.map((p) => [p.ring]), Z.promenade), C.promenade));
     const rail: number[] = [];
@@ -42,6 +45,31 @@ export function buildWaterfrontLayer(wf: Waterfront | undefined): THREE.Group {
     group.add(boats(m.boats));
   }
   return group;
+}
+
+/** Boulders on a rocky shore, the bigger the nearer the middle of a jittered 5 m grid cell they lie. */
+export function boulders(rocks: Beach[], at: (x: number, y: number) => number): THREE.InstancedMesh | null {
+  const CELL = 5.2, SHADES = [0xa79c88, 0x978d7b, 0xbdb39f, 0x8b8272];
+  const list: { x: number; y: number; r: number; u: number }[] = [];
+  const hash = (i: number, j: number, k: number) => { let h = Math.imul(i, 374761393) ^ Math.imul(j, 668265263) ^ Math.imul(k, 1274126177); h = Math.imul(h ^ (h >>> 13), 1103515245); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+  for (const b of rocks) {
+    const [x0, y0, x1, y1] = boundsOf(b.ring);
+    for (let j = Math.floor(y0 / CELL); j * CELL < y1; j++) for (let i = Math.floor(x0 / CELL); i * CELL < x1; i++) {
+      const u = hash(i, j, 1), x = (i + 0.15 + 0.7 * hash(i, j, 2)) * CELL, y = (j + 0.15 + 0.7 * hash(i, j, 3)) * CELL;
+      if (u < 0.24 || !pointInRing([x, y], b.ring) || b.holes.some((h) => pointInRing([x, y], h))) continue;
+      list.push({ x, y, r: 0.9 + 2.3 * u * u, u: hash(i, j, 4) });
+    }
+  }
+  if (!list.length) return null;
+  const im = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshLambertMaterial(), list.length);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), z = new THREE.Vector3(0, 0, 1), c = new THREE.Color();
+  list.forEach((s, k) => {
+    m.compose(new THREE.Vector3(s.x, s.y, at(s.x, s.y) + 0.12 * s.r), q.setFromAxisAngle(z, 6.28 * s.u), new THREE.Vector3(s.r, s.r * (0.65 + 0.3 * s.u), s.r * 0.6));
+    im.setMatrixAt(k, m);
+    im.setColorAt(k, c.setHex(SHADES[Math.floor(s.u * 4) % 4], THREE.SRGBColorSpace));
+  });
+  im.castShadow = im.receiveShadow = true;
+  return im;
 }
 
 /** Hull outline in boat coordinates (bow towards +x), unit length and beam. */

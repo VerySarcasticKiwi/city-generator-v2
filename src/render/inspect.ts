@@ -37,7 +37,7 @@ const M2_PER_JOB: Partial<Record<string, number>> = { office: 25, townhall: 30, 
 
 export const BUILDING_LABEL: Record<BuildingKind, string> = {
   house: "House", apartment: "Apartment building", office: "Office building", mixed: "Shops with homes above",
-  retail: "Shop", industrial: "Industrial building", farm: "Farmhouse", barn: "Barn", townhouse: "Town house", tenement: "Town block house", rowhouse: "Terraced house", townhall: "Town hall", annex: "Yard building", hotel: "Hotel", restaurant: "Restaurant", castle: "Castle", civic: "Public building", church: "Church",
+  retail: "Shop", industrial: "Industrial building", farm: "Farmhouse", barn: "Barn", townhouse: "Town house", tenement: "Town block house", rowhouse: "Terraced house", townhall: "Town hall", annex: "Yard building", hotel: "Hotel", restaurant: "Restaurant", castle: "Castle", civic: "Public building", wall: "Old town wall", ruin: "Roman ruins", church: "Church",
   mall: "Shopping mall", garage: "Parking garage", stadium: "Stadium", arena: "Arena", theatre: "Performing arts center",
   college: "University building", dorm: "Residence hall", school: "School", hospital: "Hospital", fire: "Fire station",
   watertower: "Water tower", chapel: "Cemetery chapel", clubhouse: "Golf clubhouse", plant: "Power plant",
@@ -67,7 +67,7 @@ export const LANDMARK_LABEL: Record<LandmarkKind, string> = {
   mall: "Shopping mall", stadium: "Stadium", arena: "Arena", theatre: "Performing arts center", plant: "Power plant",
   elementary: "Elementary school", middle: "Middle school", high: "High school", hospital: "Hospital",
   fire: "Fire station", watertower: "Water tower", cemetery: "Cemetery",
-  supermarket: "Supermarket", retailpark: "Retail park", petrol: "Petrol station", castle: "Castle", civic: "Public building",
+  supermarket: "Supermarket", retailpark: "Retail park", petrol: "Petrol station", castle: "Castle", civic: "Public building", ruins: "Roman ruins",
 };
 
 const ROOF_LABEL = { flat: "Flat", gable: "Pitched (gable)", hip: "Pitched (hip)", sawtooth: "Sawtooth", terrace: "Roof terrace", dome: "Dome" } as const;
@@ -227,7 +227,7 @@ export class Inspector {
     }
     if (t.port && pointInRing(p, t.port.site)) {
       const h = t.port.harbour, kind = h ? "Harbour" : "Port";
-      return { kind: "landmark", title: this.placeIn(t.port.site) ?? kind, subtitle: kind, rows: [["Site", area(Math.abs(ringArea(t.port.site)))], ...(h ? [["Boats", String(h.boats.length)] as [string, string]] : [])], outline: { ring: t.port.site, z: 0.6 } };
+      return { kind: "landmark", title: this.placeIn(t.port.site) ?? kind, subtitle: kind, rows: [["Site", area(Math.abs(ringArea(t.port.site)))], ...(h ? ([["Boats", String(h.boats.length)], ...(h.ferry ? [["Ferry", metres(h.ferry.lengthM)]] : [])] as [string, string][]) : [])], outline: { ring: t.port.site, z: 0.6 } };
     }
     const wf = c.waterfront, wn = c.names.waterfront;
     if (wf?.marina) {
@@ -248,6 +248,10 @@ export class Inspector {
       if (!pointInRing(p, b.ring) || b.holes.some((h) => pointInRing(p, h))) continue;
       const name = wn?.beaches[i];
       return { kind: "park", title: name ?? "Beach", subtitle: name ? "Beach" : undefined, rows: [["Shoreline", length(b.lengthM)], ["Sand", area(b.areaM2)], ...umbrellas(c, b.ring)], outline: { ring: b.ring, z: 0.6 } };
+    }
+    for (const r of wf?.rocks ?? []) {
+      if (!pointInRing(p, r.ring) || r.holes.some((h) => pointInRing(p, h))) continue;
+      return { kind: "park", title: "Rocky shore", rows: [["Shoreline", length(r.lengthM)], ["Area", area(r.areaM2)]], outline: { ring: r.ring, z: 0.6 } };
     }
     // Parks: a park lot, named after the label nearest to it.
     for (const lot of c.parcels) {

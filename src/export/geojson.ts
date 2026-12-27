@@ -74,6 +74,7 @@ export function cityGeoJSON(city: City): string {
     add("transport", polygon(a.runway), { kind: "runway", length_m: Math.round(a.lengthM), width_m: a.widthM, ...(a.grass ? { surface: "grass" } : {}) });
   }
   if (city.transport.port) add("transport", polygon(city.transport.port.site), { kind: city.transport.port.harbour ? "harbour" : "port" });
+  for (const r of city.transport.port?.harbour?.docks ?? []) add("waterfront", polygon(r), { kind: "dock" });
   for (const l of city.landmarks ?? []) add("landmark", polygon(l.site), { kind: l.kind });
   if (city.golf) {
     add("landmark", polygon(city.golf.site), { kind: "golf", holes: city.golf.holes.length });
@@ -81,6 +82,7 @@ export function cityGeoJSON(city: City): string {
   }
   const wf = city.waterfront;
   for (const b of wf?.beaches ?? []) add("waterfront", polygon(b.ring, b.holes), { kind: "beach", area_m2: Math.round(b.areaM2) });
+  for (const b of wf?.rocks ?? []) add("waterfront", polygon(b.ring, b.holes), { kind: "rocky shore", area_m2: Math.round(b.areaM2) });
   for (const p of wf?.promenades ?? []) add("waterfront", polygon(p.ring), { kind: "promenade" });
   for (const r of wf?.marina?.docks ?? []) add("waterfront", polygon(r), { kind: "dock" });
   for (const r of wf?.marina?.breakwater ?? []) add("waterfront", polygon(r), { kind: "breakwater" });
