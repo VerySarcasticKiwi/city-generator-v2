@@ -289,7 +289,7 @@ export class MapView {
     this.lotLines = lots.lines;
     this.cityGroup.add(lots.group);
     this.cityGroup.add(buildInfieldLayer((city.interchanges ?? []).flatMap((ic) => ic.infields)));
-    this.cityGroup.add(buildLandmarkGround(city.landmarks ?? []));
+    this.cityGroup.add(buildLandmarkGround(city.landmarks ?? [], !!city.params.med));
     this.cityGroup.add(buildCampusGround(city.campus ?? null));
     this.cityGroup.add(buildGolfGround(city.golf ?? null));
     this.upright2d = [buildGraveStones(city.landmarks ?? []), buildPlaygroundKit(city.parks), buildGolfPins(city.golf ?? null)];
@@ -1043,8 +1043,16 @@ function euroTint(p: { zone: number }): number | undefined {
 
 const HOTEL_LAWN = 0xbccf8c;
 
+/** Clay tiles, stone slabs, kitchen gardens. */
+const YARDS = [0xd4b093, 0xcfa98c, 0xc9c5b8, 0xc3cb96, 0xb9c48c, 0xccd0a0];
+
 /** The same in the south: paved yards and dry gardens. */
-function southernTint(p: { zone: number }): number | undefined {
+function southernTint(p: { zone: number; outer: P2[] }): number | undefined {
+  // Every yard to its owner's taste: tiled, planted or bare.
+  if (p.zone === ZONE.resHigh || p.zone === ZONE.resLow || p.zone === ZONE.mixed) {
+    const u = (Math.imul(Math.round(p.outer[0][0] * 7) + 13, 0x9e3779b1) ^ Math.imul(Math.round(p.outer[0][1] * 7) + 71, 0x85ebca6b)) >>> 7;
+    if (u % 100 < 42) return YARDS[u % YARDS.length];
+  }
   return p.zone === ZONE.resHigh ? 0xd9d2b4 : p.zone === ZONE.resLow ? 0xdad3b3 : p.zone === ZONE.suburban ? 0xd3d0a4 : p.zone === ZONE.mixed ? 0xdfd3bb : p.zone === ZONE.park ? 0xbcca8d : p.zone === ZONE.rural ? 0xd6cfa2 : undefined;
 }
 

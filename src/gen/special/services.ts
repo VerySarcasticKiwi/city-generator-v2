@@ -128,8 +128,7 @@ function layOutHospital(b: Block, zone: number, floors: number, maxFloors: numbe
 /** Fire stations, added one at a time at the built lot farthest from every station so far
  * (starting downtown), until every lot is within reach and there is one per 15,000 people.
  * `place` builds a station near a point and says where it ended up (null if it could not). */
-export function fireStations(built: P2[], centre: P2, population: number, place: (p: P2) => P2 | null, reach = FIRE_REACH_M): P2[] {
-  const want = Math.max(1, Math.round(population / PEOPLE_PER_FIRE_STATION));
+export function fireStations(built: P2[], centre: P2, population: number, place: (p: P2) => P2 | null, reach = FIRE_REACH_M, want = Math.max(1, Math.round(population / PEOPLE_PER_FIRE_STATION))): P2[] {
   const out: P2[] = [];
   const d = built.map(() => Infinity);
   const add = (q: P2) => {
@@ -268,7 +267,11 @@ export function siteServices(api: SiteApi, parcels: Parcel[], params: CityParams
     }
     return null;
   };
-  if (allows(params, "fireStations")) fireStations(built, ctx.centre, params.population, place);
+  if (allows(params, "fireStations")) {
+    // One serves a whole Mediterranean city, two the largest.
+    if (params.med) fireStations(built, ctx.centre, params.population, place, Infinity, params.population >= 70_000 ? 2 : 1);
+    else fireStations(built, ctx.centre, params.population, place);
+  }
 
   // Water towers: the highest home lots, spread apart.
   if (params.population >= WATER_TOWER_MIN_POPULATION && allows(params, "waterTowers")) {

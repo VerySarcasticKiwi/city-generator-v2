@@ -242,6 +242,7 @@ export function auditCity(c: City): Finding[] {
     const boxes = (c.fields ?? []).map((f) => ({ f, x0: Math.min(...f.rings[0].map((p) => p[0])), x1: Math.max(...f.rings[0].map((p) => p[0])), y0: Math.min(...f.rings[0].map((p) => p[1])), y1: Math.max(...f.rings[0].map((p) => p[1])) }));
     let under = 0, first: Pt | null = null;
     for (const b of c.buildings) {
+      if (b.kind === "greenhouse") continue;
       const [x, y] = [b.outer.reduce((s, p) => s + p[0], 0) / b.outer.length, b.outer.reduce((s, p) => s + p[1], 0) / b.outer.length];
       if (boxes.some((q) => x > q.x0 && x < q.x1 && y > q.y0 && y < q.y1 && pointInRing([x, y], q.f.rings[0]) && !q.f.rings.slice(1).some((h) => pointInRing([x, y], h)))) { under++; first ??= [x, y]; }
     }

@@ -278,3 +278,14 @@ export function dressSeafront(walks: Promenade[], beaches: Beach[], built: (x: n
   const clear = (u: Sunbed) => !bars.some((b) => Math.abs(b.outer[0][0] - u.x) < 30 && Math.abs(b.outer[0][1] - u.y) < 30 && (pointInRing([u.x, u.y], b.outer) || nearerThan([u.x, u.y], b.outer, 1.2)));
   return { sunbeds: sunbeds.filter(clear), terraces, bars };
 }
+
+/** Tables on a deck of four corners, a pair of rows along its longer side. */
+export function tablesOn(deck: Ring): P2[] {
+  const [a, b, , d] = deck, l = M.hypot(b[0] - a[0], b[1] - a[1]) || 1, m = M.hypot(d[0] - a[0], d[1] - a[1]) || 1, out: P2[] = [];
+  const nx = Math.floor((l - 1) / 2.7), ny = Math.floor((m - 1) / 2.6);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const s = (i + 0.5) / nx, t = (j + 0.5) / ny;
+    out.push([a[0] + (b[0] - a[0]) * s + (d[0] - a[0]) * t, a[1] + (b[1] - a[1]) * s + (d[1] - a[1]) * t]);
+  }
+  return out;
+}

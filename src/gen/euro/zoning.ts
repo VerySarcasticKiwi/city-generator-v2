@@ -38,6 +38,8 @@ const SHORE_HOTELS_M = 210;
 const PORT_SHORE_M = 240;
 /** Nor this near an old town with a quay, whose streets run down to the water that far inland, m. */
 const QUAY_SHORE_M = 230, QUAY_DEPTH_M = 120;
+/** How far a view of the sea raises the value of land, m. */
+const SEA_VIEW_M = 600;
 /** Fewest people for a business district of its own. */
 export const BUSINESS_MIN_POPULATION = 15_000;
 
@@ -149,7 +151,7 @@ export function buildEuroZoning(
   const outside = (d.villages ?? []).map((v) => ({ ...v, core: 70 }));
   for (let k = 0; k < n; k++) if (free(k)) for (const v of outside) {
     const r = M.hypot(X(k) - v.x, Y(k) - v.y);
-    if (r < v.radiusM + 60) { zone[k] = r < v.core ? ZONE.mixed : r < 0.42 * v.radiusM ? ZONE.resLow : ZONE.suburban; break; }
+    if (r < v.radiusM + 60) { zone[k] = r < v.core ? ZONE.mixed : r < (params.med ? 0.72 : 0.42) * v.radiusM ? ZONE.resLow : ZONE.suburban; break; }
   }
   const parkScore = boxBlur(sample((k, x, y) =>
     8 * slope[k] + (params.med ? 0.5 : 1.3) * M.exp(-toWater[k] / 90) + 1.6 * Math.max(0, noise.fbm(x / 420 + 50, y / 420 - 30, 3)) - 3 * village[k] - 9 * byShore(k)), cols, rows, Math.max(1, Math.round(50 / cellM)));
@@ -220,6 +222,8 @@ export function buildEuroZoning(
   if (toShore) for (let k = 0; k < n; k++) if (byQuay(k) && toShore[k] < QUAY_DEPTH_M && (zone[k] === ZONE.resHigh || zone[k] === ZONE.resLow || zone[k] === ZONE.suburban || zone[k] === ZONE.commercial)) zone[k] = ZONE.mixed;
   // The beach, and hotels behind it.
   if (params.med) d.resort = zoneShore(zone, t, inOutline, (k) => dArt[k] < 0.8 * cellM, params.med.resort, (x, y) => 0.5 + 0.8 * noise.noise(x / 520 + 70, y / 520 - 40), SHORE_HOTELS_M, (k) => byPort(k) || byQuay(k));
+  // By the sea land is worth more, the nearer the more.
+  if (toShore && d.resort) for (let k = 0; k < n; k++) if (toShore[k] < SEA_VIEW_M && zone[k] !== ZONE.none && zone[k] !== ZONE.industrial && (zone[k] !== ZONE.rural || d.resort.on[k])) d.landValue[k] = Math.min(1, d.landValue[k] + 0.42 * M.exp(-toShore[k] / 170));
   let urbanKm2 = 0;
   for (let k = 0; k < n; k++) if (zone[k] !== ZONE.none && zone[k] !== ZONE.rural) urbanKm2 += cellKm2;
   return { zone, urbanKm2 };

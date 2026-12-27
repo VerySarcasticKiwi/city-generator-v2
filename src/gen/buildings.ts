@@ -28,7 +28,7 @@ export type BuildingKind =
   // workshops and stables in the yards; the castle and the public buildings (euro/landmarks.ts).
   | "tenement" | "rowhouse" | "townhall" | "barn" | "annex" | "castle" | "civic"
   // Mediterranean cities: hotels and restaurants by the sea; old town walls and Roman ruins (med/).
-  | "hotel" | "restaurant" | "wall" | "ruin"
+  | "hotel" | "restaurant" | "wall" | "ruin" | "tomb" | "greenhouse"
   // Landmarks (special/landmarks.ts).
   | "mall" | "garage" | "stadium" | "arena" | "theatre"
   // University campus (special/campus.ts): academic halls, library and tower; residence halls.

@@ -36,10 +36,10 @@ describe("European cities stay as they are", () => {
 
 /** And for Mediterranean cities, taken on 2026-12-26, when their seafronts were built, which K asked for. */
 const MEDITERRANEAN: [Partial<Omit<CityParams, "med">> & { med?: Partial<MedParams> }, string][] = [
-  [{}, "a617096a5441ba9d"],
-  [{ seed: 7, population: 30_000, areaKm2: 14, water: "river", centres: 3 }, "940f42d1cd0165fd"],
-  [{ seed: 42, population: 90_000, areaKm2: 36, terrainRoughness: 0.7, med: { grid: 1, resort: 1, scattered: 1 } }, "1abe2dca11e0eb28"],
-  [{ seed: 99, population: 12_000, areaKm2: 9, water: "none", med: { grid: 0, flats: 1, hill: 1 } }, "3651766eac59904f"],
+  [{}, "29f65580a9f8479a"],
+  [{ seed: 7, population: 30_000, areaKm2: 14, water: "river", centres: 3 }, "b4dd56caf892a3d2"],
+  [{ seed: 42, population: 90_000, areaKm2: 36, terrainRoughness: 0.7, med: { grid: 1, resort: 1, scattered: 1 } }, "572c58b31a0eacaf"],
+  [{ seed: 99, population: 12_000, areaKm2: 9, water: "none", med: { grid: 0, flats: 1, hill: 1 } }, "28ecd1fe2a37f6e4"],
 ];
 
 describe("Mediterranean cities stay as they are", () => {

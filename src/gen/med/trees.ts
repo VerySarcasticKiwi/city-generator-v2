@@ -1,7 +1,12 @@
 /** Trees of the south: the parks, streets and gardens keep the places of their trees, under kinds that
  * stand the summer; rows of palms line the promenade. */
 
+import { boundsOf, nearerThan, type P2 } from "../geom";
+import { pointInRing, type Building } from "../buildings";
+import type { Parcel } from "../parcels";
+import type { Rng } from "../rng";
 import type { Tree, TreeSpecies } from "../special/parks";
+import { ZONE } from "../zoning";
 import { SPECIES } from "../special/parks";
 
 const SOUTHERN: Record<string, readonly TreeSpecies[]> = {
@@ -23,4 +28,27 @@ export function southernTree(t: Tree, i: number, as?: TreeSpecies): Tree {
   const s = SPECIES[species], u = hash(i), v = hash(i + 7919);
   const r = Math.min(s.r[0] + (s.r[1] - s.r[0]) * u, 1.15 * t.r);
   return { x: t.x, y: t.y, r, h: s.h[0] + (s.h[1] - s.h[0]) * v, kind: s.conifer ? "conifer" : "deciduous", species };
+}
+
+/** Ground of a yard for each tree in it, m². */
+const YARD_TREE_M2 = 95;
+
+/** Trees in the yards between the houses: oranges, olives and figs, wherever there is room. */
+export function yardTrees(parcels: Parcel[], buildings: Building[], held: ReadonlySet<number>, rng: Rng): Tree[] {
+  const own = new Map<number, Building[]>(), out: Tree[] = [];
+  for (const b of buildings) if (b.parcel >= 0) own.set(b.parcel, [...(own.get(b.parcel) ?? []), b]);
+  parcels.forEach((p, i) => {
+    const here = own.get(i);
+    if (!here || held.has(i) || !(p.zone === ZONE.mixed || p.zone === ZONE.resHigh || p.zone === ZONE.resLow) || here.some((b) => b.kind === "hotel" || b.kind === "restaurant")) return;
+    const left = p.areaM2 - here.reduce((s, b) => s + b.footprintM2, 0);
+    if (left < 45) return;
+    const [x0, y0, x1, y1] = boundsOf(p.outer), n = Math.min(14, Math.round(left / YARD_TREE_M2 + rng.next() - 0.4)), mine: P2[] = [];
+    for (let k = 0; k < 5 * n && mine.length < n; k++) {
+      const q: P2 = [rng.range(x0, x1), rng.range(y0, y1)], u = rng.next();
+      if (!pointInRing(q, p.outer) || nearerThan(q, p.outer, 1.6) || p.holes.some((h) => pointInRing(q, h)) || here.some((b) => pointInRing(q, b.outer) || nearerThan(q, b.outer, 1.9)) || mine.some((m) => Math.abs(m[0] - q[0]) + Math.abs(m[1] - q[1]) < 4)) continue;
+      mine.push(q);
+      out.push(southernTree({ x: q[0], y: q[1], r: 1.4 + 0.7 * u, h: 4, kind: "deciduous" }, i * 31 + k, u < 0.5 ? "orange" : u < 0.8 ? "olive" : u < 0.93 ? "oleander" : "cypress"));
+    }
+  });
+  return out;
 }

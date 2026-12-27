@@ -155,6 +155,13 @@ export function buildHarbour(
       // Clear of the way in from the gate.
       if (Math.abs(s) - w > 6 && r.every(([x, y]) => !isWater(t, x, y))) sheds.push(r);
     }
+    // Restaurants in a row by the yachts, their tables out on the quay.
+    const tables: { house: Ring; deck: Ring }[] = [];
+    if (med && L >= 140) for (let s = h - 16; s > -0.1 * L; s -= rng.range(25, 33)) {
+      const w = rng.range(7, 10), c = -side * s;
+      if (Math.abs(c) < w + 6 || h - Math.abs(c) < w + 3) continue;
+      tables.push({ house: rect(c - w, c + w, -43, -31), deck: rect(c - w, c + w, -31, -23) });
+    }
     // A light at the end of the mole, and the ferry on its outer side.
     const tip = -side * (h - 0.55 * L), light = at(tip - side * 3, basin - 3), ship = Math.min(0.5 * L, 105), berth = [0, 0.25, 0.5, 0.75, 1].map((f) => at(-side * h + side * (4 + f * ship), basin + 14));
     const ferry = med && population >= FERRY_MIN_POPULATION && berth.every((p) => sea(p[0], p[1])) && berth.every((_, i) => { const p = at(-side * h + side * (4 + (i / 4) * ship), basin + 60); return sea(p[0], p[1]); })
@@ -162,7 +169,7 @@ export function buildHarbour(
     return {
       port: {
         site: rect(-h, h, -depth, 0), wharf: rect(-h, h, -13, 5), piers, craneRails: [], cranes: [], stacks: [], sheds,
-        quay: [at(-h, 5), at(h, 5)], harbour: { boats, slipway: rect(slip[0], slip[1], -16, 13), ...(med ? { docks, light, ...(ferry ? { ferry } : {}) } : {}) },
+        quay: [at(-h, 5), at(h, 5)], harbour: { boats, slipway: rect(slip[0], slip[1], -16, 13), ...(med ? { docks, light, tables: tables.filter((r) => [...r.house, ...r.deck].every(([x, y]) => !isWater(t, x, y))), ...(ferry ? { ferry } : {}) } : {}) },
       },
       cut: new Set(), access,
     };

@@ -16,6 +16,7 @@ import type { Crop } from "../gen/euro/countryside";
 import type { RoadVariant } from "../gen/roads/graph";
 import { convexHull, distToSegment, ringArea, ringCentroid, type P2, type Ring } from "../gen/geom";
 import { pavedM, rowOf, specsOf, type RoadClass } from "../gen/roads/classes";
+import { SHORE, shoreAt } from "../gen/med/seafront";
 import { ZONE, ZONE_LABELS, zoneLabel, type ZoneId } from "../gen/zoning";
 import { isResort } from "../gen/med/venues";
 import type { LandmarkKind } from "../gen/special/landmarks";
@@ -37,7 +38,7 @@ const M2_PER_JOB: Partial<Record<string, number>> = { office: 25, townhall: 30, 
 
 export const BUILDING_LABEL: Record<BuildingKind, string> = {
   house: "House", apartment: "Apartment building", office: "Office building", mixed: "Shops with homes above",
-  retail: "Shop", industrial: "Industrial building", farm: "Farmhouse", barn: "Barn", townhouse: "Town house", tenement: "Town block house", rowhouse: "Terraced house", townhall: "Town hall", annex: "Yard building", hotel: "Hotel", restaurant: "Restaurant", castle: "Castle", civic: "Public building", wall: "Old town wall", ruin: "Roman ruins", church: "Church",
+  retail: "Shop", industrial: "Industrial building", farm: "Farmhouse", barn: "Barn", townhouse: "Town house", tenement: "Town block house", rowhouse: "Terraced house", townhall: "Town hall", annex: "Yard building", hotel: "Hotel", restaurant: "Restaurant", castle: "Castle", civic: "Public building", wall: "Old town wall", ruin: "Roman ruins", tomb: "Family tomb", greenhouse: "Greenhouse", church: "Church",
   mall: "Shopping mall", garage: "Parking garage", stadium: "Stadium", arena: "Arena", theatre: "Performing arts center",
   college: "University building", dorm: "Residence hall", school: "School", hospital: "Hospital", fire: "Fire station",
   watertower: "Water tower", chapel: "Cemetery chapel", clubhouse: "Golf clubhouse", plant: "Power plant",
@@ -59,7 +60,7 @@ const VARIANT_NOTE: Record<RoadVariant, string> = {
 const CROP_LABEL: Record<Crop, string> = {
   wheat: "Wheat field", barley: "Barley field", rapeseed: "Rapeseed field", maize: "Maize field", beet: "Beet field", ploughed: "Ploughed field",
   meadow: "Meadow", pasture: "Pasture", orchard: "Orchard", allotment: "Allotment garden",
-  olive: "Olive grove", vineyard: "Vineyard", citrus: "Orange grove", almond: "Almond grove", stubble: "Wheat stubble", drygrass: "Dry pasture", scrub: "Scrub",
+  olive: "Olive grove", vineyard: "Vineyard", citrus: "Orange grove", almond: "Almond grove", stubble: "Wheat stubble", drygrass: "Dry pasture", scrub: "Scrub", greenhouse: "Greenhouses",
 };
 const SQUARE_NOTE = { market: "Market square", village: "Village square", town: "Town square" } as const;
 
@@ -329,7 +330,8 @@ export class Inspector {
     const street = this.streetNear(ringCentroid(b.outer), 80);
     if (street) rows.push(["Street", street]);
     const zone = b.parcel >= 0 ? c.parcels[b.parcel]?.zone : b.zone;
-    if (zone !== undefined && ZONE_LABELS[zone as ZoneId]) rows.push(["District", zoneLabel(zone as ZoneId, !!c.params.euro)]);
+    const [hx, hy] = ringCentroid(b.outer), at = b.kind === "hotel" || b.zone === ZONE.resHigh ? shoreAt(c.density.resort, hx, hy) : SHORE.none, hotels = at === SHORE.hotels || at === SHORE.front;
+    if (zone !== undefined && ZONE_LABELS[zone as ZoneId]) rows.push(["District", hotels ? "Hotels" : zoneLabel(zone as ZoneId, !!c.params.euro)]);
     return { kind: "building", title: name ?? label, subtitle: name ? label : undefined, rows, outline: { ring: b.outer, z: top(b) + 0.3 } };
   }
 

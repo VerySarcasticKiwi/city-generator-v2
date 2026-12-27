@@ -40,6 +40,7 @@ export function buildWaterfrontLayer(wf: Waterfront | undefined): THREE.Group {
   }
   const m = wf.marina;
   if (m) {
+    if (m.quay?.length) group.add(mesh(polys(m.quay.map((r) => [r]), Z.promenade), C.promenade));
     group.add(mesh(polys(m.breakwater.map((r) => [r]), Z.breakwater), C.breakwater));
     group.add(mesh(polys(m.docks.map((r) => [r]), Z.dock), C.dock));
     group.add(boats(m.boats));
