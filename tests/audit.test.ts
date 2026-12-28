@@ -14,6 +14,8 @@ const cities = [
   ...AUDIT_CASES.map((c) => ({ ...c })),
   ...SWEEP_CASES.map((c) => ({ ...c })),
   ...Array.from({ length: 5 }, (_, i) => auditParams(100 + i)),
+  // Highways that only meet each other (a mall all the same), and a town its highways cut into 14 pieces.
+  auditParams(119), auditParams(145),
 ] as Record<string, unknown>[];
 
 /** At the ends of the sliders the usual layout rules bend (a 1 km² city has no room for some of

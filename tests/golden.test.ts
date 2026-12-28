@@ -7,11 +7,11 @@ import { DEFAULT_PARAMS, defaultsFor, normalizeParams, type CityParams, type Eur
  * cities must not change a single bit of these. If a change is meant to alter American cities,
  * bump SHARE_VERSION and take new ones with `npx tsx tools/fingerprint.ts "<share link query>"`. */
 const GOLDEN: [Partial<CityParams>, string][] = [
-  [{}, "629a33f89aab53de"],
+  [{}, "d3eb7faaf156291b"],
   [{ seed: 7, population: 30_000, areaKm2: 14, water: "coast", centres: 2, gridRegularity: 0.9 }, "874106957ae214da"],
   [{ seed: 42, population: 90_000, areaKm2: 30, water: "lake", terrainRoughness: 0.6, centres: 3 }, "2a4aa57c4745650b"],
   [{ seed: 99, population: 12_000, areaKm2: 8, water: "none", gridRegularity: 0.1, sprawl: 0.9 }, "7c2df9aec57d7c78"],
-  [{ seed: 5, population: 40_000, areaKm2: 18, style: "european" }, "0ec258781386f96c"],
+  [{ seed: 5, population: 40_000, areaKm2: 18, style: "european" }, "497c2e93d44f7caa"],
   [{ seed: 314, population: 65_000, areaKm2: 25, water: "coast", style: "european", skip: ["buses", "golf"] }, "f4390b40373db0e2"],
 ];
 

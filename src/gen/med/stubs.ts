@@ -108,14 +108,18 @@ function fillIn(g: RoadGraph, drop: ReadonlySet<number>, filled: Map<number, cli
       l.parking = l.parking.map((q) => (same(q) ? up : q));
     }
     const block = blocks.find((b) => b.id === p.block);
+    // Water that a lot reached round to its own edge now lies inside it.
+    const inner = held ? holesOf(land) : [];
     if (block) {
       const old = block.outer, sides = old.flatMap((a, k): [P2, P2][] => (block.frontage[k] ? [[a, old[(k + 1) % old.length]]] : []));
       const grown = same(old) ? up : openRing(largest(clip.union([closeRing(old)], [closeRing(up)])));
       block.outer = ringArea(grown) > 0 ? grown : [...grown].reverse();
+      block.holes.push(...inner);
       block.areaM2 = Math.abs(ringArea(grown)) - block.holes.reduce((s, h) => s + Math.abs(ringArea(h)), 0);
       block.frontage = block.outer.map((a, k) => { const b = block.outer[(k + 1) % grown.length], m: P2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; return sides.some(([s, e]) => distToSegment(m, s, e) < 0.6); });
     }
     p.outer = up;
+    p.holes.push(...inner);
     p.areaM2 = Math.abs(ringArea(up)) - p.holes.reduce((s, h) => s + Math.abs(ringArea(h)), 0);
     p.street = p.street.filter(([s, e]) => !gaps.some((q) => pointInRing([(s[0] + e[0]) / 2, (s[1] + e[1]) / 2], q[0] as Ring)));
     p.frontageM = p.street.reduce((s, [a, b]) => s + M.hypot(b[0] - a[0], b[1] - a[1]), 0);
@@ -165,6 +169,12 @@ export function closeGaps(g: RoadGraph, drop: ReadonlySet<number>, parcels: Parc
 }
 
 const largest = (parts: clip.MultiPolygon): Ring => parts.reduce<Ring>((best, q) => (Math.abs(ringArea(q[0] as Ring)) > Math.abs(ringArea(best)) ? (q[0] as Ring) : best), []);
+
+/** Holes of the largest piece, slivers aside. */
+const holesOf = (land: clip.MultiPolygon): Ring[] => {
+  const ring = largest(land);
+  return (land.find((q) => q[0] === ring)?.slice(1) ?? []).map((h) => openRing(h as Ring)).filter((h) => Math.abs(ringArea(h)) > 1);
+};
 
 /** How near a building stands to a street it is on, m. */
 const NEAR_M = 34;
