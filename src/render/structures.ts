@@ -18,6 +18,8 @@ const OFF_GROUND_M = 1.2;
 const ABUTMENT_M = 0.3, ABUTMENT_REACH_M = 15;
 /** A deck reaches this much farther, m, where the road below passes under it at an angle. */
 const SKEW_REACH_M = 60;
+/** Until neither side of the road above sags more than this, m. */
+const SAG_M = 0.5;
 const SAMPLE_M = 5;
 /** Where across a road its height above the ground is taken, in half widths from the middle. */
 const ACROSS = [-0.95, -0.6, -0.3, 0, 0.3, 0.6, 0.95];
@@ -41,8 +43,8 @@ export function bridgeSpans(length: number, height: (s: number) => number, bridg
     while (k < n && (bridge(at(k + 1)) || height(at(k + 1)) >= OFF_GROUND_M)) k++;
     let b = k;
     const reach = Math.ceil(ABUTMENT_REACH_M / SAMPLE_M), skew = Math.ceil(SKEW_REACH_M / SAMPLE_M);
-    for (let q = 0; q < skew && a > 0 && edge(at(a)) >= OFF_GROUND_M; q++) a--;
-    for (let q = 0; q < skew && b < n && edge(at(b)) >= OFF_GROUND_M; q++) b++;
+    for (let q = 0; q < skew && a > 0 && edge(at(a)) > SAG_M; q++) a--;
+    for (let q = 0; q < skew && b < n && edge(at(b)) > SAG_M; q++) b++;
     for (let q = 0; q < reach && a > 0 && edge(at(a)) > ABUTMENT_M; q++) a--;
     for (let q = 0; q < reach && b < n && edge(at(b)) > ABUTMENT_M; q++) b++;
     if (a === b) { a = Math.max(0, a - 1); b = Math.min(n, b + 1); }
