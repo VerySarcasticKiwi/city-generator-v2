@@ -1,5 +1,6 @@
 import "./style.css";
-import { DEFAULT_PARAMS, deriveInfo } from "./params";
+import { deriveInfo } from "./params";
+import { OPENING_CITY } from "./opening";
 import { CancelledError, GeneratorClient } from "./gen/client";
 import { friendlyError, memoryWarning } from "./gen/budget";
 import { MapView } from "./render/MapView";
@@ -59,7 +60,7 @@ const progressLabel = $<HTMLSpanElement>("progress-label");
 
 // A share link in the address bar sets the parameters (and the view) before the first generate.
 const shared = decodeShare(location.search);
-const form = buildParamForm($("params"), shared?.params ?? DEFAULT_PARAMS, (p) => {
+const form = buildParamForm($("params"), shared?.params ?? OPENING_CITY, (p) => {
   const info = deriveInfo(p);
   const mem = memoryWarning(p, (navigator as Navigator & { deviceMemory?: number }).deviceMemory);
   const warning = [info.warning, mem].filter(Boolean).join(" ");

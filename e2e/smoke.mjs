@@ -58,6 +58,11 @@ try {
       fail(`${engine} builds a different city from the same seed (differs in: ${diff.join(", ")})`);
     } else ok(`Chromium and ${engine} build the identical city (fingerprint ${fp.all})`);
   }
+  // The bare address opens on the chosen city (src/opening.ts); the rest runs on the default American one.
+  const opening = await page.evaluate(() => ({ name: window.__map["city"].names.city, style: document.querySelector("#param-style").value, old: !document.querySelector("#old-link").hidden }));
+  if (opening.name !== "Almadora" || opening.style !== "mediterranean" || opening.old) fail(`the site opens on ${JSON.stringify(opening)}`); else ok("the site opens on Almadora");
+  await page.goto("http://localhost:4180/?seed=1");
+  await page.waitForFunction(() => /Generated/.test(document.querySelector("#progress-label")?.textContent ?? ""), null, { timeout: 120_000 });
   const before = await label();
   const a = await shot("2d");
 
@@ -345,7 +350,7 @@ try {
   // A tap on a touch screen in 3D picks the building under the finger, not the ground behind it.
   const touch = await browser.newPage({ viewport: { width: 900, height: 700 }, hasTouch: true });
   touch.on("pageerror", (e) => errors.push(e.message));
-  await touch.goto("http://localhost:4180/");
+  await touch.goto("http://localhost:4180/?seed=1");
   await touch.click("#generate");
   await touch.waitForFunction(() => /Generated/.test(document.querySelector("#progress-label")?.textContent ?? ""), null, { timeout: 120_000 });
   await touch.click("#view-3d");
