@@ -185,10 +185,15 @@ export function siteLandmarks(
     const stadium = params.population >= STADIUM_MIN_POPULATION;
     const r = rng("stadium");
     const [min, max] = stadium ? [60_000, 400_000] : [18_000, 200_000];
-    const cands = blocksFor(min, max, VENUE_ZONES).map((b) => ({ b, score: fromCentre(b) }))
-      .filter((c) => c.score >= 600 && c.score <= 3500)
-      .map((c) => ({ ...c, score: Math.abs(c.score - (stadium ? 1800 : 1000)) }));
-    place(cands, (b) => (stadium ? layOutStadium(b, r) : layOutArena(b, r)));
+    // When no block of that kind has room, one of mixed use, and then one farther out.
+    const tries: [number, number][] = euro ? [[0.8, 3500]] : [[0.8, 3500], [0.4, 3500], [0, 5000]];
+    for (const [share, reach] of tries) {
+      if (plans.some((q) => q.plan.kind === "stadium" || q.plan.kind === "arena")) break;
+      const cands = blocksFor(min, max, VENUE_ZONES, share).map((b) => ({ b, score: fromCentre(b) }))
+        .filter((c) => c.score >= 600 && c.score <= reach)
+        .map((c) => ({ ...c, score: Math.abs(c.score - (stadium ? 1800 : 1000)) }));
+      place(cands, (b) => (stadium ? layOutStadium(b, r) : layOutArena(b, r)));
+    }
   }
 
   // Performing arts centre: a downtown block near the main centre.

@@ -184,11 +184,57 @@ export function buildRail(t: Terrain, d: DensityField, g: RoadGraph, bounds: Bou
   }
   if (euro && stop.score < 1000 && standsOnRoad(g, t, path, stop.p, centre)) stop = { ...stop, score: 1000 };
 
-  const main = profile(t, path, euro ? lifts(g, path, stop.score < 1000 ? stop.p : null) : undefined);
+  let main = profile(t, path, euro ? lifts(g, path, stop.score < 1000 ? stop.p : null) : undefined);
   // A line with no room for a station clear of the roads passes through without stopping.
-  const station = stop.score < 1000 ? buildStation(main, stop.p, centre, euro) : null;
+  let station = stop.score < 1000 ? buildStation(main, stop.p, centre, euro) : null;
+  if (!euro && !station) {
+    // An American town gets its station all the same: on the ground beside a viaduct, or else on a
+    // line laid again through a place with room for one.
+    const attempt = (line: Pt[], from: Pt, a: number, b: number, margin: number): boolean => {
+      const high = profile(t, line).filter((q) => q.bridge);
+      const spot = straightestNear(line, centre, from, t, a, b, inOld, (q, v) => high.some((w) => M.hypot(w.x - q.x, w.y - q.y) < 60) || stationClash(g, t, q, v, centre, margin));
+      if (spot.score >= 1000) return false;
+      stop = spot;
+      const laid = settle(line), m = profile(t, laid), st = buildStation(m, spot.p, centre, euro);
+      if (!st || standsOnRoad(g, t, laid, spot.p, centre)) return false;
+      [main, station] = [m, st];
+      return true;
+    };
+    const first = path, was = stop, relay = (): boolean => stationPlaces(g, t, centre, r0, r1, W, H).some(({ p, u, ends }) => {
+      const A = { x: p.x - u.x * PLACE_HALF_M, y: p.y - u.y * PLACE_HALF_M }, B = { x: p.x + u.x * PLACE_HALF_M, y: p.y + u.y * PLACE_HALF_M };
+      const opts = { cellM: 40, maxGrade: RAIL_MAX_GRADE * 1.75, waterCost: 6, densityAvoid: 1.2, avoid: hubs.length ? nearHub : undefined, avoidCost: 40, cost: besideRoads(0.4) };
+      const again = easeCurves(resample(smooth(simplify([...route(t, d, ends[0], A, W, H, opts), p, ...route(t, d, B, ends[1], W, H, opts)], 30), 4), RAIL_STEP_M), p, 0);
+      return fault(again) <= Math.max(worst, ALONG_ROAD_MAX_M) && attempt(again, p, r0 - 30, r1 + 30, 4);
+    });
+    if (!attempt(first, site, r0, r1, 8) && !relay() && !attempt(first, site, 150, r1 + 1000, 4)) stop = was;
+  }
   const { sidings, yard } = buildYard(main, stop.p, centre, W, H, rng);
   return { main, sidings, station, yard, crossings: [] };
+}
+
+/** Half of the straight that a line laid through a chosen station place starts out with, m. */
+const PLACE_HALF_M = 200;
+
+/** Places round the centre with room for a station clear of every road, and the ends of a line
+ * through each, best first: dry all the way, then nearest the middle of the ring. */
+function stationPlaces(g: RoadGraph, t: Terrain, centre: Pt, r0: number, r1: number, W: number, H: number): { p: Pt; u: Pt; ends: [Pt, Pt] }[] {
+  const out: { p: Pt; u: Pt; ends: [Pt, Pt]; score: number }[] = [];
+  for (let r = r0 + 30; r < r1; r += 60) for (let k = 0; k < 24; k++) {
+    const a = (k * Math.PI) / 12, p = { x: centre.x + r * M.cos(a), y: centre.y + r * M.sin(a) };
+    if (p.x < 300 || p.y < 300 || p.x > W - 300 || p.y > H - 300) continue;
+    let best: (typeof out)[number] | null = null;
+    for (let j = 0; j < 12; j++) {
+      const phi = (j * Math.PI) / 12, u = { x: M.cos(phi), y: M.sin(phi) };
+      if (stationClash(g, t, p, u, centre, 14)) continue;
+      const ends: [Pt, Pt] = [edgePoint(p, phi + Math.PI, W, H), edgePoint(p, phi, W, H)];
+      let wet = 0;
+      for (let s = 0; s <= 40; s++) if (isWater(t, ends[0].x + (s / 40) * (ends[1].x - ends[0].x), ends[0].y + (s / 40) * (ends[1].y - ends[0].y))) wet++;
+      const score = wet + (isWater(t, ends[0].x, ends[0].y) ? 20 : 0) + (isWater(t, ends[1].x, ends[1].y) ? 20 : 0) + Math.abs(r - (r0 + r1) / 2) / 100;
+      if (!best || score < best.score) best = { p, u, ends, score };
+    }
+    if (best) out.push(best);
+  }
+  return out.sort((a, b) => a.score - b.score || a.p.x - b.p.x || a.p.y - b.p.y).slice(0, 12);
 }
 
 /** How far each point of the line is lifted for the main roads that pass under it. */

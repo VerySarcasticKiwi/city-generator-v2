@@ -305,6 +305,8 @@ export function buildPort(
     const span = split - (-L / 2) - 80;
     for (let k = 0; k < nCranes; k++) {
       const s = -L / 2 + 40 + (span * (k + 0.5)) / nCranes;
+      // (Where the shore turns out under one, an American quay does without it.)
+      if (!g.euro) { const [x, y] = W(f, s, tWater + 50); if (!isOpen(x, y)) continue; }
       cranes.push({
         land: W(f, s, tLand), water: W(f, s, tWater), tip: W(f, s, tWater + 50), back: W(f, s, tLand - 15),
         along: f.u, heightM: 42,

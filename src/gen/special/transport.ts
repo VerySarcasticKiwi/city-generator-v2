@@ -16,7 +16,7 @@ import type { Bounds } from "../types";
 import type { Rng } from "../rng";
 import { RoadGraph, components, filterEdges, segIntersect, type Pt } from "../roads/graph";
 import { assignElevations } from "../roads/elevation";
-import { tidyArterialEnds } from "../roads/primary";
+import { tidyArterialEnds, tieDistricts } from "../roads/primary";
 import type { P2, Ring } from "../geom";
 import { buildRail, corridorChunks, crossesYard, yardOffRoads, FRONTAGE_OFFSET_M, RAIL_ROW_M, type Rail, type RoadCrossing } from "./rail";
 import { clearOldTown } from "../euro/network";
@@ -96,6 +96,10 @@ function layTransport(
     const fenceLines: [Pt, Pt][] = fences.flatMap((r) => r.map((p, k): [Pt, Pt] => [pt(p), pt(r[(k + 1) % r.length])]));
     g = tidyArterialEnds(g, t, bounds.widthM, bounds.heightM, barrierTest(fenceLines), [...gates, ...d.centres]);
     if (ot && d.extent) g = clearOldTown(g, ot);
+    if (!d.extent) {
+      const near = nearLinesTest(fenceLines);
+      g = tieDistricts({ g, t, d, W: bounds.widthM, H: bounds.heightM }, barrierTest(fenceLines), (x, y) => near({ x, y }, 40));
+    }
     assignElevations(g, t);
   }
   if (rail && !d.extent) Object.assign(rail, yardOffRoads(rail, g, d.centres, [ap?.airport.site, pr?.port.site], bounds.widthM, bounds.heightM, rng("yard")));
