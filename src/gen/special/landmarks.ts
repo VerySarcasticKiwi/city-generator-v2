@@ -119,7 +119,7 @@ export function siteLandmarks(
   blocks: Block[], parcels: Parcel[], interchanges: Interchange[], params: CityParams, centre: P2, rng: (name: string) => Rng,
   /** For a power plant: how a spot suits one (lower is better: near water or the railway), and
    * what it is near. */
-  plantSite: (p: P2) => { score: number; water: boolean; rail: boolean } = () => ({ score: 0, water: false, rail: false }),
+  plantSite: (p: P2) => { score: number; water: boolean; rail: boolean; edgeM: number } = () => ({ score: 0, water: false, rail: false, edgeM: 0 }),
   /** More block landmarks sited after these (schools), given the free blocks. */
   more?: (site: SiteApi) => void,
   /** Ground no landmark takes a block of (a European old town). */
@@ -130,7 +130,7 @@ export function siteLandmarks(
     if (!byBlock.has(p.block)) byBlock.set(p.block, []);
     byBlock.get(p.block)!.push(i);
   });
-  const used = new Set<number>();
+  const used = new Set<number>(), euro = isEuro(params);
   /** Blocks of the right size whose lots are mostly in the given zones. */
   const blocksFor = (minM2: number, maxM2: number, zones: Set<number>, share = 0.8, anywhere = false) => blocks.filter((b) => {
     if (!anywhere && keepOff?.(ringCentroid(b.outer))) return false;
@@ -210,8 +210,12 @@ export function siteLandmarks(
       return { b, score: at.score, at };
     });
     cands.sort((p, q) => p.score - q.score || p.b.id - q.b.id);
-    // A big town's plant burns coal brought by rail, if a block by the tracks holds one.
-    const tries: [typeof cands, "coal" | "gas"][] = params.population >= COAL_MIN_POPULATION ? [[cands.filter((c) => c.at.rail), "coal"], [cands, "gas"]] : [[cands, "gas"]];
+    // Most towns make do with a gas plant. Now and then a big one has a coal plant with cooling
+    // towers, by the railway at the edge of the map, a long way from the stadium.
+    const venue = plans.find((q) => q.plan.kind === "stadium" || q.plan.kind === "arena")?.plan.label;
+    const spare = euro ? cands : cands.filter((c) => { const p = ringCentroid(c.b.outer); return !venue || M.hypot(p[0] - venue[0], p[1] - venue[1]) > PLANT_FROM_VENUE_M; });
+    const coal = euro ? cands.filter((c) => c.at.rail) : r.next() < COAL_SHARE ? spare.filter((c) => c.at.rail && c.at.edgeM < COAL_EDGE_M && fromCentre(c.b) > COAL_FROM_CENTRE_M) : [];
+    const tries: [typeof cands, "coal" | "gas"][] = params.population >= COAL_MIN_POPULATION ? [[coal, "coal"], [spare, "gas"]] : [[spare, "gas"]];
     search: for (const [list, kind] of tries) {
       for (const { b, at } of list) {
         const plan = layOutPlant(b, kind, !at.water, r);
@@ -633,6 +637,9 @@ export function plazaTrees(landmarks: Landmark[], buildings: Building[], rng: Rn
 
 export const PLANT_MIN_POPULATION = 30_000;
 const COAL_MIN_POPULATION = 60_000;
+/** Share of the bigger American cities with a coal plant, how near the edge of the map and how far from
+ * the centre it stands, and how far any plant keeps from the stadium, m. */
+const COAL_SHARE = 0.25, COAL_EDGE_M = 900, COAL_FROM_CENTRE_M = 2200, PLANT_FROM_VENUE_M = 700;
 const PLANT_ZONES = new Set<number>([ZONE.industrial, ZONE.rural]);
 
 /** A power station laid out along the block's longest street side. Gas: a combined-cycle plant

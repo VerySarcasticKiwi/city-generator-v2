@@ -154,6 +154,8 @@ export interface ParkOptions {
   beds: boolean;
   /** True on rivers, lakes and sea: parks on the water get a footpath along the bank. */
   shore?: (x: number, y: number) => boolean;
+  /** Keeps everything off the water a park lies round (a lake is a hole in its lot). */
+  lakes?: boolean;
 }
 const ALL_FEATURES: ParkOptions = { playgrounds: true, ponds: true, beds: true };
 
@@ -205,8 +207,9 @@ function choosePondParks(parcels: Parcel[], skip: Set<number>, rng: Rng): Set<nu
 
 function layOutPark(lot: Parcel, salt: number, rng: Rng, noise: Noise2D, out: Required<ParkFeatures> & { trees: Tree[] }, opts: ParkOptions): void {
   const ring = lot.outer;
-  const inside = (p: P2, margin: number) => pointInRing(p, ring) && !nearerThan(p, ring, margin);
-  const pole = interiorPoint(ring);
+  const lakes = opts.lakes ? lot.holes : [];
+  const inside = (p: P2, margin: number) => pointInRing(p, ring) && !nearerThan(p, ring, margin) && lakes.every((h) => !pointInRing(p, h) && !nearerThan(p, h, margin));
+  const pole = interiorPoint(ring, lakes);
   const lotPaths: P2[][] = [];
   const beds: FlowerBed[] = [];
   const palette = [BED_COLORS[Math.floor(rng.next() * BED_COLORS.length)], BED_COLORS[Math.floor(rng.next() * BED_COLORS.length)]];
@@ -603,7 +606,7 @@ function lineLength(line: P2[]): number {
 }
 
 /** Approximate pole of inaccessibility: the grid sample farthest from the boundary. */
-function interiorPoint(r: Ring): { p: P2; d: number } {
+function interiorPoint(r: Ring, holes: Ring[] = []): { p: P2; d: number } {
   const xs = r.map((p) => p[0]), ys = r.map((p) => p[1]);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
   const step = Math.max(2, Math.min(x1 - x0, y1 - y0) / 20);
@@ -611,8 +614,8 @@ function interiorPoint(r: Ring): { p: P2; d: number } {
   for (let y = y0 + step / 2; y < y1; y += step) {
     for (let x = x0 + step / 2; x < x1; x += step) {
       const p: P2 = [x, y];
-      if (!pointInRing(p, r)) continue;
-      const d = edgeDistance(p, r);
+      if (!pointInRing(p, r) || holes.some((h) => pointInRing(p, h))) continue;
+      const d = Math.min(edgeDistance(p, r), ...holes.map((h) => edgeDistance(p, h)));
       if (d > best.d) best = { p, d };
     }
   }

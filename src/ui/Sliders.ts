@@ -193,7 +193,7 @@ export function buildParamForm(form: HTMLFormElement, initial: CityParams, onCha
       s.input.value = String(v);
       s.output.value = s.format(v);
       // A small town builds lower than the slider allows: say how high.
-      const natural = naturalMaxFloors(current.population);
+      const natural = naturalMaxFloors(current.population, current.maxFloors);
       s.output.title = "";
       if (key === "maxFloors" && natural < v) {
         s.output.value = `${v} floors (${natural} at this size)`;

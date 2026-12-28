@@ -6,8 +6,9 @@ import { normalizeParams, type CityParams, type EuroParams, type LandmarkId, typ
 
 /** Bump if the generator changes in a way that alters cities for the same parameters. Links carry
  * it, so a visitor with an older link is told why the city is not the one that was shared.
- * 1: up to December 2026. 2: town sizes, downtowns, roads, hills and rivers reworked. */
-export const SHARE_VERSION = 2;
+ * 1: up to December 2026. 2: town sizes, downtowns, roads, hills and rivers reworked.
+ * 3: American downtowns, houses, streets, shops and land reworked. */
+export const SHARE_VERSION = 3;
 
 const KEYS: [keyof CityParams, string][] = [
   ["seed", "seed"],

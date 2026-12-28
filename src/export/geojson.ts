@@ -50,6 +50,8 @@ export function cityGeoJSON(city: City): string {
   for (const v of city.fields ?? []) add("field", polygon(v.rings[0], v.rings.slice(1)), { crop: v.crop, area_m2: Math.round(v.areaM2) });
   for (const r of city.tracks ?? []) add("track", polygon(r));
   for (const r of city.pools ?? []) add("pool", polygon(r));
+  for (const r of city.yards?.drives ?? []) add("driveway", polygon(r));
+  for (const [kind, lines] of [["fence", city.yards?.fences], ["hedge", city.yards?.hedges]] as const) for (const l of lines ?? []) add(kind, { type: "LineString", coordinates: l.map(ll) });
   for (const t of city.seafront?.terraces ?? []) add("restaurant terrace", polygon(t.ring), { name: t.name, tables: t.parasols.length });
   for (const s of city.seafront?.sunbeds ?? []) add("beach umbrella", { type: "Point", coordinates: ll([s.x, s.y]) });
   // Woods as areas with a tree count; the trees in them are too many to list one by one.

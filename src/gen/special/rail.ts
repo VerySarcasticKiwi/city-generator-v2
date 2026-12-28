@@ -20,6 +20,7 @@ import { distToSegment, type P2, type Ring } from "../geom";
 import { M } from "../dmath";
 import { ROAD_SPECS } from "../roads/classes";
 import { highwayCrossings } from "../roads/primary";
+import { pointInRing } from "../buildings";
 
 /** Steepest step allowed anywhere on the line (rise / run). */
 export const RAIL_MAX_GRADE = 0.02;
@@ -461,10 +462,39 @@ function orient(r: Ring): number {
   return a;
 }
 
+/** A line beside the track from one of its points to another, `off` metres to its left. */
+const band = (main: RailPoint[], from: number, to: number, off: number): Ring =>
+  main.slice(from, to + 1).map((p, j) => { const n = normalAt(main, from + j); return [p.x + n[0] * off, p.y + n[1] * off]; });
+
+/** A yard keeps this far from the extra centres of a town, m. */
+const YARD_FROM_CENTRE_M = 450;
+
+/** Whether any road runs through the yard. */
+export function crossesYard(g: RoadGraph, yard: Ring): boolean {
+  const xs = yard.map((p) => p[0]), ys = yard.map((p) => p[1]);
+  return g.edgesNear(Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)).some((k) => {
+    const a = g.nodes[g.edges[k].a], b = g.nodes[g.edges[k].b];
+    return pointInRing([a.x, a.y], yard) || pointInRing([b.x, b.y], yard) || yard.some((p, i) => { const q = yard[(i + 1) % yard.length]; return !!segIntersect(a, b, { x: p[0], y: p[1] }, { x: q[0], y: q[1] }); });
+  });
+}
+
+/** The freight yard between two road crossings, so that no street runs over its tracks: as long as
+ * the longest gap allows, and none where every gap is shorter than 300 m. */
+export function yardOffRoads(rail: Rail, g: RoadGraph, centres: Pt[], avoid: (Ring | undefined)[], W: number, H: number, rng: Rng): { sidings: P2[][]; yard: Ring | null } {
+  const centre = centres[0];
+  const clear = (yard: Ring) => !crossesYard(g, yard) && !centres.slice(1).some((c) => yard.some((p) => M.hypot(p[0] - c.x, p[1] - c.y) < YARD_FROM_CENTRE_M)) && !avoid.some((r) => r && (r.some((p) => pointInRing(p, yard)) || yard.some((p) => pointInRing(p, r))));
+  const c = rail.station?.centre ?? [centre.x, centre.y];
+  for (const lengthM of [600, 450, 320]) {
+    const out = buildYard(rail.main, { x: c[0], y: c[1] }, centre, W, H, rng, lengthM, clear);
+    if (out.yard) return out;
+  }
+  return { sidings: [], yard: null };
+}
+
 /** Freight yard: 3 to 5 parallel tracks about 600 m long on a straight, flat stretch away from
  * downtown, with the ladder tracks easing in over 100 m at each end. */
-function buildYard(main: RailPoint[], site: Pt, centre: Pt, W: number, H: number, rng: Rng): { sidings: P2[][]; yard: Ring | null } {
-  const lenPts = Math.round(600 / RAIL_STEP_M);
+function buildYard(main: RailPoint[], site: Pt, centre: Pt, W: number, H: number, rng: Rng, lengthM = 600, clear: (yard: Ring) => boolean = () => true): { sidings: P2[][]; yard: Ring | null } {
+  const lenPts = Math.round(lengthM / RAIL_STEP_M);
   let best = -1, bestScore = Infinity;
   for (let k = 0; k + lenPts < main.length; k += 3) {
     const a = main[k], b = main[k + lenPts];
@@ -482,7 +512,8 @@ function buildYard(main: RailPoint[], site: Pt, centre: Pt, W: number, H: number
     }
     if (!ok || rise > 4) continue;
     const score = Math.abs(dCentre - 2200) / 1000 + rise / 4 + rng.next() * 0.3;
-    if (score < bestScore) { bestScore = score; best = k; }
+    // (Room for five tracks on either side.)
+    if (score < bestScore && clear([...band(main, k, k + lenPts, 34), ...band(main, k, k + lenPts, -34).reverse()])) { bestScore = score; best = k; }
   }
   if (best < 0) return { sidings: [], yard: null };
   const n = 3 + Math.floor(rng.next() * 3);

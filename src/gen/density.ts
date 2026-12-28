@@ -172,6 +172,12 @@ const TOWN_SHARE = 0.6;
 /** Density of the farmland round a small town, people/km². */
 const FARM_PEOPLE_PER_KM2 = 12;
 
+/** People per km² of the built-up land of a town, from a compact one to a sprawling one: with
+ * more land than they need, the rest of the map stays countryside. */
+export function townDensity(sprawl: number): number {
+  return 3000 * M.pow(0.25, sprawl);
+}
+
 /** Thins out the land round a drawn-together town to farmland and moves those people into town. */
 function gather(people: Float32Array, urban: number, inTown: number, population: number, farm: number): void {
   let farms = 0;
@@ -235,5 +241,23 @@ export function buildDensity(t: Terrain, params: CityParams, rng: Rng): DensityF
     for (let k = 0; k < 14 && inTown < TOWN_SHARE * params.population; k++) inTown = fill((b *= 1.3));
     gather(people, urban, inTown, params.population, FARM_PEOPLE_PER_KM2 * cellKm2);
   }
+  // How much land the town takes is the sprawl slider's to say.
+  const room = townCells(params, cellKm2), inUse = people.filter((v) => v >= urban).sort();
+  if (inUse.length > room) {
+    const edge = inUse[inUse.length - room];
+    // The quarters round the extra centres are town, wherever it ends.
+    for (const c of centres.slice(1)) for (let k = 0; k < people.length; k++) {
+      if (people[k] >= urban && people[k] < edge && M.hypot(((k % cols) + 0.5) * cellM - c.x, (((k / cols) | 0) + 0.5) * cellM - c.y) < SUB_QUARTER_M) people[k] = edge;
+    }
+    let within = 0;
+    for (const v of people) if (v >= edge) within += v;
+    gather(people, edge, within, params.population, FARM_PEOPLE_PER_KM2 * cellKm2);
+  }
   return { centres, people, landValue, gradientPerKm: b * 1000 };
 }
+
+/** Reach of the quarter round an extra centre, m. */
+const SUB_QUARTER_M = 450;
+
+/** Cells of land a town of this many people takes. */
+const townCells = (p: CityParams, cellKm2: number) => Math.max(1, Math.round(p.population / townDensity(p.sprawl) / cellKm2));

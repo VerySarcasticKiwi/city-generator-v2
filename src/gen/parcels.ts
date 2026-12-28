@@ -35,6 +35,10 @@ export interface ParcelRule {
   maxDepthM: number;
   minAreaM2: number;
   maxAreaM2: number;
+  /** No cut leaves a lot narrower than this, m. */
+  minWidthM?: number;
+  /** The rule for pieces of odd shape, which fill little of the box round them. */
+  odd?: ParcelRule;
 }
 
 /** Typical North American lot sizes by zone. Sources: US zoning codes' minimum lot standards
@@ -50,6 +54,16 @@ export const PARCEL_RULES: Partial<Record<number, ParcelRule>> = {
   [ZONE.industrial]: { frontageM: 50, maxDepthM: 150, minAreaM2: 2_500, maxAreaM2: 12_000 },
   [ZONE.rural]: { frontageM: 120, maxDepthM: 400, minAreaM2: 4_000, maxAreaM2: 40_000 },
 };
+/** Lots of distribution centers and big plants, as they stand along the highways of American towns. */
+export const BIG_INDUSTRIAL_LOT: ParcelRule = { frontageM: 170, maxDepthM: 260, minAreaM2: 8_000, maxAreaM2: 55_000, odd: PARCEL_RULES[ZONE.industrial] };
+
+/** Lots of an American town: the usual ones, houses standing on smaller ones in a compact town and on
+ * larger ones in a sprawling town (0 to 1; the usual at 0.5). */
+export function americanLots(sprawl: number): Partial<Record<number, ParcelRule>> {
+  const f = 0.655 + 0.6 * sprawl;
+  const homes = (r: ParcelRule): ParcelRule => ({ frontageM: r.frontageM * f, maxDepthM: r.maxDepthM * (0.8 + 0.4 * sprawl), minAreaM2: r.minAreaM2 * f * f, maxAreaM2: r.maxAreaM2 * f * f, minWidthM: 10 });
+  return { ...PARCEL_RULES, [ZONE.resLow]: homes(PARCEL_RULES[ZONE.resLow]!), [ZONE.suburban]: homes(PARCEL_RULES[ZONE.suburban]!) };
+}
 /** Pieces on a street shorter than this do not count as frontage. */
 export const MIN_FRONTAGE_M = 4;
 const ON_EDGE_M = 0.05;
@@ -102,8 +116,9 @@ export function buildParcels(
     const split = (poly: Ring[], level: number, parentZone: number, sides: [P2, P2][]): void => {
       const c = where(poly[0]);
       const zone = zoneAt(c[0], c[1]);
-      const rule = ruleAt(zone, c[0], c[1]);
       const area = areaOf(poly);
+      let rule = ruleAt(zone, c[0], c[1]);
+      if (rule?.odd) { const box = obb(poly[0]); if (area < 0.7 * box.long * box.short) rule = rule.odd; }
       const near = touching(poly[0], sides);
       if (!rule || area <= rule.maxAreaM2 || level >= MAX_LEVEL) return emit(poly, parentZone, near);
       const frontage = (piece: Ring[]) => frontageOf(piece[0], near);
@@ -138,7 +153,7 @@ export function buildParcels(
           const o: P2 = [centre[0] + dir[0] * (t - 0.5) * len, centre[1] + dir[1] * (t - 0.5) * len];
           const kids = [...cut(poly, o, dir), ...cut(poly, o, [-dir[0], -dir[1]])];
           if (kids.length < 2) continue;
-          if (kids.some((k) => areaOf(k) < rule.minAreaM2 || frontage(k) < MIN_FRONTAGE_M)) continue;
+          if (kids.some((k) => areaOf(k) < rule.minAreaM2 || frontage(k) < MIN_FRONTAGE_M || (rule.minWidthM && obb(k[0]).short < rule.minWidthM))) continue;
           for (const k of kids) split(k, level + 1, zone, near);
           return;
         }

@@ -87,6 +87,9 @@ export function cbdAreaKm2(population: number): number {
 
 export const DENSITY_BANDS = { resHigh: 3000, resLow: 1200 } as const;
 
+/** Land of apartment buildings in an American town, m² for each of its people. */
+const FLATS_M2_PER_PERSON = 26;
+
 export function buildZoning(
   t: Terrain, d: DensityField, roads: RoadNetwork, params: CityParams, rng: Rng,
   transport: Pick<Transport, "reserved" | "barriers"> = { reserved: [], barriers: [] },
@@ -213,7 +216,12 @@ export function buildZoning(
     1.2 * M.exp(-dJunction[k] / 400) + 0.8 * d.landValue[k] + 0.9 * noise.fbm(x / 900 - 20, y / 900 + 40, 2));
   claimTop(Math.round(0.06 * urbanCells), ZONE.commercial, comScore);
 
-  // 6. Residential by density.
+  // 6. Residential by density. About half of an American town lives in flats: round downtown, along the
+  // main roads and in patches further out.
+  if (!params.euro) {
+    const score = sample((k, x, y) => dens[k] / DENSITY_BANDS.resHigh + 0.45 * M.exp(-dArt[k] / 130) + 1.1 * noise.fbm(x / 420 + 11, y / 420 + 70, 2));
+    claimTop(Math.min(Math.round((FLATS_M2_PER_PERSON * params.population) / (cellM * cellM)), Math.round(0.14 * urbanCells)), ZONE.resHigh, score);
+  }
   for (let k = 0; k < n; k++) {
     if (!free(k)) continue;
     zone[k] = dens[k] >= DENSITY_BANDS.resHigh ? ZONE.resHigh : dens[k] >= DENSITY_BANDS.resLow ? ZONE.resLow : ZONE.suburban;

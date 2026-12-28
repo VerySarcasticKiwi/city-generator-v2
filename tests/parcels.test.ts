@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_PARAMS, type CityParams, type WaterMode } from "../src/params";
 import { generateCity } from "../src/gen/pipeline";
 import { ROAD_SPECS } from "../src/gen/roads/classes";
-import { MIN_FRONTAGE_M, PARCEL_RULES, VACANT_FACTOR } from "../src/gen/parcels";
+import { MAIN_STREET_LOT } from "../src/gen/us/downtown";
+import { americanLots, BIG_INDUSTRIAL_LOT, MIN_FRONTAGE_M, PARCEL_RULES, VACANT_FACTOR } from "../src/gen/parcels";
 import { distToSegment, ringArea, type P2 } from "../src/gen/geom";
 import { ZONE } from "../src/gen/zoning";
 import type { City } from "../src/gen/types";
@@ -76,7 +77,9 @@ describe("blocks and parcels", () => {
 
   it("sizes lots within each zone's range", () => {
     for (const { p, c } of cities) {
-      for (const [zone, rule] of Object.entries(PARCEL_RULES)) {
+      for (const [zone, usual] of Object.entries(PARCEL_RULES)) {
+        // Distribution centers have the larger industrial lots, Main Street the smaller ones downtown.
+        const rule = Number(zone) === ZONE.industrial ? { minAreaM2: usual!.minAreaM2, maxAreaM2: BIG_INDUSTRIAL_LOT.maxAreaM2 } : Number(zone) === ZONE.cbd || Number(zone) === ZONE.mixed ? { minAreaM2: MAIN_STREET_LOT.minAreaM2, maxAreaM2: 3_000 } : americanLots(c.params.sprawl)[Number(zone)]!;
         // A landmark (a mall) holds its whole block as one lot.
         const held = new Set(c.landmarks.map((l) => l.parcel));
         const lots = c.parcels.filter((q, i) => q.zone === Number(zone) && !held.has(i));

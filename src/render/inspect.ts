@@ -71,6 +71,9 @@ export const LANDMARK_LABEL: Record<LandmarkKind, string> = {
   supermarket: "Supermarket", retailpark: "Retail park", petrol: "Petrol station", castle: "Castle", civic: "Public building", ruins: "Roman ruins",
 };
 
+/** What American towns call some of them. */
+const US_LANDMARK_LABEL: Partial<Record<LandmarkKind, string>> = { retailpark: "Shopping center", petrol: "Gas station" };
+
 const ROOF_LABEL = { flat: "Flat", gable: "Pitched (gable)", hip: "Pitched (hip)", sawtooth: "Sawtooth", terrace: "Roof terrace", dome: "Dome" } as const;
 const CELL = 50;
 
@@ -307,7 +310,7 @@ export class Inspector {
 
   private building(k: number): InspectInfo {
     const c = this.city, b = c.buildings[k];
-    const label = b.kind === "restaurant" && b.parcel < 0 ? "Beach bar" : isResort(b) && b.zone !== ZONE.mixed ? "Resort hotel" : b.kind === "station" && c.params.euro ? "Railway station" : BUILDING_LABEL[b.kind];
+    const label = b.kind === "restaurant" && b.parcel < 0 ? "Beach bar" : isResort(b) && b.zone !== ZONE.mixed ? "Resort hotel" : b.kind === "station" && c.params.euro ? "Railway station" : b.use ?? BUILDING_LABEL[b.kind];
     // A landmark's building carries the landmark's name.
     const owner = b.parcel >= 0 ? (c.landmarks ?? []).find((l) => l.parcel === b.parcel) : undefined;
     let name: string | null = b.name ?? (owner ? this.placeIn(owner.site) : null);
@@ -405,7 +408,7 @@ export class Inspector {
   private landmark(parcel: number): InspectInfo {
     const c = this.city;
     const l = (c.landmarks ?? []).find((q) => q.parcel === parcel)!;
-    const label = LANDMARK_LABEL[l.kind];
+    const label = (c.params.euro ? undefined : US_LANDMARK_LABEL[l.kind]) ?? LANDMARK_LABEL[l.kind];
     const name = this.placeIn(l.site);
     const parts = c.buildings.filter((b) => b.parcel === parcel);
     const rows: [string, string][] = [];

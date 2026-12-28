@@ -138,6 +138,10 @@ const ringMiddle = (r: Ring): P2 => [r.reduce((s, p) => s + p[0], 0) / r.length,
 /** Container colours: the big carriers' liveries, muted. */
 const BOX_COLORS = [0x2f6db5, 0xc0392b, 0xd9822b, 0x3e8e5a, 0x8e9aa6, 0x6b4f8a, 0xe2c044, 0x2b2f36, 0xb5651d];
 
+/** Smallest American city with a container port, people. Ports are on the coast: no cargo ship
+ * reaches a lake a few hundred metres across. */
+export const PORT_MIN_POPULATION = 25_000;
+
 export function buildPort(
   t: Terrain, d: DensityField, g: RoadGraph, bounds: Bounds, population: number,
   rail: RailPoint[], avoid: Ring[], rng: Rng,

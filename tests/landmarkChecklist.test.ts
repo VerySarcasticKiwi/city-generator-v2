@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PARAMS, LANDMARK_IDS, normalizeParams, type LandmarkId } from "../src/params";
+import { DEFAULT_EURO, DEFAULT_PARAMS, LANDMARK_IDS, normalizeParams, type LandmarkId } from "../src/params";
 import { decodeShare, encodeShare } from "../src/share";
 import { generateCity } from "../src/gen/pipeline";
 import { LANDMARKS, landmarkFits } from "../src/landmarkList";
@@ -18,8 +18,11 @@ describe("landmark checklist", () => {
     expect(at(30_000)("airport")).toEqual({ ok: false, why: "35k+ people" });
     expect(at(35_000)("airport").ok).toBe(true);
     expect(at(1_000)("cemeteries").why).toBe("1,500+ people");
-    expect(at(50_000, "river")("port")).toEqual({ ok: false, why: "needs coast or lake" });
-    expect(at(50_000, "lake")("port").ok).toBe(true);
+    expect(at(50_000, "lake")("port")).toEqual({ ok: false, why: "needs coast" });
+    expect(at(50_000, "coast")("port").ok).toBe(true);
+    const port = LANDMARKS.find((e) => e.id === "port")!, civic = LANDMARKS.find((e) => e.id === "civic")!;
+    expect(landmarkFits({ population: 50_000, water: "lake", euro: DEFAULT_EURO }, port).ok).toBe(true);
+    expect(landmarkFits({ population: 50_000, water: "lake", euro: DEFAULT_EURO }, civic).ok).toBe(false);
     expect(at(1_000)("schools").ok).toBe(true);
   });
 

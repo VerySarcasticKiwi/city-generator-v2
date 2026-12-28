@@ -130,6 +130,7 @@ export function citySVG(city: City, opts: { labels?: boolean } = {}): string {
   if (grounds.length) g("grounds", grounds);
 
   if (city.tracks?.length) g("tracks", fill(city.tracks, "#e9dfc4"));
+  if (city.yards) g("yards", [...fill(city.yards.drives, "#d3d0c8"), ...stroke(city.yards.fences, "#b39b7b", 0.2), ...stroke(city.yards.hedges, "#5f8a45", 0.9)]);
   if (city.pools?.length) g("pools", fill(city.pools, "#55bfd3"));
   const sea = city.seafront;
   if (sea && sea.sunbeds.length + sea.terraces.length) {

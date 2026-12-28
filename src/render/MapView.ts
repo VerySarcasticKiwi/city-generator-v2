@@ -24,6 +24,7 @@ import { buildSeafront2d, buildSeafront3d } from "./SeafrontLayer";
 import { buildEuroOverlay } from "./euroOverlay";
 import { buildParcelLayer, LOT_LINES_MAX_MPP } from "./ParcelLayer";
 import { buildBuildingLayer } from "./BuildingLayer";
+import { buildFences, buildYardLayer } from "./YardLayer";
 import { buildExtrusion } from "./Extrusion";
 import { Inspector, type InspectInfo } from "./inspect";
 import { buildCampusGround, buildGolfGround, buildGolfPins, buildGraveStones, buildPlaygroundKit, buildInfieldLayer, buildLandmarkGround, buildParkLayer, buildTreeLayer2d, buildTreeLayer3d, treeLodFor, type TreeLod } from "./NatureLayer";
@@ -285,7 +286,7 @@ export class MapView {
     const grounds = new Set((city.landmarks ?? []).filter((l) => l.ground.some((g) => g.kind === "lawn")).map((l) => l.parcel));
     // Hotel gardens are watered all summer.
     const lawns = new Set(city.params.med ? city.buildings.filter((b) => b.kind === "hotel").map((b) => city.parcels[b.parcel]) : []);
-    const lots = buildParcelLayer(city.parcels, this.tex("ground"), TILE.ground[0], new Set(city.buildings.map((b) => b.parcel)), old, grounds, city.params.med ? (p) => (lawns.has(p) ? HOTEL_LAWN : southernTint(p)) : city.params.euro ? euroTint : undefined);
+    const lots = buildParcelLayer(city.parcels, this.tex("ground"), TILE.ground[0], new Set(city.buildings.map((b) => b.parcel)), old, grounds, city.params.med ? (p) => (lawns.has(p) ? HOTEL_LAWN : southernTint(p)) : city.params.euro ? euroTint : lawnTint(city));
     this.lotLines = lots.lines;
     this.cityGroup.add(lots.group);
     this.cityGroup.add(buildInfieldLayer((city.interchanges ?? []).flatMap((ic) => ic.infields)));
@@ -346,6 +347,11 @@ export class MapView {
     const light = hillshade(t);
     this.forest = new ForestLayer(city.forest, (x, y) => light(Math.floor(x / t.cellM), Math.floor(y / t.cellM)), !!city.params.med);
     if (city.pools?.length || city.tracks?.length) this.cityGroup.add(buildPoolLayer(city.pools ?? [], city.tracks));
+    if (city.yards) {
+      const yards = buildYardLayer(city.yards);
+      tileGroup(yards);
+      this.cityGroup.add(yards);
+    }
     if (city.fields?.length) this.cityGroup.add(buildFieldLayer(city.fields));
     this.cityGroup.add(this.forest.floor, this.forest.flat);
     this.solid.add(this.forest.solid);
@@ -400,6 +406,11 @@ export class MapView {
     }, this.bases).mesh);
     tileGroup(extrusion);
     this.solid.add(extrusion);
+    if (city.yards) {
+      const fences = buildFences(city.yards, at);
+      tileGroup(fences);
+      this.solid.add(fences);
+    }
 
     // Roads and tracks: on the ground where they lie on it, and as bridges where they do not.
     const wet = (x: number, y: number) => isWater(city.terrain, x, y);
@@ -1039,6 +1050,22 @@ function euroRoads(city: City): { euro?: boolean; roundabouts?: City["roundabout
 /** Ground of European lots: gardens behind closed blocks and terraces, lawns round the estates. */
 function euroTint(p: { zone: number }): number | undefined {
   return p.zone === ZONE.resHigh ? 0xc3d9a6 : p.zone === ZONE.resLow || p.zone === ZONE.suburban ? 0xcddcae : p.zone === ZONE.mixed ? 0xd6dab8 : undefined;
+}
+
+/** Lawns of American houses, some watered and some dry. */
+const LAWNS = [0xc6d9a4, 0xbfd59b, 0xcddcae, 0xc9d9a9, 0xd3dcb2, 0xb9d193];
+
+/** Ground of American lots: lawns round the homes, and rough grass where an industrial lot is hardly built on. */
+function lawnTint(city: City): (p: { zone: number; areaM2: number; outer: P2[] }) => number | undefined {
+  const built = new Map<unknown, number>();
+  for (const b of city.buildings) if (b.zone === ZONE.industrial && b.parcel >= 0) built.set(city.parcels[b.parcel], (built.get(city.parcels[b.parcel]) ?? 0) + b.footprintM2);
+  return (p) => (p.zone === ZONE.industrial && (built.get(p) ?? 0) < 0.1 * p.areaM2 ? 0xced2ae : lawnOf(p));
+}
+
+function lawnOf(p: { zone: number; outer: P2[] }): number | undefined {
+  if (p.zone === ZONE.resHigh) return 0xcfdcb4;
+  if (p.zone !== ZONE.resLow && p.zone !== ZONE.suburban) return undefined;
+  return LAWNS[(Math.imul(Math.round(p.outer[0][0] * 7) + 13, 0x9e3779b1) >>> 9) % LAWNS.length];
 }
 
 const HOTEL_LAWN = 0xbccf8c;

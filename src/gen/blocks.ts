@@ -224,6 +224,8 @@ function edgeBlocks(
       band.push([closed(strip(a, b, r))]);
       // Round the joints and ends; a straight pass-through needs no disc.
       for (const n of [e.a, e.b]) if (deg[n] !== 2) band.push([closed(disc(P(n), r, 12))]);
+        // In a bend, the strips of its short pieces leave wedges between them.
+        else if (!g.euro && bends(g, n)) band.push([closed(disc(P(n), r, 24))]);
       x0 = Math.min(x0, a[0] - r, b[0] - r); y0 = Math.min(y0, a[1] - r, b[1] - r);
       x1 = Math.max(x1, a[0] + r, b[0] + r); y1 = Math.max(y1, a[1] + r, b[1] + r);
     }
@@ -277,6 +279,13 @@ function edgeBlocks(
     }
   }
   return out;
+}
+
+/** Whether a street turns at a node it runs through. */
+function bends(g: RoadGraph, n: number): boolean {
+  const [p, q] = g.adj[n].map((k) => g.nodes[g.edges[k].a === n ? g.edges[k].b : g.edges[k].a]), c = g.nodes[n];
+  const ux = c.x - p.x, uy = c.y - p.y, vx = q.x - c.x, vy = q.y - c.y;
+  return Math.abs(ux * vy - uy * vx) > 0.03 * M.hypot(ux, uy) * M.hypot(vx, vy);
 }
 
 interface Wet { rings: Ring[]; x0: number; y0: number; x1: number; y1: number }

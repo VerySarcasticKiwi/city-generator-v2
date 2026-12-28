@@ -587,9 +587,23 @@ export function nameCity(city: City, rng: Rng): CityNames {
   nameSchools(city, nm, cityName, places);
   nameServices(city, nm, cityName, places);
   nameGreenSpaces(city, nm, cityName, places);
+  if (!city.params.euro) nameTownBuildings(city, cityName, places);
   const waterfront = nameWaterfront(city, nm, cityName, places, hasRiver, hasLake);
   const exits = (city.interchanges ?? []).flatMap((ic) => ic.gores.map(([x, y]) => ({ exit: ic.exit, x, y })));
   return { city: cityName, streets, places, waterLines, exits, ...(waterfront ? { waterfront } : {}) };
+}
+
+/** Labels for the courthouse, city hall and the like, and for the big stores, from the names their
+ * buildings carry. */
+function nameTownBuildings(city: City, cityName: string, places: PlaceLabel[]): void {
+  for (const l of city.landmarks ?? []) {
+    if (l.kind !== "civic" && l.kind !== "supermarket" && l.kind !== "retailpark") continue;
+    const b = (city.buildings ?? []).find((q) => q.parcel === l.parcel && q.name);
+    if (!b) continue;
+    const name = b.name === "City Hall" ? `${cityName} City Hall` : b.name === "Convention Center" ? `${cityName} Convention Center` : b.name!;
+    // (The second store of a chain keeps its name, without a label.)
+    if (!places.some((q) => q.name === name)) places.push({ name, kind: "landmark", x: l.x, y: l.y, sizeM: l.kind === "civic" ? 70 : 110 });
+  }
 }
 
 /** Promenades (Riverwalk, Harbor Walk), beaches and the marina. Named last, so towns without

@@ -21,6 +21,7 @@ import type { Field } from "./euro/countryside";
 import type { Roundabout } from "./euro/roundabouts";
 import type { Square } from "./euro/squares";
 import type { Buses } from "./special/buses";
+import type { Yards } from "./us/homes";
 import type { Seafront } from "./med/seafront";
 
 /** World coordinates are metres. x grows east, y grows north, origin at the south-west corner. */
@@ -60,7 +61,9 @@ export interface City {
   forest: Forest;
   /** European cities: the fields round the city. */
   fields?: Field[];
-  /** Mediterranean cities: the swimming pools. */
+  /** American towns: driveways, fences and hedges round the houses. */
+  yards?: Yards;
+  /** Swimming pools behind houses and hotels (Mediterranean and American cities). */
   pools?: Ring[];
   /** Mediterranean cities: beach umbrellas and restaurant terraces. */
   seafront?: Seafront;
