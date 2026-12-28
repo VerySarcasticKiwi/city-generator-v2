@@ -6,7 +6,7 @@ import type { Building } from "../buildings";
 import * as clip from "../clip";
 import { boundsOf, closeRing, disc, distToSegment, openRing, ringArea, strip, type P2, type Ring } from "../geom";
 import { pointInRing } from "../buildings";
-import type { Parcel } from "../parcels";
+import { MIN_FRONTAGE_M, type Parcel } from "../parcels";
 import { rowOf } from "../roads/classes";
 import { filterEdges, type RoadGraph } from "../roads/graph";
 import type { Landmark } from "../special/landmarks";
@@ -127,8 +127,8 @@ function fillIn(g: RoadGraph, drop: ReadonlySet<number>, filled: Map<number, cli
 }
 
 /** Closes the gaps of streets that were given up: the lot that lies along most of one takes its ground. */
-export function closeGaps(g: RoadGraph, drop: ReadonlySet<number>, parcels: Parcel[], blocks: Block[], landmarks: Landmark[], held: Ring[], water: Ring[][]): void {
-  const boxes = parcels.map((p) => boundsOf(p.outer)), seen = new Set<number>(), filled = new Map<number, clip.Polygon[]>();
+export function closeGaps(g: RoadGraph, drop: ReadonlySet<number>, parcels: Parcel[], blocks: Block[], landmarks: Landmark[], held: Ring[], water: Ring[][], largestLot: (zone: number) => number): void {
+  const boxes = parcels.map((p) => boundsOf(p.outer)), seen = new Set<number>(), filled = new Map<number, clip.Polygon[]>(), grown = new Map<number, number>();
   for (const first of [...drop].sort((a, b) => a - b)) {
     if (seen.has(first)) continue;
     seen.add(first);
@@ -161,7 +161,14 @@ export function closeGaps(g: RoadGraph, drop: ReadonlySet<number>, parcels: Parc
           if (j !== undefined) beside.set(j, (beside.get(j) ?? 0) + l / n);
         }
       });
-      const lot = [...beside].filter(([k]) => !parcels[k].holes.length).sort((p, q) => q[1] - p[1] || p[0] - q[0])[0]?.[0];
+      // Not one that would lose its own street by it, or grow out of its district.
+      const fits = (k: number): boolean => {
+        const taken = [ring, ...(filled.get(k) ?? []).map((q) => q[0] as Ring)];
+        const left = parcels[k].street.filter(([a, b]) => !taken.some((r) => pointInRing([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], r))).reduce((s, [a, b]) => s + M.hypot(b[0] - a[0], b[1] - a[1]), 0);
+        return left >= MIN_FRONTAGE_M && parcels[k].areaM2 + (grown.get(k) ?? 0) + areaM2 <= largestLot(parcels[k].zone);
+      };
+      const lot = [...beside].filter(([k]) => !parcels[k].holes.length && fits(k)).sort((p, q) => q[1] - p[1] || p[0] - q[0])[0]?.[0];
+      if (lot !== undefined) grown.set(lot, (grown.get(lot) ?? 0) + areaM2);
       if (lot !== undefined) filled.set(lot, [...(filled.get(lot) ?? []), [closeRing(ring)]]);
     }
   }

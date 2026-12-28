@@ -18,7 +18,7 @@ import { EDGE_LOT_DEPTH_M, buildBlocks } from "./blocks";
 import { waterPolygons, type WaterPolygon } from "./waterOutline";
 import { planBuses } from "./special/buses";
 import { MARINA_MIN_POPULATION, promenadeTrees, siteBeaches, siteMarina, sitePromenades, marinaQuay } from "./special/waterfront";
-import { buildParcels, courtyards, OLD_TOWN_LOT, BIG_INDUSTRIAL_LOT, americanLots } from "./parcels";
+import { buildParcels, courtyards, OLD_TOWN_LOT, BIG_INDUSTRIAL_LOT, VACANT_FACTOR, americanLots } from "./parcels";
 import { buildBuildings, CROWDED_PER_KM2, pointInRing, type Building } from "./buildings";
 import { settle } from "./homes";
 import { addChurches, addFactories, addGarages, plazaTrees, siteLandmarks, type SiteApi } from "./special/landmarks";
@@ -455,7 +455,8 @@ export const STAGES: readonly Stage[] = [
         const all = [...houses, ...(ctx.scratch.landmarkBuildings ?? []), ...transportBuildings(c.transport!)];
         for (let pass = 0; pass < 3; pass++) {
           const drop = idleStreets(ctx.scratch.streets!, all, keep, euro ? undefined : AMERICAN_NEAR_M, !euro);
-          if (!euro && drop.size) closeGaps(ctx.scratch.streets!, drop, c.parcels!, c.blocks!, c.landmarks!, [...c.transport!.reserved, ...(ot ? [ot.square] : []), ...(c.campus ? [c.campus.site] : []), ...(c.golf ? [c.golf.site] : [])], (ctx.scratch.water ?? []).map((w) => w.rings));
+          const lots = americanLots(ctx.params.sprawl);
+          if (!euro && drop.size) closeGaps(ctx.scratch.streets!, drop, c.parcels!, c.blocks!, c.landmarks!, [...c.transport!.reserved, ...(ot ? [ot.square] : []), ...(c.campus ? [c.campus.site] : []), ...(c.golf ? [c.golf.site] : [])], (ctx.scratch.water ?? []).map((w) => w.rings), (zone) => (lots[zone] ? VACANT_FACTOR * lots[zone]!.maxAreaM2 : Infinity));
           takeBack(ctx, drop);
         }
       }
