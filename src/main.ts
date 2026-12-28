@@ -11,6 +11,7 @@ import { bindViewControls } from "./ui/ViewToggle";
 import { RAMP_CSS, type OverlayImage, type OverlayKind } from "./render/overlays";
 import { decodeShare, encodeShare, SHARE_VERSION, type SharedView } from "./share";
 import { bindInfoPanel } from "./ui/InfoPanel";
+import { bindAbout } from "./ui/About";
 import { annotate, download, drawLegend, fileName, saveBlob } from "./export/png";
 import { citySVG } from "./export/svg";
 import { cityGeoJSON } from "./export/geojson";
@@ -25,6 +26,8 @@ function showNotice(title: string, text: string): void {
   notice.querySelector("p")!.textContent = text;
   notice.hidden = false;
 }
+
+bindAbout();
 
 /** The map, or a message in its place when the browser cannot draw it. */
 function openMap(): MapView {
@@ -144,8 +147,17 @@ let cityName = "";
 let currentCity: City | null = null;
 let pendingView: SharedView | undefined = shared?.view;
 
+/** The words on the empty map, until the first city is drawn. */
+const loading = $("loading");
+const LOADING_TEXT = [loading.querySelector("h2")!.textContent!, loading.querySelector("p")!.textContent!];
+function setLoading(title: string, text: string): void {
+  loading.querySelector("h2")!.textContent = title;
+  loading.querySelector("p")!.textContent = text;
+}
+
 async function generate() {
   setBusy(true);
+  setLoading(LOADING_TEXT[0], LOADING_TEXT[1]);
   setSheet(false);
   progressBar.value = 0;
   try {
@@ -158,6 +170,7 @@ async function generate() {
       { slowMs },
     );
     map.setCity(city);
+    loading.hidden = true;
     currentCity = city;
     generatedParams = city.params;
     form.setMissing(city.params, missingLandmarks(city));
@@ -178,7 +191,11 @@ async function generate() {
     const built = city.density.centres.length, asked = city.params.centres;
     progressLabel.textContent = `Generated in ${(elapsedMs / 1000).toFixed(2)} s: ${cityName}` + (built < asked ? `. This city has room for ${built === 1 ? "one centre" : `${built} centres`}, not ${asked}.` : "");
   } catch (e) {
-    progressLabel.textContent = e instanceof CancelledError ? "Cancelled" : `Error: ${friendlyError((e as Error).message)}`;
+    const cancelled = e instanceof CancelledError;
+    const problem = cancelled ? "" : friendlyError((e as Error).message);
+    progressLabel.textContent = cancelled ? "Cancelled" : `Error: ${problem}`;
+    if (cancelled) setLoading("No city yet", "Press Generate city to build one.");
+    else setLoading("The city could not be built", problem);
   } finally {
     setBusy(false);
   }

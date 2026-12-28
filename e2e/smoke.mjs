@@ -61,6 +61,21 @@ try {
   // The bare address opens on the chosen city (src/opening.ts); the rest runs on the default American one.
   const opening = await page.evaluate(() => ({ name: window.__map["city"].names.city, style: document.querySelector("#param-style").value, old: !document.querySelector("#old-link").hidden }));
   if (opening.name !== "Almadora" || opening.style !== "mediterranean" || opening.old) fail(`the site opens on ${JSON.stringify(opening)}`); else ok("the site opens on Almadora");
+  // First-visit pieces: the loading message goes, no dots over the city's name, the About panel, the link preview.
+  if (await page.locator("#loading").isVisible()) fail("the loading message stays over the finished city"); else ok("the loading message goes when the city is drawn");
+  const dots = () => page.locator(".centre-marker:visible").count();
+  const dotsPlain = await dots();
+  await page.selectOption("#overlay", "density");
+  const dotsOverlay = await dots();
+  await page.selectOption("#overlay", "none");
+  if (dotsPlain !== 0 || dotsOverlay === 0 || (await dots()) !== 0) fail(`city-centre dots: ${dotsPlain} on the plain map, ${dotsOverlay} with an overlay`); else ok("city-centre dots show only with an overlay");
+  await page.click(".brand .open-about");
+  const aboutOpen = await page.locator("#about").isVisible();
+  await page.keyboard.press("Escape");
+  if (!aboutOpen || (await page.locator("#about").isVisible())) fail("the About panel does not open and close"); else ok("the About panel opens, and Escape closes it");
+  const preview = await page.getAttribute('meta[property="og:image"]', "content");
+  const served = await page.evaluate(async () => Promise.all(["preview.jpg", "licenses.txt"].map(async (f) => (await fetch(f)).headers.get("content-type"))));
+  if (!/^https:\/\/.+\/preview\.jpg$/.test(preview) || !/jpeg/.test(served[0]) || !/plain/.test(served[1])) fail(`link preview ${preview}, files ${served}`); else ok(`link preview picture: ${preview}`);
   await page.goto("http://localhost:4180/?seed=1");
   await page.waitForFunction(() => /Generated/.test(document.querySelector("#progress-label")?.textContent ?? ""), null, { timeout: 120_000 });
   const before = await label();

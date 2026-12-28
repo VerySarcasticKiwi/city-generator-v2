@@ -3,7 +3,20 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>City Generator</title>
+    <title>City Generator: realistic cities, to scale</title>
+    <meta name="description" content="Design a realistic city with sliders and explore it in 2D or 3D: American, European or Mediterranean, with every street and building to scale. Free, in your browser." />
+    <!-- The card shown when a link is shared. Pictures need a full address: see .env. There is no
+         og:url on purpose, because it would send every shared city's link to the opening city. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="City Generator" />
+    <meta property="og:title" content="City Generator: realistic cities, to scale" />
+    <meta property="og:description" content="Design a realistic city with sliders and explore it in 2D or 3D, with every street and building to scale." />
+    <meta property="og:image" content="%VITE_SITE_URL%preview.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A generated Mediterranean harbour town seen from above in 3D" />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect x=%222%22 y=%226%22 width=%224%22 height=%2210%22 fill=%22%235b6472%22/%3E%3Crect x=%227%22 y=%222%22 width=%224%22 height=%2214%22 fill=%22%231d2430%22/%3E%3Crect x=%2212%22 y=%228%22 width=%223%22 height=%228%22 fill=%22%235b6472%22/%3E%3C/svg%3E" />
   </head>
   <body>
@@ -19,6 +32,7 @@
           <h1>City Generator</h1>
           <p class="tagline">Realistic cities, to scale</p>
         </div>
+        <button type="button" class="btn small open-about" aria-haspopup="dialog">About</button>
       </header>
 
       <div class="scroll" id="settings-sheet">
@@ -65,6 +79,8 @@
             <p id="share-status" role="status" aria-live="polite"></p>
           </div>
         </details>
+        <!-- Phones have no room for the header, so its About button is repeated here. -->
+        <button type="button" class="btn wide open-about in-sheet" aria-haspopup="dialog">About City Generator</button>
       </div>
 
       <footer class="run">
@@ -112,6 +128,10 @@
         <p>This link was made with an earlier version of the generator, which built this city differently. The settings are the same; the streets are not.</p>
         <button type="button" class="btn small">OK</button>
       </div>
+      <div id="loading">
+        <h2>Building your city…</h2>
+        <p>Laying out streets, homes and parks. This takes a few seconds.</p>
+      </div>
       <div id="map-message" role="alert" hidden><h2></h2><p></p></div>
       <div id="legend" hidden>
         <div class="title"></div>
@@ -120,6 +140,21 @@
         <ul class="cats"></ul>
       </div>
     </main>
+    <dialog id="about" aria-labelledby="about-title">
+      <header>
+        <h2 id="about-title">About City Generator</h2>
+        <button type="button" class="close" aria-label="Close" title="Close (Esc)">×</button>
+      </header>
+      <p>City Generator builds realistic towns and cities from the settings you choose. Pick a style, move the sliders and press <b>Generate city</b>. Streets, lots and buildings are all drawn to scale.</p>
+      <ul>
+        <li>Switch between 2D and 3D, or see the city at night.</li>
+        <li>Click or tap a building or street to see its details.</li>
+        <li>Copy a link to share the exact city you made, or save it as a picture or map file.</li>
+      </ul>
+      <p>Every city, street and place name is invented. Any likeness to a real place is a coincidence.</p>
+      <p>Found a problem or have an idea? <a href="https://github.com/VerySarcasticKiwi/city-generator-v2/issues" target="_blank" rel="noopener">Send feedback on GitHub</a>.</p>
+      <p class="credits">Built with <a href="https://threejs.org/" target="_blank" rel="noopener">three.js</a> and other open-source software. <a href="./licenses.txt" target="_blank">Read the licences</a>.</p>
+    </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
