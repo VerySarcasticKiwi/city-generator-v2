@@ -127,7 +127,8 @@ How the relief is drawn: every flat layer (lots, streets, parks, water, overlays
 ## CI and deployment
 
 - **CI** (`.github/workflows/ci.yml`) runs on every pull request and every push to main. The unit tests are split over four machines; a fifth runs the type check, the production build and the end-to-end browser test: views, share-link round trip, PNG, SVG and GeoJSON export. Its screenshots and PNGs are uploaded as an artifact. The last job, "test", passes only when all the others did.
-- **Site address**: `VITE_SITE_URL` in `.env`, with a slash at the end. Only the picture in link previews (`public/preview.jpg`, 1200 × 630) needs it; change it when the site moves to its own domain.
+- **Site address**: `VITE_SITE_URL` in `.env`, with a slash at the end. Only the picture in link previews (`public/preview.jpg`, 1200 × 630) needs it.
+- **Own domain**: the site is served at the root of cityseed.app. The domain is set in Settings > Pages; because the site is published by a workflow, no `CNAME` file is needed. DNS: `A` records for `@` to 185.199.108.153, 185.199.109.153, 185.199.110.153 and 185.199.111.153, and a `CNAME` for `www` to `verysarcastickiwi.github.io`. GitHub then forwards the old github.io address.
 - **Deploy** (`.github/workflows/deploy.yml`) publishes `dist/` to GitHub Pages after CI passes on main. The site is static and client-only (`base: "./"`), so it works at any path. Two one-time settings are needed:
   1. **Pages:** in Settings > Pages, set Source to "GitHub Actions".
   2. **Block failing merges:** in Settings > Rules > Rulesets, add a branch ruleset for the default branch, tick "Require status checks to pass" and add the check named `test`.
