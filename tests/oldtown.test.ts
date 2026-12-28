@@ -28,7 +28,7 @@ const deepInside = (p: { x: number; y: number }, m: number) => insideOldTown(ot,
 describe("old town style", () => {
   it("is off for North American towns and survives a share link", () => {
     expect(generateCity({ ...DEFAULT_PARAMS, seed: 5, population: 5_000, areaKm2: 4 }, { until: "density" }).oldTown).toBeNull();
-    expect(encodeShare(DEFAULT_PARAMS)).not.toContain("style");
+    expect(encodeShare(DEFAULT_PARAMS)).toBe("seed=1");
     expect(decodeShare(`?${encodeShare(params)}`)!.params.style).toBe("european");
     expect(normalizeParams({ style: "martian" as never }).style).toBe("north-american");
   });

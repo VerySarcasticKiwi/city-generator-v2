@@ -1,8 +1,12 @@
-/** Share links: the seed and every parameter in the URL query, so opening the link rebuilds the
- * identical city (the generator is deterministic). Short keys keep links readable. An optional
- * view (2D/3D, centre, zoom, tilt, turn) brings the recipient to the same spot. */
+/** Share links: one `seed` value in the URL query, so opening the link rebuilds the identical city
+ * (the generator is deterministic). It is the plain seed when everything else is at its usual value,
+ * and otherwise the seed, a dash and a short code for the settings (src/shareCode.ts).
+ *
+ * Links made before 28 December 2026 spell out every setting and the view (`?v=3&seed=…&pop=…`).
+ * They are still read, and open the same city at the same spot. */
 
 import { normalizeParams, type CityParams, type EuroParams, type LandmarkId, type MedParams } from "./params";
+import { decodeSettings, encodeSettings } from "./shareCode";
 
 /** Bump if the generator changes in a way that alters cities for the same parameters. Links carry
  * it, so a visitor with an older link is told why the city is not the one that was shared.
@@ -10,6 +14,7 @@ import { normalizeParams, type CityParams, type EuroParams, type LandmarkId, typ
  * 3: American downtowns, houses, streets, shops and land reworked. */
 export const SHARE_VERSION = 3;
 
+/** The keys of the long links. */
 const KEYS: [keyof CityParams, string][] = [
   ["seed", "seed"],
   ["population", "pop"],
@@ -47,26 +52,18 @@ export interface SharedView {
   night?: boolean;
 }
 
-export function encodeShare(p: CityParams, view?: SharedView): string {
-  const q = new URLSearchParams();
-  q.set("v", String(SHARE_VERSION));
-  for (const [key, short] of KEYS) {
-    // The default style is left out, so links made before styles existed still match.
-    if (key === "style" && p.style === "north-american") continue;
-    q.set(short, String(p[key]));
-  }
-  if (p.euro) for (const [key, short] of EURO_KEYS) q.set(short, String(p.euro[key]));
-  if (p.med) for (const [key, short] of MED_KEYS) q.set(short, String(p.med[key]));
-  // Landmarks the user left out; none (the default) adds nothing, so older links still match.
-  if (p.skip.length || p.euro) q.set("no", p.skip.join(","));
-  if (view) {
-    q.set("view", view.mode);
-    q.set("at", [view.cx, view.cy].map((n) => Math.round(n)).join(","));
-    q.set("mpp", String(Number(view.mpp.toPrecision(3))));
-    if (view.mode === "3d") q.set("tb", [view.tilt, view.bearing].map((n) => Math.round(n)).join(","));
-    if (view.night) q.set("night", "1");
-  }
-  return q.toString();
+/** The link's query string for a city. */
+export function encodeShare(p: CityParams): string {
+  const code = encodeSettings(p, SHARE_VERSION);
+  return `seed=${p.seed}${code && `-${code}`}`;
+}
+
+/** The city in whatever was typed or pasted into the Seed box, when that is more than a number:
+ * a link, or the seed value of one. */
+export function decodePasted(text: string): CityParams | null {
+  const t = text.trim();
+  const query = /[?&]seed=/.test(t) ? t.slice(t.indexOf("?") + 1).split("#")[0] : /^\d+-[0-9A-Za-z]+$/.test(t) ? `seed=${t}` : "";
+  return decodeShare(query)?.params ?? null;
 }
 
 /** Parameters from a query string, or null when it carries no city. Values are normalised, so a
@@ -74,6 +71,12 @@ export function encodeShare(p: CityParams, view?: SharedView): string {
 export function decodeShare(search: string): { params: CityParams; view?: SharedView; version: number } | null {
   const q = new URLSearchParams(search);
   if (!q.has("seed")) return null;
+  const [, seed, code] = /^(\d+)-(.+)$/.exec(q.get("seed")!.trim()) ?? [];
+  if (code) {
+    // A damaged code still gives the seed, with the usual settings.
+    const settings = decodeSettings(code);
+    return { params: normalizeParams({ ...settings?.raw, seed: Number(seed) }), version: settings?.version ?? SHARE_VERSION };
+  }
   const raw: Record<string, unknown> = {};
   for (const [key, short] of KEYS) {
     const v = q.get(short);
@@ -87,7 +90,7 @@ export function decodeShare(search: string): { params: CityParams; view?: Shared
   const no = q.get("no");
   if (no || (no === "" && own)) raw.skip = no.split(",") as LandmarkId[];
   const params = normalizeParams(raw as Partial<CityParams>);
-  const version = Number(q.get("v")) || SHARE_VERSION; // (hand-written links carry none)
+  const version = Number(q.get("v")) || SHARE_VERSION; // (plain seeds carry none)
   const mode = q.get("view");
   const at = q.get("at")?.split(",").map(Number);
   const mpp = Number(q.get("mpp"));

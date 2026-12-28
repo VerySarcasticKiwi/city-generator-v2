@@ -42,7 +42,7 @@ function openMap(): MapView {
 }
 const map = openMap();
 map.onContextChange((lost) => {
-  if (lost) showNotice("The map stopped for a moment", "The graphics card was reset. The map comes back by itself; if it does not, reload the page. The link in the address bar keeps this city and view.");
+  if (lost) showNotice("The map stopped for a moment", "The graphics card was reset. The map comes back by itself; if it does not, reload the page. This city and view are kept.");
   else notice.hidden = true;
 });
 const client = new GeneratorClient();
@@ -135,17 +135,23 @@ function setBusy(busy: boolean) {
   progressBar.hidden = !busy; // only the status line stays once the city is done
 }
 
-/** The link for the city on screen and the current view. */
+/** The link for the city on screen. */
 function shareUrl(): string {
-  const city = generatedParams ?? form.get();
+  return `${location.origin}${location.pathname}?${encodeShare(generatedParams ?? form.get())}`;
+}
+
+/** Puts the link in the address bar. The view is not part of it: the browser keeps that with the
+ * page's history entry, so a reload still comes back to the same spot. */
+function syncAddress(): void {
   const v = map.view;
   const view: SharedView = { mode: map.viewMode, cx: v.cx, cy: v.cy, mpp: v.mpp, tilt: v.tilt, bearing: v.bearing, night: map.night };
-  return `${location.origin}${location.pathname}?${encodeShare(city, view)}`;
+  history.replaceState({ view }, "", shareUrl());
 }
 let generatedParams: ReturnType<typeof form.get> | null = null;
 let cityName = "";
 let currentCity: City | null = null;
-let pendingView: SharedView | undefined = shared?.view;
+/** Where to look once the city is there: as before a reload, or as an older link says. */
+let pendingView: SharedView | undefined = (history.state as { view?: SharedView } | null)?.view ?? shared?.view;
 
 /** The words on the empty map, until the first city is drawn. */
 const loading = $("loading");
@@ -182,7 +188,7 @@ async function generate() {
       setNight(!!v.night);
       map.setView({ cx: v.cx, cy: v.cy, mpp: v.mpp, tilt: v.tilt, bearing: v.bearing });
     }
-    history.replaceState(null, "", shareUrl());
+    syncAddress();
     // Trams and bike lanes are only in European cities.
     const euroOption = overlaySelect.querySelector<HTMLOptionElement>('option[value="euro"]')!;
     euroOption.hidden = euroOption.disabled = !city.params.euro;
@@ -217,15 +223,15 @@ const setSheet = (open: boolean) => {
 settingsBtn.addEventListener("click", () => setSheet(!document.body.classList.contains("sheet-open")));
 map.onPointerDown(() => setSheet(false));
 
-// The address bar follows the view, so a reload or a bookmark comes back to the same spot.
+// The history entry follows the view, so a reload comes back to the same spot.
 let urlTimer = 0;
 const syncUrl = () => {
   window.clearTimeout(urlTimer);
-  urlTimer = window.setTimeout(() => { if (generatedParams) history.replaceState(null, "", shareUrl()); }, 400);
+  urlTimer = window.setTimeout(() => { if (generatedParams) syncAddress(); }, 400);
 };
 map.onViewChange(syncUrl);
 $("night").addEventListener("click", syncUrl);
-window.addEventListener("pagehide", () => { if (generatedParams) history.replaceState(null, "", shareUrl()); });
+window.addEventListener("pagehide", () => { if (generatedParams) syncAddress(); });
 
 if (shared && shared.version < SHARE_VERSION) {
   const old = $("old-link");
@@ -236,10 +242,10 @@ if (shared && shared.version < SHARE_VERSION) {
 const shareStatus = $<HTMLParagraphElement>("share-status");
 $("copy-link").addEventListener("click", async () => {
   const url = shareUrl();
-  history.replaceState(null, "", url);
+  syncAddress();
   try {
     await navigator.clipboard.writeText(url);
-    shareStatus.textContent = "Link copied. It opens this exact city and view.";
+    shareStatus.textContent = "Link copied. It opens this exact city, seen whole from above.";
   } catch {
     shareStatus.textContent = "Link is in the address bar (the clipboard was not available).";
   }
