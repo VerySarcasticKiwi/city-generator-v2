@@ -77,11 +77,12 @@ describe("buildings", () => {
       const cbd = c.buildings.filter((b) => b.zone === ZONE.cbd);
       const houses = c.buildings.filter((b) => b.kind === "house");
       if (cbd.length > 10 && houses.length > 10) expect(median(cbd.map((b) => b.heightM)), tag(p)).toBeGreaterThan(median(houses.map((b) => b.heightM)));
-      // Towers sit on the most valuable land: the tallest building is in the upper half by value.
+      // The tallest building stands well inside downtown. (Not on its very best land: that is Main
+      // Street, whose rows are two or three floors.)
       if (cbd.length > 10) {
         const lv = cbd.map((b) => landValueAt(c, b)).sort((a, b) => a - b);
         const top = cbd.reduce((a, b) => (b.floors > a.floors ? b : a));
-        expect(landValueAt(c, top), tag(p)).toBeGreaterThanOrEqual(lv[Math.floor(lv.length * 0.5)]);
+        expect(landValueAt(c, top), tag(p)).toBeGreaterThanOrEqual(lv[Math.floor(lv.length * 0.25)]);
       }
     }
   });

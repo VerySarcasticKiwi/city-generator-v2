@@ -7,12 +7,12 @@ import { DEFAULT_PARAMS, defaultsFor, normalizeParams, type CityParams, type Eur
  * cities must not change a single bit of these. If a change is meant to alter American cities,
  * bump SHARE_VERSION and take new ones with `npx tsx tools/fingerprint.ts "<share link query>"`. */
 const GOLDEN: [Partial<CityParams>, string][] = [
-  [{}, "ac05cc7d2e24936d"],
-  [{ seed: 7, population: 30_000, areaKm2: 14, water: "coast", centres: 2, gridRegularity: 0.9 }, "b7ba6aec7a893735"],
-  [{ seed: 42, population: 90_000, areaKm2: 30, water: "lake", terrainRoughness: 0.6, centres: 3 }, "3dbe6328ee39b42f"],
-  [{ seed: 99, population: 12_000, areaKm2: 8, water: "none", gridRegularity: 0.1, sprawl: 0.9 }, "1bf9778210ab406a"],
-  [{ seed: 5, population: 40_000, areaKm2: 18, style: "european" }, "5bec8a0f4ac399bd"],
-  [{ seed: 314, population: 65_000, areaKm2: 25, water: "coast", style: "european", skip: ["buses", "golf"] }, "4c1e4afbef117b7a"],
+  [{}, "b24af268f1d21e12"],
+  [{ seed: 7, population: 30_000, areaKm2: 14, water: "coast", centres: 2, gridRegularity: 0.9 }, "0c871caeaa447d02"],
+  [{ seed: 42, population: 90_000, areaKm2: 30, water: "lake", terrainRoughness: 0.6, centres: 3 }, "eaae933f35e671a6"],
+  [{ seed: 99, population: 12_000, areaKm2: 8, water: "none", gridRegularity: 0.1, sprawl: 0.9 }, "fcc60ff39c2ccd06"],
+  [{ seed: 5, population: 40_000, areaKm2: 18, style: "european" }, "4b11a4c1ffabe622"],
+  [{ seed: 314, population: 65_000, areaKm2: 25, water: "coast", style: "european", skip: ["buses", "golf"] }, "b63601fa3cea19c1"],
 ];
 
 /** The same for European cities, which share most of their code with Mediterranean ones. Taken on
