@@ -15,12 +15,12 @@ describe("2.5D extrusion", () => {
     expect(stats.triangles).toBeLessThan(1_000_000);
   });
 
-  it("raises buildings to true scale: 10 floors stand 30 to 40 m", () => {
-    const ten = city.buildings.filter((b) => b.floors === 10 && b.kind !== "industrial" && b.kind !== "retail");
+  it("raises buildings to true scale: 3 to 4 m a floor", () => {
+    const ten = city.buildings.filter((b) => b.floors >= 6 && ["apartment", "office", "mixed", "hotel"].includes(b.kind) && !b.baseM);
     expect(ten.length).toBeGreaterThan(0);
     for (const b of ten) {
-      expect(b.heightM).toBeGreaterThanOrEqual(30);
-      expect(b.heightM).toBeLessThanOrEqual(40);
+      expect(b.heightM).toBeGreaterThanOrEqual(3 * b.floors);
+      expect(b.heightM).toBeLessThanOrEqual(4 * b.floors + 1);
     }
   });
 
@@ -76,6 +76,6 @@ describe("2.5D extrusion", () => {
     expect(new Set(lotKinds.map((k) => FACADE_OF[k])).size).toBe(lotKinds.length);
     const { geometry } = buildExtrusionGeometry(city.buildings);
     const used = geometry.groups.filter((g) => g.count > 0).map((g) => EXTRUSION_MATERIALS[g.materialIndex!]);
-    for (const kind of new Set(city.buildings.map((b) => b.kind))) expect(used).toContain(FACADE_OF[kind]);
+    for (const b of city.buildings) expect(used).toContain(b.facade ?? FACADE_OF[b.kind]);
   });
 });

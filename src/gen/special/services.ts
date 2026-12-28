@@ -128,6 +128,8 @@ function layOutHospital(b: Block, zone: number, floors: number, maxFloors: numbe
 /** Fire stations, added one at a time at the built lot farthest from every station so far
  * (starting downtown), until every lot is within reach and there is one per 15,000 people.
  * `place` builds a station near a point and says where it ended up (null if it could not). */
+const FIRST_STATION_M = 420;
+
 export function fireStations(built: P2[], centre: P2, population: number, place: (p: P2) => P2 | null, reach = FIRE_REACH_M, want = Math.max(1, Math.round(population / PEOPLE_PER_FIRE_STATION))): P2[] {
   const out: P2[] = [];
   const d = built.map(() => Infinity);
@@ -248,15 +250,19 @@ export function siteServices(api: SiteApi, parcels: Parcel[], params: CityParams
     if (!arterialLot.has(i)) arterialLot.set(i, parcels[i].street.some(([a, b]) => ctx.onArterial([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])));
     return arterialLot.get(i)!;
   };
+  // The first American station stands on a main road a few blocks from Main Street.
+  let first = !params.euro;
   const place = (pt: P2): P2 | null => {
+    const ring = first ? FIRST_STATION_M : 0, road = first ? 900 : 300;
+    first = false;
     // Within 600 m of the point if a lot there takes a station, else up to 1.2 km.
     for (const reach of [600, 1200]) {
       const near = lots
         .map((i) => ({ i, d: M.hypot(centroids[i][0] - pt[0], centroids[i][1] - pt[1]) }))
         .filter((x) => x.d <= reach && api.lotFree(x.i))
         .sort((p, q) => p.d - q.d || p.i - q.i)
-        .slice(0, 150)
-        .map((x) => ({ ...x, score: x.d + (onArt(x.i) ? 0 : 300) }))
+        .slice(0, ring ? 1200 : 150)
+        .map((x) => ({ ...x, score: (ring ? Math.abs(x.d - ring) : x.d) + (onArt(x.i) ? 0 : road) }))
         .sort((p, q) => p.score - q.score || p.i - q.i);
       for (const { i } of near) {
         const plan = layOutFireStation(parcels[i], params.population >= 30_000 ? 3 : 2);

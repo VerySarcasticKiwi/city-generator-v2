@@ -31,8 +31,12 @@ import { isInfield, isLimitedAccess } from "./interchanges";
 import { LATTICE_M, dropAlongHighways, trimLooseArterials } from "./primary";
 import { oldTownLanes, type OldTown } from "../oldtown";
 import { pointInRing } from "../buildings";
+import { roundCorners, winding } from "../us/streets";
+import { rasterizeRings } from "../raster";
 import { M } from "../dmath";
 
+/** How far the grid of the older quarters reaches from downtown, m per unit of regularity and root of the population. */
+const GRID_REACH = 12;
 /** All grid districts share one lattice module, an eighth of the arterial spacing (about 100 m),
  * so streets line up across district boundaries and with the arterial grid. Each zone keeps every
  * n-th line of each family: downtown every line (about 100 × 100 m blocks), housing and mixed use
@@ -150,16 +154,22 @@ export function buildLocalStreets(
   for (const line of limits.frontage ?? []) addFrontage(ctx, line);
   limits.pattern?.edges(ctx);
   const quarters = limits.pattern ? layQuarters(ctx, limits.pattern, gridZones) : null;
+  // An American town's older houses stand on the grid that spreads out from downtown: the superblocks
+  // within its reach. Farther out the streets wind.
+  const reach = params.euro || r >= 0.5 || r < 0.1 ? 0 : GRID_REACH * r * Math.sqrt(params.population), olderZones = new Set([...gridZones, ZONE.resLow]);
+  const older = reach ? regions.filter((q) => q.length === 1 && M.hypot(q[0].reduce((s, p) => s + p.x, 0) / q[0].length - ctx.origin.x, q[0].reduce((s, p) => s + p.y, 0) / q[0].length - ctx.origin.y) < reach) : [];
+  const gridded = older.length ? rasterizeRings(older.map(([q]) => q.map((p): [number, number] => [p.x, p.y])), t.cols, t.rows, t.cellM) : null;
   for (const rings of regions) {
-    if (quarters) for (const q of quarters) limits.pattern!.fill(ctx, rings, q);
+    if (gridded && older.includes(rings)) addLattice(ctx, rings, olderZones, wobble);
+    else if (quarters) for (const q of quarters) limits.pattern!.fill(ctx, rings, q);
     else addLattice(ctx, rings, gridZones, wobble);
   }
 
-  const connect = limits.pattern?.connect ?? 0.12 + 0.4 * r;
+  const connect = limits.pattern?.connect ?? 0.33 * r;
   const organicZones: number[] = [ZONE.suburban];
   if (r < 0.85) {
     if (r < 0.5) organicZones.push(ZONE.resLow);
-    growSuburbs(ctx, organicZones, connect);
+    growSuburbs(ctx, organicZones, connect, gridded);
   }
   growPockets(ctx, connect);
   joinDangles(ctx);
@@ -172,6 +182,10 @@ export function buildLocalStreets(
   if (limits.near) g = trimNear(g, limits.near);
   g = trimLooseArterials(g, ctx.W, ctx.H, [...d.centres, ...(limits.gates ?? [])]);
   if (limits.pattern) limits.pattern.closes({ ...ctx, g }, limits.near ?? (() => false));
+  if (!params.euro) {
+    ctx.g = roundCorners(g, t, zoning, (a, b) => !segmentWet(t, a, b) && !blocked(a, b));
+    g = settleNearMisses(ctx);
+  }
   limits.finish?.(g);
   assignElevations(g, t);
   return g;
@@ -395,10 +409,10 @@ interface Agent {
   depth: number;
 }
 
-function growSuburbs(ctx: StreetCtx, zones: number[], pConnect: number): void {
+function growSuburbs(ctx: StreetCtx, zones: number[], pConnect: number, gridded: Uint8Array | null): void {
   const { g, t, z, rng } = ctx;
   const drift = new Noise2D(rng);
-  const zoneOk = (p: Pt) => p.x > 0 && p.y > 0 && p.x < ctx.W && p.y < ctx.H && zones.includes(z.zone[cellIndex(t, p.x, p.y)]) && !isWater(t, p.x, p.y);
+  const zoneOk = (p: Pt) => p.x > 0 && p.y > 0 && p.x < ctx.W && p.y < ctx.H && zones.includes(z.zone[cellIndex(t, p.x, p.y)]) && !(gridded && gridded[cellIndex(t, p.x, p.y)] && z.zone[cellIndex(t, p.x, p.y)] === ZONE.resLow) && !isWater(t, p.x, p.y);
 
   // Entrances: points along arterials, spaced 250 to 400 m, away from junctions.
   const queue: Agent[] = [];
@@ -421,7 +435,7 @@ function growSuburbs(ctx: StreetCtx, zones: number[], pConnect: number): void {
           break;
         }
       }
-      s += rng.range(250, 400);
+      s += ctx.params.euro ? rng.range(250, 400) : rng.range(210, 350);
     }
     carry = s - len;
   }
@@ -457,7 +471,7 @@ function growPockets(ctx: StreetCtx, pConnect: number): void {
 }
 
 /** Land in the growing zones farther than this from any street counts as unserved. */
-const VOID_M = 110;
+const VOID_M = 110, US_VOID_M = 85;
 
 /** One new street start per unserved pocket: from the nearest point on an existing street, heading
  * into the pocket. Pockets closer than 300 m to a start already chosen wait for the next round. */
@@ -466,7 +480,7 @@ function voidSeeds(ctx: StreetCtx, zoneOk: (p: Pt) => boolean): Agent[] {
   const C = 40;
   const cols = Math.ceil(ctx.W / C), rows = Math.ceil(ctx.H / C);
   const served = new Uint8Array(cols * rows);
-  const r = Math.ceil(VOID_M / C);
+  const r = Math.ceil((ctx.params.euro ? VOID_M : US_VOID_M) / C);
   for (const e of g.edges) {
     const A = g.nodes[e.a], B = g.nodes[e.b];
     const n = Math.max(1, Math.ceil(M.hypot(B.x - A.x, B.y - A.y) / C));
@@ -508,16 +522,19 @@ function voidSeeds(ctx: StreetCtx, zoneOk: (p: Pt) => boolean): Agent[] {
 
 function runAgents(ctx: StreetCtx, queue: Agent[], zoneOk: (p: Pt) => boolean, drift: Noise2D, pConnect: number, budget: { left: number }): void {
   const { g, t, rng } = ctx;
+  const branchAfter = () => (ctx.params.euro ? 1 : 0.95) * rng.range(BRANCH_MIN_M, BRANCH_MAX_M);
   while (queue.length && budget.left > 0) {
     const a = queue.shift()!;
     let node = a.node, h = a.heading;
-    let length = 0, sinceBranch = 0, nextBranch = rng.range(BRANCH_MIN_M, BRANCH_MAX_M);
+    const line = h - (ctx.params.euro ? 0 : winding(drift, g.nodes[node].x, g.nodes[node].y));
+    let length = 0, sinceBranch = 0, nextBranch = branchAfter();
     // Entrance streets run 350 to 700 m; side streets are shorter, 200 to 400 m (courts and loops).
     const maxLen = a.depth > 0 ? rng.range(200, 400) : rng.range(350, 700);
     const phase = rng.range(0, 100);
     while (budget.left-- > 0) {
       const cur = g.nodes[node];
-      h += 0.08 * drift.noise(cur.x / 300 + phase, cur.y / 300);
+      if (!ctx.params.euro) h = line + winding(drift, cur.x, cur.y);
+      else h += 0.08 * drift.noise(cur.x / 300 + phase, cur.y / 300);
       const next = { x: cur.x + M.cos(h) * STEP_M, y: cur.y + M.sin(h) * STEP_M };
       if (!zoneOk(next)) break;
       const grade = Math.abs(heightAt(t, next.x, next.y) - heightAt(t, cur.x, cur.y)) / STEP_M;
@@ -536,10 +553,10 @@ function runAgents(ctx: StreetCtx, queue: Agent[], zoneOk: (p: Pt) => boolean, d
       sinceBranch += STEP_M;
       if (sinceBranch >= nextBranch && a.depth < 3) {
         for (const side of [1, -1]) {
-          if (rng.next() < 0.65) queue.push({ node, heading: h + side * (Math.PI / 2 + rng.range(-0.15, 0.15)), depth: a.depth + 1 });
+          if (rng.next() < (ctx.params.euro ? 0.65 : 0.85)) queue.push({ node, heading: h + side * (Math.PI / 2 + rng.range(-0.15, 0.15)), depth: a.depth + 1 });
         }
         sinceBranch = 0;
-        nextBranch = rng.range(BRANCH_MIN_M, BRANCH_MAX_M);
+        nextBranch = branchAfter();
       }
       if (length >= maxLen) break;
     }
@@ -751,11 +768,20 @@ function settleNearMisses(ctx: StreetCtx): RoadGraph {
     const back = g.edges[own].a === v ? g.edges[own].b : g.edges[own].a;
     const r = 40;
     let best: { q: Pt; d: number; k: number } | null = null;
+    // The bend a street ends in may be made of many short pieces: all of it is the street's own.
+    const bend = new Set<number>();
+    if (!ctx.params.euro) for (let at = back, came = own, left = 70; left > 0 && g.degree(at) === 2; ) {
+      const k = g.adj[at][0] === came ? g.adj[at][1] : g.adj[at][0], to = g.edges[k].a === at ? g.edges[k].b : g.edges[k].a;
+      left -= M.hypot(g.nodes[to].x - g.nodes[at].x, g.nodes[to].y - g.nodes[at].y);
+      bend.add(to);
+      at = to;
+      came = k;
+    }
     for (const k of g.edgesNear(P.x - r, P.y - r, P.x + r, P.y + r)) {
       if (k === own || drop.has(k)) continue;
       const f = g.edges[k];
       // (Streets from the same junction are its neighbours, not near misses.)
-      if (f.a === v || f.b === v || f.a === back || f.b === back || f.cls === "ramp" || f.bridge) continue;
+      if (f.a === v || f.b === v || f.a === back || f.b === back || bend.has(f.a) || bend.has(f.b) || f.cls === "ramp" || f.bridge) continue;
       const A = g.nodes[f.a], B = g.nodes[f.b];
       const u = Math.min(1, Math.max(0, projT(A, B, P)));
       const q = { x: A.x + u * (B.x - A.x), y: A.y + u * (B.y - A.y) };

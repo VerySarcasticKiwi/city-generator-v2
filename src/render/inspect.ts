@@ -53,12 +53,13 @@ const umbrellas = (c: City, ring: Ring): [string, string][] => {
 
 /** Street classes and layouts of European cities. */
 const EURO_STREET: Partial<Record<RoadClass, string>> = { highway: "Motorway", ramp: "Slip road", arterial: "Main road", local: "Residential street" };
-const VARIANT_NOTE: Record<RoadVariant, string> = {
+const VARIANT_NOTE: Partial<Record<RoadVariant, string>> = {
   tram: "Tram tracks in the middle", bike: "Protected bike lanes", "tram-bike": "Tram tracks and protected bike lanes", ped: "Closed to cars",
   wide: "Two lanes each way",
 };
+const AMERICAN_CROP: Partial<Record<Crop, string>> = { maize: "Corn field", drygrass: "Prairie", stubble: "Winter wheat", meadow: "Hay meadow" };
 const CROP_LABEL: Record<Crop, string> = {
-  wheat: "Wheat field", barley: "Barley field", rapeseed: "Rapeseed field", maize: "Maize field", beet: "Beet field", ploughed: "Ploughed field",
+  wheat: "Wheat field", barley: "Barley field", rapeseed: "Rapeseed field", maize: "Maize field", beet: "Beet field", soy: "Soybean field", ploughed: "Ploughed field",
   meadow: "Meadow", pasture: "Pasture", orchard: "Orchard", allotment: "Allotment garden",
   olive: "Olive grove", vineyard: "Vineyard", citrus: "Orange grove", almond: "Almond grove", stubble: "Wheat stubble", drygrass: "Dry pasture", scrub: "Scrub", greenhouse: "Greenhouses",
 };
@@ -70,6 +71,9 @@ export const LANDMARK_LABEL: Record<LandmarkKind, string> = {
   fire: "Fire station", watertower: "Water tower", cemetery: "Cemetery",
   supermarket: "Supermarket", retailpark: "Retail park", petrol: "Petrol station", castle: "Castle", civic: "Public building", ruins: "Roman ruins",
 };
+
+/** What American towns call some of them. */
+const US_LANDMARK_LABEL: Partial<Record<LandmarkKind, string>> = { retailpark: "Shopping center", petrol: "Gas station" };
 
 const ROOF_LABEL = { flat: "Flat", gable: "Pitched (gable)", hip: "Pitched (hip)", sawtooth: "Sawtooth", terrace: "Roof terrace", dome: "Dome" } as const;
 const CELL = 50;
@@ -281,7 +285,7 @@ export class Inspector {
       if (!pointInRing(p, f.rings[0]) || f.rings.slice(1).some((h) => pointInRing(p, h))) continue;
       const wooded = (c.forest?.patches ?? []).some((w) => pointInRing(p, w.rings[0]) && !w.rings.slice(1).some((h) => pointInRing(p, h)));
       if (wooded) break;
-      return { kind: "park", title: CROP_LABEL[f.crop], rows: [["Area", area(f.areaM2)]], outline: { ring: f.rings[0], holes: f.rings.slice(1), z: 0.6 } };
+      return { kind: "park", title: (!c.params.euro && AMERICAN_CROP[f.crop]) || CROP_LABEL[f.crop], rows: [["Area", area(f.areaM2)]], outline: { ring: f.rings[0], holes: f.rings.slice(1), z: 0.6 } };
     }
     // Woods: the open country between and round everything else.
     const woods = c.forest;
@@ -307,7 +311,7 @@ export class Inspector {
 
   private building(k: number): InspectInfo {
     const c = this.city, b = c.buildings[k];
-    const label = b.kind === "restaurant" && b.parcel < 0 ? "Beach bar" : isResort(b) && b.zone !== ZONE.mixed ? "Resort hotel" : b.kind === "station" && c.params.euro ? "Railway station" : BUILDING_LABEL[b.kind];
+    const label = b.kind === "restaurant" && b.parcel < 0 ? "Beach bar" : isResort(b) && b.zone !== ZONE.mixed ? "Resort hotel" : b.kind === "station" && c.params.euro ? "Railway station" : b.use ?? BUILDING_LABEL[b.kind];
     // A landmark's building carries the landmark's name.
     const owner = b.parcel >= 0 ? (c.landmarks ?? []).find((l) => l.parcel === b.parcel) : undefined;
     let name: string | null = b.name ?? (owner ? this.placeIn(owner.site) : null);
@@ -342,7 +346,7 @@ export class Inspector {
     const named = this.namedStreetAt(mid, e.cls);
     const rows: [string, string][] = [];
     const euro = !!c.params.euro;
-    const type = euro ? EURO_STREET[e.cls] ?? spec.label : spec.label;
+    const type = euro ? EURO_STREET[e.cls] ?? spec.label : e.variant === "collector" ? "Collector street" : spec.label;
     rows.push(["Type", type]);
     if (euro) {
       const layout = e.variant ? VARIANT_NOTE[e.variant] : null;
@@ -352,7 +356,7 @@ export class Inspector {
       if (trams.length) rows.push(["Tram lines", trams.map((r) => r.number).join(", ")]);
     }
     rows.push(["Rank", `${ROAD_RANK.indexOf(e.cls) + 1} of ${ROAD_RANK.length} (${RANK_NOTE[e.cls]})`]);
-    if (!euro) rows.push(["Lanes", String(spec.lanes)]);
+    if (!euro) rows.push(["Lanes", e.variant === "three" ? "3 (one is a turn lane)" : String(e.variant === "two" ? 2 : spec.lanes)]);
     rows.push(["Pavement", metres(pavedM(e, euro))]);
     rows.push(["Right-of-way", metres(rowOf(c.roads, e))]);
     if (named) rows.push(["Length", length(named.lengthM)]);
@@ -405,7 +409,7 @@ export class Inspector {
   private landmark(parcel: number): InspectInfo {
     const c = this.city;
     const l = (c.landmarks ?? []).find((q) => q.parcel === parcel)!;
-    const label = LANDMARK_LABEL[l.kind];
+    const label = (c.params.euro ? undefined : US_LANDMARK_LABEL[l.kind]) ?? LANDMARK_LABEL[l.kind];
     const name = this.placeIn(l.site);
     const parts = c.buildings.filter((b) => b.parcel === parcel);
     const rows: [string, string][] = [];

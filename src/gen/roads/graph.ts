@@ -26,14 +26,17 @@ export interface RoadEdge {
   b: number;
   cls: RoadClass;
   bridge: boolean;
-  /** How a European street is laid out within its class's width (src/gen/euro/transit.ts). */
+  /** How a street is laid out within its class's width (src/gen/euro/transit.ts, src/gen/us/streets.ts). */
   variant?: RoadVariant;
   /** From front to front, m, where it is narrower than its class (src/gen/med/lanes.ts). */
   rowM?: number;
 }
 
 /** Tram tracks in the middle, bike lanes along the kerbs, both, closed to cars, or two lanes each way. */
-export type RoadVariant = "tram" | "bike" | "tram-bike" | "ped" | "wide";
+export type EuroVariant = "tram" | "bike" | "tram-bike" | "ped" | "wide";
+/** American main roads narrower than five lanes, and residential streets that collect a neighbourhood's traffic. */
+export type AmericanVariant = "three" | "two" | "collector";
+export type RoadVariant = EuroVariant | AmericanVariant;
 
 export interface Pt {
   x: number;

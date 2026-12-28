@@ -119,7 +119,7 @@ export function siteLandmarks(
   blocks: Block[], parcels: Parcel[], interchanges: Interchange[], params: CityParams, centre: P2, rng: (name: string) => Rng,
   /** For a power plant: how a spot suits one (lower is better: near water or the railway), and
    * what it is near. */
-  plantSite: (p: P2) => { score: number; water: boolean; rail: boolean } = () => ({ score: 0, water: false, rail: false }),
+  plantSite: (p: P2) => { score: number; water: boolean; rail: boolean; edgeM: number } = () => ({ score: 0, water: false, rail: false, edgeM: 0 }),
   /** More block landmarks sited after these (schools), given the free blocks. */
   more?: (site: SiteApi) => void,
   /** Ground no landmark takes a block of (a European old town). */
@@ -130,7 +130,7 @@ export function siteLandmarks(
     if (!byBlock.has(p.block)) byBlock.set(p.block, []);
     byBlock.get(p.block)!.push(i);
   });
-  const used = new Set<number>();
+  const used = new Set<number>(), euro = isEuro(params);
   /** Blocks of the right size whose lots are mostly in the given zones. */
   const blocksFor = (minM2: number, maxM2: number, zones: Set<number>, share = 0.8, anywhere = false) => blocks.filter((b) => {
     if (!anywhere && keepOff?.(ringCentroid(b.outer))) return false;
@@ -159,6 +159,8 @@ export function siteLandmarks(
 
   // Mall: by a freeway exit (where traffic comes off: the ramp ends on the cross street).
   const exits: P2[] = interchanges.filter((ic) => ic.kind !== "cloverleaf").flatMap((ic) => ic.ramps.map((r) => r[r.length - 1]));
+  // (A town whose highways only meet each other has it near where they do.)
+  if (!exits.length && !isEuro(params)) exits.push(...interchanges.map((ic): P2 => [ic.x, ic.y]));
   if (params.population >= MALL_MIN_POPULATION && exits.length && allows(params, "mall") && !isEuro(params)) {
     const target = Math.min(55_000, Math.max(25_000, 0.5 * params.population));
     const r = rng("mall");
@@ -167,12 +169,14 @@ export function siteLandmarks(
       return { b, score: Math.min(...exits.map((e) => M.hypot(e[0] - c[0], e[1] - c[1]))) };
     });
     // A town this size has a mall: when no block by an exit holds one at full size, a smaller
-    // community mall, then one a little farther from the exit, then on any block big enough.
+    // community mall, then one a little farther from the exit, then on any block big enough
+    // nearby, and at last on one anywhere.
     const tries: [number, number, number, number][] = [
       [MALL_BLOCK_MIN_M2, MALL_BLOCK_MAX_M2, MALL_EXIT_REACH_M, target],
       [MALL_BLOCK_MIN_M2, MALL_BLOCK_MAX_M2, MALL_EXIT_REACH_M, MALL_MIN_GFA_M2],
       [MALL_BLOCK_MIN_M2, MALL_BLOCK_MAX_M2, 2 * MALL_EXIT_REACH_M, MALL_MIN_GFA_M2],
       [30_000, 2 * MALL_BLOCK_MAX_M2, 3 * MALL_EXIT_REACH_M, MALL_MIN_GFA_M2],
+      [30_000, 2 * MALL_BLOCK_MAX_M2, Infinity, MALL_MIN_GFA_M2],
     ];
     for (const [min, max, reach, size] of tries) {
       if (plans.some((q) => q.plan.kind === "mall")) break;
@@ -185,10 +189,15 @@ export function siteLandmarks(
     const stadium = params.population >= STADIUM_MIN_POPULATION;
     const r = rng("stadium");
     const [min, max] = stadium ? [60_000, 400_000] : [18_000, 200_000];
-    const cands = blocksFor(min, max, VENUE_ZONES).map((b) => ({ b, score: fromCentre(b) }))
-      .filter((c) => c.score >= 600 && c.score <= 3500)
-      .map((c) => ({ ...c, score: Math.abs(c.score - (stadium ? 1800 : 1000)) }));
-    place(cands, (b) => (stadium ? layOutStadium(b, r) : layOutArena(b, r)));
+    // When no block of that kind has room, one of mixed use, and then one farther out.
+    const tries: [number, number][] = euro ? [[0.8, 3500]] : [[0.8, 3500], [0.4, 3500], [0, 5000]];
+    for (const [share, reach] of tries) {
+      if (plans.some((q) => q.plan.kind === "stadium" || q.plan.kind === "arena")) break;
+      const cands = blocksFor(min, max, VENUE_ZONES, share).map((b) => ({ b, score: fromCentre(b) }))
+        .filter((c) => c.score >= 600 && c.score <= reach)
+        .map((c) => ({ ...c, score: Math.abs(c.score - (stadium ? 1800 : 1000)) }));
+      place(cands, (b) => (stadium ? layOutStadium(b, r) : layOutArena(b, r)));
+    }
   }
 
   // Performing arts centre: a downtown block near the main centre.
@@ -210,8 +219,12 @@ export function siteLandmarks(
       return { b, score: at.score, at };
     });
     cands.sort((p, q) => p.score - q.score || p.b.id - q.b.id);
-    // A big town's plant burns coal brought by rail, if a block by the tracks holds one.
-    const tries: [typeof cands, "coal" | "gas"][] = params.population >= COAL_MIN_POPULATION ? [[cands.filter((c) => c.at.rail), "coal"], [cands, "gas"]] : [[cands, "gas"]];
+    // Most towns make do with a gas plant. Now and then a big one has a coal plant with cooling
+    // towers, by the railway at the edge of the map, a long way from the stadium.
+    const venue = plans.find((q) => q.plan.kind === "stadium" || q.plan.kind === "arena")?.plan.label;
+    const spare = euro ? cands : cands.filter((c) => { const p = ringCentroid(c.b.outer); return !venue || M.hypot(p[0] - venue[0], p[1] - venue[1]) > PLANT_FROM_VENUE_M; });
+    const coal = euro ? cands.filter((c) => c.at.rail) : r.next() < COAL_SHARE ? spare.filter((c) => c.at.rail && c.at.edgeM < COAL_EDGE_M && fromCentre(c.b) > COAL_FROM_CENTRE_M) : [];
+    const tries: [typeof cands, "coal" | "gas"][] = params.population >= COAL_MIN_POPULATION ? [[coal, "coal"], [spare, "gas"]] : [[spare, "gas"]];
     search: for (const [list, kind] of tries) {
       for (const { b, at } of list) {
         const plan = layOutPlant(b, kind, !at.water, r);
@@ -520,16 +533,20 @@ export function addGarages(buildings: Building[], parcels: Parcel[], t: Terrain,
  * but most meet in plain buildings), spread through the neighbourhoods at least 450 m apart. */
 const PEOPLE_PER_CHURCH = 4_000;
 const CHURCH_SPACING_M = 450;
+/** American towns: every congregation with a building of its own, some 1,150 people each, often two or
+ * three of them within a few blocks. */
+const US_PEOPLE_PER_CHURCH = 1_150, US_CHURCH_SPACING_M = 160;
 
 /** Replaces some houses on roomy residential lots with a church: a gabled nave set end-on to the
  * street behind a square tower with a spire. The house's residents are housed elsewhere (homes.ts). */
 export function addChurches(buildings: Building[], parcels: Parcel[], params: CityParams, rng: Rng): Building[] {
   if (!allows(params, "churches")) return buildings;
-  const want = Math.max(1, Math.round(params.population / PEOPLE_PER_CHURCH));
+  const us = !params.euro, spacing = us ? US_CHURCH_SPACING_M : CHURCH_SPACING_M;
+  const want = Math.max(1, Math.round(params.population / (us ? US_PEOPLE_PER_CHURCH : PEOPLE_PER_CHURCH)));
   const homes = new Set<number>([ZONE.resLow, ZONE.suburban, ZONE.resHigh]);
   const cand = buildings
     .map((b, i) => ({ b, i, r: rng.next() }))
-    .filter(({ b }) => (b.kind === "house" || b.kind === "apartment") && homes.has(b.zone) && parcels[b.parcel].areaM2 >= 800)
+    .filter(({ b }) => (b.kind === "house" || b.kind === "apartment") && homes.has(b.zone) && parcels[b.parcel].areaM2 >= (us ? 560 : 800))
     .sort((p, q) => p.r - q.r);
   const placed: P2[] = [];
   const drop = new Set<number>();
@@ -538,8 +555,8 @@ export function addChurches(buildings: Building[], parcels: Parcel[], params: Ci
     if (placed.length >= want) break;
     const lot = parcels[b.parcel];
     const c = ringCentroid(lot.outer);
-    if (placed.some((q) => M.hypot(q[0] - c[0], q[1] - c[1]) < CHURCH_SPACING_M)) continue;
-    const plan = churchOn(lot);
+    if (placed.some((q) => M.hypot(q[0] - c[0], q[1] - c[1]) < spacing)) continue;
+    const plan = churchOn(lot) ?? (us ? villageChurchOn(lot) : null);
     if (!plan) continue;
     placed.push(c);
     drop.add(i);
@@ -633,6 +650,9 @@ export function plazaTrees(landmarks: Landmark[], buildings: Building[], rng: Rn
 
 export const PLANT_MIN_POPULATION = 30_000;
 const COAL_MIN_POPULATION = 60_000;
+/** Share of the bigger American cities with a coal plant, how near the edge of the map and how far from
+ * the centre it stands, and how far any plant keeps from the stadium, m. */
+const COAL_SHARE = 0.25, COAL_EDGE_M = 900, COAL_FROM_CENTRE_M = 2200, PLANT_FROM_VENUE_M = 700;
 const PLANT_ZONES = new Set<number>([ZONE.industrial, ZONE.rural]);
 
 /** A power station laid out along the block's longest street side. Gas: a combined-cycle plant
@@ -699,9 +719,10 @@ function layOutPlant(b: Block, kind: "gas" | "coal", cooling: boolean, rng: Rng)
 /* ---------------- Factories ---------------- */
 
 /** Gives some of the industrial sheds a sawtooth (north-light) roof, as on older factories and
- * workshops, and puts a chimney beside some of the bigger ones. */
-export function addFactories(buildings: Building[], parcels: Parcel[], rng: Rng): Building[] {
+ * workshops, and puts a chimney beside some of the bigger ones, `most` at the most. */
+export function addFactories(buildings: Building[], parcels: Parcel[], rng: Rng, most = Infinity): Building[] {
   const out: Building[] = [];
+  let chimneys = 0;
   for (const b of buildings) {
     out.push(b);
     if (b.kind !== "industrial" || b.outer.length !== 4 || b.footprintM2 < 1200) continue;
@@ -709,7 +730,7 @@ export function addFactories(buildings: Building[], parcels: Parcel[], rng: Rng)
     if (Math.min(...sides) < 20) continue;
     const r = rng.next();
     if (r < 0.4) b.roof = "sawtooth";
-    if (b.footprintM2 < 2000 || rng.next() > 0.3) continue;
+    if (b.footprintM2 < 2000 || rng.next() > 0.3 || chimneys >= most) continue;
     // A round chimney a few metres off one corner, inside the lot.
     const lot = parcels[b.parcel];
     const c = ringCentroid(b.outer);
@@ -724,6 +745,7 @@ export function addFactories(buildings: Building[], parcels: Parcel[], rng: Rng)
       });
       if (!insideWithMargin(ring, lot.outer, 1.5) || ring.some((q) => pointInRing(q, b.outer))) continue;
       const h = rng.range(25, 45);
+      chimneys++;
       out.push({ outer: ring, kind: "chimney", roof: "flat", floors: 1, heightM: h, residents: 0, parcel: b.parcel, zone: b.zone, footprintM2: Math.abs(ringArea(ring)), topScale: 0.7 });
       break;
     }

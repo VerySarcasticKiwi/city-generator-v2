@@ -58,7 +58,8 @@ export function buildPrimaryRoads(t: Terrain, d: DensityField, bounds: Bounds, p
   if (ot) ringOldTown(ctx, ot);
   ctx.g = dropAlongHighways(ctx.g);
   let g = dropAlongHighways(connectCentres(ctx));
-  g = keepMainComponent(dropLongBridges(g, d.centres, longBridge(params.population)), ctx);
+  // (Districts are tied together before the pieces that nothing joins to the centre are dropped.)
+  g = keepMainComponent(tieDistricts({ ...ctx, g: dropLongBridges(g, d.centres, longBridge(params.population)) }), ctx);
   // Roads run on to each centre, which may be a dead end by design (centres in an old town are
   // reached by its lanes instead).
   const keep = d.centres.filter((c) => !ot || !insideOldTown(ot, c.x, c.y));
@@ -211,7 +212,7 @@ export function alignHighway(ctx: Ctx, from: Pt, to: Pt, via: Pt): Pt[] {
     // Easing may steepen the ground under the road up to half again its limit, and may cross
     // rough ground no worse than it already does: how far the ground strays from a straight grade
     // along each leg approximates the cutting or embankment the elevation pass will need.
-    const easeGrade = 1.5 * hg;
+    const us = !ctx.g.euro, easeGrade = (us ? 2.2 : 1.5) * hg;
     const relief = (a: Pt, b: Pt) => {
       const ha = heightAt(ctx.t, a.x, a.y), hb = heightAt(ctx.t, b.x, b.y);
       const n = Math.max(2, Math.ceil(M.hypot(b.x - a.x, b.y - a.y) / 25));
@@ -227,12 +228,12 @@ export function alignHighway(ctx: Ctx, from: Pt, to: Pt, via: Pt): Pt[] {
       q.x > 0 && q.y > 0 && q.x < W && q.y < H && !keepOff?.(q.x, q.y) &&
       grade(q, cur[k - 1]) <= Math.max(easeGrade, grade(cur[k], cur[k - 1])) &&
       grade(q, cur[k + 1]) <= Math.max(easeGrade, grade(cur[k], cur[k + 1])) &&
-      legs(q, k, cur) <= Math.max(HIGHWAY_EASE_RELIEF_M, legs(cur[k], k, cur));
+      legs(q, k, cur) <= Math.max(us ? US_EASE_RELIEF_M : HIGHWAY_EASE_RELIEF_M, legs(cur[k], k, cur));
     // Respacing eases bends fully but is not checked move by move, so keep its result only if the
     // road can still follow the ground within freeway cut and fill depths.
     const need = (p: Pt[]) => cutNeeded(p, (x, y) => (isWater(ctx.t, x, y) ? null : heightAt(ctx.t, x, y)), hg);
     const full = easeBends(smoothPath, HIGHWAY_MIN_RADIUS_M, okEase, true);
-    const eased = need(full) <= Math.max(HIGHWAY_EASE_CUT_M, need(smoothPath) + 3) ? full : easeBends(smoothPath, HIGHWAY_MIN_RADIUS_M, okEase, false);
+    const eased = need(full) <= Math.max(ctx.g.euro ? HIGHWAY_EASE_CUT_M : US_EASE_CUT_M, need(smoothPath) + 3) ? full : easeBends(smoothPath, HIGHWAY_MIN_RADIUS_M, okEase, false);
     return resample(chaikin(eased, 2), STEP_M);
 }
 
@@ -503,6 +504,61 @@ export function connectCentres(ctx: Ctx): RoadGraph {
   return g;
 }
 
+/** A district that only the highway joins to the rest of an American town gets a main road over to it,
+ * where the two come nearest. `blocked` tells what the road may not cross and `avoid` the ground it keeps
+ * off (an airfield or a port). */
+export function tieDistricts(
+  ctx: Pick<Ctx, "g" | "t" | "d" | "W" | "H">, blocked: (a: Pt, b: Pt) => boolean = () => false, avoid?: (x: number, y: number) => boolean,
+): RoadGraph {
+  const { g, t, d } = ctx;
+  const way = (a: Pt, b: Pt, gap: number): Pt[] => {
+    if (gap <= 300 && !blocked(a, b)) return resample([a, b], STEP_M);
+    const pts = resample(smooth(route(t, d, a, b, ctx.W, ctx.H, { cellM: 30, maxGrade: ROAD_SPECS.arterial.maxGrade, waterCost: 6, densityAvoid: 0, avoid, avoidCost: 200 }), 2), STEP_M).map((p) => ({ x: p.x, y: p.y }));
+    pts[0] = { x: a.x, y: a.y };
+    pts[pts.length - 1] = { x: b.x, y: b.y };
+    return pts;
+  };
+  for (let round = 0; round < 16; round++) {
+    // (Its own copy, with its own node numbers.)
+    const streets = filterEdges(g, (k) => !isLimitedAccess(g.edges[k].cls)), { comp, sizes } = components(streets), main = sizes.indexOf(Math.max(...sizes));
+    const centres = new Set(d.centres.map((c) => streets.nodes.findIndex((n) => M.hypot(n.x - c.x, n.y - c.y) < 15)).filter((n) => n >= 0).map((n) => comp[n]));
+    const others = sizes.map((n, k) => ({ n, k })).filter((q) => q.k !== main && (q.n >= TIE_MIN_NODES || centres.has(q.k))).sort((a, b) => Number(centres.has(b.k)) - Number(centres.has(a.k)) || b.n - a.n || a.k - b.k);
+    // A centre first, then the largest district that a road can be built to.
+    let found: Pt[] | undefined;
+    for (const other of others) {
+      const pairs: { a: Pt; b: Pt; d: number }[] = [];
+      streets.nodes.forEach((p, i) => {
+        if (comp[i] !== other.k) return;
+        let best = -1, bd = Infinity;
+        streets.nodes.forEach((q, j) => { if (comp[j] !== main) return; const l = M.hypot(p.x - q.x, p.y - q.y); if (l < bd) { bd = l; best = j; } });
+        if (best >= 0) pairs.push({ a: p, b: streets.nodes[best], d: bd });
+      });
+      pairs.sort((p, q) => p.d - q.d || p.a.x - q.a.x);
+      // The nearest places that a road can join, a good way apart from each other.
+      const tries: typeof pairs = [];
+      for (const p of pairs) if (tries.length < 4 && tries.every((q) => M.hypot(p.a.x - q.a.x, p.a.y - q.a.y) > 400)) tries.push(p);
+      const limit = centres.has(other.k) ? TIE_CENTRE_CUT_M : TIE_CUT_M;
+      found = tries.map((p) => way(p.a, p.b, p.d)).find((pts) => pts.every((p, k) => !k || !blocked(pts[k - 1], p)) && deepestCut(t, pts) <= limit);
+      if (found) break;
+    }
+    if (!found) break;
+    addPolyline({ ...ctx, g } as Ctx, found, "arterial");
+  }
+  return g;
+}
+/** About how deep a road along `pts` has to cut into the ground to keep to an arterial's grade, m. */
+function deepestCut(t: Terrain, pts: Pt[]): number {
+  const h = pts.map((p) => heightAt(t, p.x, p.y)), z = [...h], G = ROAD_SPECS.arterial.maxGrade;
+  const step = (k: number, m: number) => { z[k] = Math.min(z[k], z[m] + G * M.hypot(pts[k].x - pts[m].x, pts[k].y - pts[m].y)); };
+  for (let k = 1; k < z.length; k++) step(k, k - 1);
+  for (let k = z.length - 2; k >= 0; k--) step(k, k + 1);
+  return Math.max(...h.map((q, k) => q - z[k]));
+}
+/** A link that would need a deeper cut than this is not built (the second for one to a centre), m. */
+const TIE_CUT_M = 6, TIE_CENTRE_CUT_M = 12;
+/** Smaller scraps of road, unless they lead to a centre, are left alone. */
+const TIE_MIN_NODES = 6;
+
 /** A road nearer than this to a highway's centreline while running its way would lie in the
  * highway's lanes or on its verge, m. */
 const alongHighwayM = (cls: RoadClass) => (ROAD_SPECS.highway.pavementM + ROAD_SPECS[cls].pavementM) / 2 + 4;
@@ -760,6 +816,8 @@ export const HIGHWAY_MIN_RADIUS_M = 500;
 const HIGHWAY_EASE_RELIEF_M = 8;
 /** Deepest cutting or embankment (m) an eased alignment may need. */
 const HIGHWAY_EASE_CUT_M = 15;
+/** The same through the livelier ground of American towns. */
+const US_EASE_CUT_M = 28, US_EASE_RELIEF_M = 16;
 
 /** The smallest worst-case cut or fill (m) for a profile along `p` that keeps within `maxGrade`:
  * half the largest amount by which the ground between two points climbs faster than the grade

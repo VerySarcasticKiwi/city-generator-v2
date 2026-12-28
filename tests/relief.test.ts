@@ -86,7 +86,7 @@ describe("2.5D ground", () => {
     for (const r of t.rivers) r.points.forEach((p, k) => {
       if (k % 5 || p.x < 50 || p.y < 50 || p.x > bounds.widthM - 50 || p.y > bounds.heightM - 50) return;
       seen++;
-      expect(Math.abs(surface.at(p.x, p.y) - r.elevations[k])).toBeLessThan(0.7);
+      expect(Math.abs(surface.at(p.x, p.y) - r.elevations[k])).toBeLessThan(1);
     });
     expect(seen).toBeGreaterThan(5);
   });

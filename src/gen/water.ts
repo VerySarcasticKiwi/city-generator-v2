@@ -17,7 +17,7 @@ export function shapeWater(grid: Grid, bounds: Bounds, base: Float32Array, param
   const heights = base.slice();
   const water = new Uint8Array(heights.length);
   const t: Terrain = { ...grid, heights, water, seaLevel: 0, rivers: [] };
-  const relief = reliefFor(params.terrainRoughness, Math.max(t.cols, t.rows) * t.cellM);
+  const relief = reliefFor(params.terrainRoughness, Math.max(t.cols, t.rows) * t.cellM, !params.euro);
   switch (params.water) {
     case "coast":
       makeCoast(t, bounds, relief, rng);

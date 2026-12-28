@@ -16,13 +16,13 @@ import type { Bounds } from "../types";
 import type { Rng } from "../rng";
 import { RoadGraph, components, filterEdges, segIntersect, type Pt } from "../roads/graph";
 import { assignElevations } from "../roads/elevation";
-import { tidyArterialEnds } from "../roads/primary";
+import { tidyArterialEnds, tieDistricts } from "../roads/primary";
 import type { P2, Ring } from "../geom";
-import { buildRail, corridorChunks, FRONTAGE_OFFSET_M, RAIL_ROW_M, type Rail, type RoadCrossing } from "./rail";
+import { buildRail, corridorChunks, crossesYard, yardOffRoads, FRONTAGE_OFFSET_M, RAIL_ROW_M, type Rail, type RoadCrossing } from "./rail";
 import { clearOldTown } from "../euro/network";
 import { farOut } from "../euro/site";
 import { buildAirport, type Airport } from "./airport";
-import { buildPort, type Port, type PortResult } from "./port";
+import { buildPort, PORT_MIN_POPULATION, type Port, type PortResult } from "./port";
 import { buildHarbour, CONTAINER_PORT_MIN_POPULATION, MED_CONTAINER_PORT_MIN_POPULATION } from "../euro/harbour";
 
 export interface Transport {
@@ -82,6 +82,7 @@ function layTransport(
   }
   const pr = !allow("port") ? null
     : ot && d.extent ? euroPort(t, d, g, bounds, population, ot, rail?.main ?? [], ap ? [ap.airport.site] : [], rng, med)
+    : population < PORT_MIN_POPULATION || !t.water.includes(WATER.sea) ? null
     : buildPort(t, d, g, bounds, population, rail?.main ?? [], ap ? [ap.airport.site] : [], rng("port"));
   if (pr) {
     if (pr.cut.size) g = filterEdges(g, (k) => !pr.cut.has(k));
@@ -95,8 +96,13 @@ function layTransport(
     const fenceLines: [Pt, Pt][] = fences.flatMap((r) => r.map((p, k): [Pt, Pt] => [pt(p), pt(r[(k + 1) % r.length])]));
     g = tidyArterialEnds(g, t, bounds.widthM, bounds.heightM, barrierTest(fenceLines), [...gates, ...d.centres]);
     if (ot && d.extent) g = clearOldTown(g, ot);
+    if (!d.extent) {
+      const near = nearLinesTest(fenceLines);
+      g = tieDistricts({ g, t, d, W: bounds.widthM, H: bounds.heightM }, barrierTest(fenceLines), (x, y) => near({ x, y }, 40));
+    }
     assignElevations(g, t);
   }
+  if (rail && !d.extent) Object.assign(rail, yardOffRoads(rail, g, d.centres, [ap?.airport.site, pr?.port.site], bounds.widthM, bounds.heightM, rng("yard")));
   // Interchanges come last, so their ramps can keep clear of the railway, its station and yard,
   // and the airfield and port fences.
   const keepOut: [Pt, Pt][] = [];
@@ -114,6 +120,7 @@ function layTransport(
   else if (d.extent) g = filterEdges(g, (k) => g.edges[k].cls !== "highway");
   if (rail && d.extent) g = cornersByTrack(g, rail);
   if (rail && railCost) clearJunctions(g, rail);
+  if (rail?.yard && !d.extent && crossesYard(g, rail.yard)) Object.assign(rail, { yard: null, sidings: [] });
   if (rail) rail.crossings = crossings(g, rail, !!d.extent);
 
   const reserved: Ring[] = [];

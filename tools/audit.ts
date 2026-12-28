@@ -42,7 +42,8 @@ export type FindingKind =
   | "deadEndNearMiss" | "downtownTooBig" | "downtownLabelOff" | "highwayJunction" | "bareIndustry" | "missingMall"
   | "noHomes" | "crowdedHouse" | "crowdedFlat" | "towerTooTall" | "deadCentre" | "centresTooClose"
   | "roadUnderHighway" | "railOnRoad" | "beachOnRoad" | "noInterchange" | "looseArterials" | "sameName"
-  | "junctionOnTrack" | "levelMainRoad" | "portWithoutRoad" | "lotUnderField" | "noBusinessDistrict" | "noVillageChurch";
+  | "junctionOnTrack" | "levelMainRoad" | "portWithoutRoad" | "lotUnderField" | "noBusinessDistrict" | "noVillageChurch"
+  | "parkInWater" | "roadThroughYard" | "portOnLake" | "idleStreet" | "needleTower" | "narrowHouse";
 
 /** Built-up zones every part of which should be laid out in blocks. */
 const BUILT = new Set<number>([ZONE.cbd, ZONE.mixed, ZONE.resHigh, ZONE.resLow, ZONE.suburban, ZONE.commercial, ZONE.industrial]);
@@ -70,7 +71,7 @@ type Pt = [number, number];
 
 /** Rules a European city need not follow: it does without a mall where none fits, and its other
  * centres are low villages. */
-const AMERICAN_ONLY = new Set<FindingKind>(["missingMall", "deadCentre"]);
+const AMERICAN_ONLY = new Set<FindingKind>(["missingMall", "deadCentre", "parkInWater", "roadThroughYard", "portOnLake", "idleStreet", "needleTower", "narrowHouse"]);
 /** Rules only European cities are built to. */
 const EUROPEAN_ONLY = new Set<FindingKind>(["junctionOnTrack", "levelMainRoad", "portWithoutRoad", "lotUnderField", "noBusinessDistrict", "noVillageChurch"]);
 /** A village has its church within this of its middle, m. */
@@ -254,6 +255,34 @@ export function auditCity(c: City): Finding[] {
     }
   }
 
+  // --- What the check of the American cities found (28 December 2026) ---
+  if (!c.params.euro) {
+    const wet = (q: P2) => inWater(q as Pt) && !water.some((w) => w.rings.some((r) => r.some((p, i) => distToSegment(q, p, r[(i + 1) % r.length]) < 3)));
+    const drowned = [...c.parks.paths, ...c.parks.meadows ?? [], ...c.parks.plazas ?? []].filter((r) => r.some(wet));
+    if (drowned.length) add("parkInWater", drowned[0].find(wet)! as Pt, `${drowned.length} paths, lawns or squares of a park lie in the water`);
+    const yard = c.transport.rail?.yard;
+    const over = yard ? E.filter((e) => pointInRing(P(e.a), yard) || pointInRing(P(e.b), yard) || crossesRing(P(e.a), P(e.b), yard)) : [];
+    if (over.length) add("roadThroughYard", P(over[0].a), `${over[0].cls} through the freight yard`);
+    if (c.transport.port && !c.terrain.water.includes(WATER.sea)) add("portOnLake", c.transport.port.site[0] as Pt, "container port with no way to the sea");
+    // Dead ends no building stands on.
+    const taken = c.buildings.map((b) => b.outer.flatMap((p, i) => { const q = b.outer[(i + 1) % b.outer.length]; return [0, 0.25, 0.5, 0.75].map((u): P2 => [p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u]); })), gates: P2[] = [...c.transport.gates.map((g): P2 => [g.x, g.y]), ...(c.campus?.drive ?? []), ...(c.oldTown?.outline ?? [])];
+    const cells = new Set<string>(), R = 25;
+    for (const r of [...taken, gates]) for (const q of r) cells.add(`${Math.floor(q[0] / R)},${Math.floor(q[1] / R)}`);
+    const used = (q: P2) => { for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) if (cells.has(`${Math.floor(q[0] / R) + i},${Math.floor(q[1] / R) + j}`)) return true; return false; };
+    N.forEach((_, n) => {
+      const q = P(n);
+      if (deg[n] !== 1 || E[adj[n][0]].cls !== "local" || E[adj[n][0]].bridge || Math.min(q[0], q[1], W - q[0], H - q[1]) < 60) return;
+      if (!used(q)) add("idleStreet", q, "a dead end no building stands on");
+    });
+    for (const b of c.buildings) {
+      if (b.outer.length !== 4 || b.baseM) continue;
+      const w = Math.min(...[0, 1].map((k) => Math.hypot(b.outer[k + 1][0] - b.outer[k][0], b.outer[k + 1][1] - b.outer[k][1])));
+      // (Where land is this scarce, narrow towers are what gets built.)
+      if (c.params.population / c.params.areaKm2 < 20_000 && b.floors >= 6 && w < 13 && ["office", "mixed", "apartment"].includes(b.kind)) add("needleTower", b.outer[0] as Pt, `${b.floors} floors, ${w.toFixed(1)} m wide`);
+      if (b.kind === "house" && w < 6) add("narrowHouse", b.outer[0] as Pt, `a house ${w.toFixed(1)} m wide`);
+    }
+  }
+
   // --- Cul-de-sacs ending beside a street ---
   N.forEach((_, n) => {
     if (deg[n] !== 1) return;
@@ -263,6 +292,16 @@ export function auditCity(c: City): Finding[] {
     if (own.cls === "ramp" || own.cls === "highway") return;
     const nb = new Set<number>([n]);
     for (const k of adj[n]) { nb.add(E[k].a); nb.add(E[k].b); }
+    // (Nor does it end beside itself where its last bend is made of many short pieces.)
+    for (let at = n, came = -1, left = 70; left > 0; ) {
+      const k = adj[at].find((e) => e !== came);
+      if (k === undefined || (at !== n && deg[at] !== 2)) break;
+      const to = E[k].a === at ? E[k].b : E[k].a;
+      left -= Math.hypot(P(to)[0] - P(at)[0], P(to)[1] - P(at)[1]);
+      nb.add(to);
+      at = to;
+      came = k;
+    }
     for (const k of near(q[0], q[1])) {
       const f = E[k];
       if (nb.has(f.a) || nb.has(f.b) || f.cls === "highway" || f.cls === "ramp" || f.bridge) continue;

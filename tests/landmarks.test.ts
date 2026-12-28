@@ -88,16 +88,16 @@ describe("performing arts centre", () => {
 });
 
 describe("churches", () => {
-  it("about one steepled church per 4,000 people, 450 m apart, on residential lots", () => {
+  it("about one steepled church per 1,150 people, 160 m apart, on residential lots", () => {
     for (const { p, c } of cities) {
       const naves = c.buildings.filter((b) => b.kind === "church" && b.roof === "gable");
       const towers = c.buildings.filter((b) => b.kind === "church" && b.roof === "hip");
       expect(naves.length, tag(p)).toBe(towers.length);
-      expect(naves.length, tag(p)).toBeGreaterThanOrEqual(Math.max(1, Math.round(c.params.population / 4000 * 0.6)));
-      expect(naves.length, tag(p)).toBeLessThanOrEqual(Math.max(1, Math.round(c.params.population / 4000)));
+      expect(naves.length, tag(p)).toBeGreaterThanOrEqual(Math.max(1, Math.round(c.params.population / 1150 * 0.6)));
+      expect(naves.length, tag(p)).toBeLessThanOrEqual(Math.max(1, Math.round(c.params.population / 1150)));
       // Spacing is between the lots' centroids, as the generator measures it.
       const cs = naves.map((b) => ringCentroid(c.parcels[b.parcel].outer));
-      for (let i = 0; i < cs.length; i++) for (let j = i + 1; j < cs.length; j++) expect(Math.hypot(cs[i][0] - cs[j][0], cs[i][1] - cs[j][1]), tag(p)).toBeGreaterThanOrEqual(449.9);
+      for (let i = 0; i < cs.length; i++) for (let j = i + 1; j < cs.length; j++) expect(Math.hypot(cs[i][0] - cs[j][0], cs[i][1] - cs[j][1]), tag(p)).toBeGreaterThanOrEqual(159.9);
       for (const b of [...naves, ...towers]) {
         expect([ZONE.resLow, ZONE.suburban, ZONE.resHigh], tag(p)).toContain(c.parcels[b.parcel].zone);
         expect(b.residents).toBe(0);

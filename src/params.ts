@@ -10,9 +10,9 @@ export type CityStyle = "north-american" | "european" | "euro-city" | "mediterra
 /** Landmarks and park features the user can leave out (the landmark checklist). */
 export const LANDMARK_IDS = [
   "airport", "buses", "port",
-  "schools", "hospital", "fireStations", "waterTowers", "cemeteries", "churches",
+  "schools", "hospital", "fireStations", "waterTowers", "cemeteries", "churches", "civic",
   "campus", "stadium", "theatre", "golf",
-  "mall", "garages", "powerPlant", "factories",
+  "mall", "bigStores", "garages", "powerPlant", "factories",
   "playgrounds", "ponds", "flowerBeds",
   "riversidePaths", "promenade", "beaches", "marina",
 ] as const;
@@ -157,7 +157,7 @@ export const NUMERIC_PARAMS: readonly NumericParamDef[] = [
     note: "Share of the built-up area for factories and warehouses. They keep away from downtown and prefer highways and railways.",
     euroNote: "Share of the city for factories and warehouses, at the edge of town and mostly near the railway or motorway." },
   { key: "maxFloors", label: "Max building height", min: 2, max: 60, step: 1, format: (v) => `${v} floors`,
-    note: "The tallest building allowed. Small towns stay lower on their own: about 6 floors at 5,000 people and 31 at 50,000.",
+    note: "The tallest building allowed. Towns stay lower on their own: about 4 floors at 5,000 people and 8 at 50,000. Above 25 floors the towers downtown grow with the slider.",
     euroNote: "The tallest building allowed anywhere. The towers stand in the business district, and the old town has a lower limit of its own." },
 ];
 
@@ -346,10 +346,13 @@ export function normalizeParams(input: Partial<CityParams>): CityParams {
   return p;
 }
 
-/** Tallest tower a town of this size builds of its own accord, floors: about 6 at 5,000 people, 12
- * at 15,000, 31 at 50,000 and 60 at 100,000. The Max building height slider can only lower it. */
-export function naturalMaxFloors(population: number): number {
-  return Math.round(3 + (57 * population) / 100_000);
+/** Tallest tower a town of this size builds of its own accord, floors: about 4 at 5,000 people, 5 at
+ * 15,000, 8 at 50,000 and 13 at 100,000. Below that the Max building height slider lowers it; above its
+ * usual 25 floors it asks for more, up to four times as much. */
+export function naturalMaxFloors(population: number, maxFloors = DEFAULT_PARAMS.maxFloors): number {
+  const usual = 3 + population / 10_000;
+  const more = Math.max(0, maxFloors - DEFAULT_PARAMS.maxFloors) / (60 - DEFAULT_PARAMS.maxFloors);
+  return Math.round(Math.min(Math.max(maxFloors, 2), usual * (1 + 3 * more)));
 }
 
 export interface DerivedInfo {

@@ -18,8 +18,8 @@ import { EDGE_LOT_DEPTH_M, buildBlocks } from "./blocks";
 import { waterPolygons, type WaterPolygon } from "./waterOutline";
 import { planBuses } from "./special/buses";
 import { MARINA_MIN_POPULATION, promenadeTrees, siteBeaches, siteMarina, sitePromenades, marinaQuay } from "./special/waterfront";
-import { buildParcels, courtyards, OLD_TOWN_LOT, PARCEL_RULES } from "./parcels";
-import { buildBuildings, pointInRing, type Building } from "./buildings";
+import { buildParcels, courtyards, OLD_TOWN_LOT, BIG_INDUSTRIAL_LOT, VACANT_FACTOR, americanLots } from "./parcels";
+import { buildBuildings, CROWDED_PER_KM2, pointInRing, type Building } from "./buildings";
 import { settle } from "./homes";
 import { addChurches, addFactories, addGarages, plazaTrees, siteLandmarks, type SiteApi } from "./special/landmarks";
 import { siteSchools } from "./special/schools";
@@ -29,7 +29,7 @@ import { buildCityTrees, buildParks } from "./special/parks";
 import { WATER } from "./terrain";
 import { ZONE } from "./zoning";
 import { cellIndex, heightAt, isWater } from "./roads/field";
-import { rowOf, specsOf } from "./roads/classes";
+import { pavedM, rowOf, specsOf } from "./roads/classes";
 import { barrierTest, buildTransport, clearanceLines, nearLinesTest } from "./special/transport";
 import { reclaimPort } from "./special/port";
 import { RAIL_ROW_M, frontageLines, type Rail } from "./special/rail";
@@ -38,7 +38,7 @@ import { FOREST_CELL_M, growForest, markPolygon } from "./special/forest";
 import { insideOldTown, placeChurch, planOldTown } from "./oldtown";
 import { transportBuildings } from "./special/structures";
 import { campusBarriers, campusTrees, connectDrive, grownSite, layOutCampus, siteCampus, treesClearOfStreets } from "./special/campus";
-import { golfBarriers, layOutGolf, siteGolf } from "./special/golf";
+import { golfBarriers, golfTrees, layOutGolf, siteGolf } from "./special/golf";
 import { cemeteryTrees, siteCemeteries } from "./special/cemetery";
 import { distanceTransform, rasterizeRings, rasterizeSegments } from "./raster";
 import { M } from "./dmath";
@@ -53,10 +53,17 @@ import { buildEuroBuildings, euroLotRule } from "./euro/buildings";
 import { siteSquares, townHall } from "./euro/squares";
 import { southernLook } from "./med/look";
 import { narrowLanes } from "./med/lanes";
-import { dropStreets, fillStubs, idleStreets, plainEnds } from "./med/stubs";
+import { closeGaps, dropStreets, fillStubs, idleStreets, plainEnds } from "./med/stubs";
 import { openOffices, openVenues } from "./med/venues";
 import { hotelPalms, layPools } from "./med/pools";
 import { BEACH_M, SHORE, beachGround, dressSeafront, laySeafront, tablesOn, railByShore, seafrontWalks, shoreAt } from "./med/seafront";
+import { layOutYards, nearAny } from "./us/homes";
+import { siteBigStores, siteCivic } from "./us/civic";
+import { ALLEY_M, layAlleys } from "./us/alleys";
+import { regionOf } from "./us/country";
+import { dressShops } from "./us/shops";
+import { rankStreets } from "./us/streets";
+import { downtownLots, spotHash } from "./us/downtown";
 import { againstHouse, southernTree, yardTrees } from "./med/trees";
 import { buildWalls, planWalls, wallGround } from "./med/walls";
 import { cemeteryWalls, siteRuins } from "./med/heritage";
@@ -118,7 +125,7 @@ export const STAGES: readonly Stage[] = [
     run: (ctx) => {
       const grid = gridFor(ctx.city.bounds!);
       ctx.scratch.grid = grid;
-      ctx.scratch.base = baseHeights(grid, ctx.params.terrainRoughness, ctx.rng("terrain"));
+      ctx.scratch.base = baseHeights(grid, ctx.params.terrainRoughness, ctx.rng("terrain"), isEuro(ctx.params) ? undefined : ctx.rng("us-terrain"));
     },
   },
   {
@@ -307,7 +314,7 @@ export const STAGES: readonly Stage[] = [
       const outline = waterPolygons(t, c.bounds!.widthM, c.bounds!.heightM);
       const water = outline.map((w) => w.rings);
       // Downtown keeps its shore as a public promenade rather than back yards.
-      const promenades = allows(ctx.params, "promenade") ? sitePromenades(water, plain, c.bounds!.widthM, c.bounds!.heightM) : [];
+      const promenades = allows(ctx.params, "promenade") ? sitePromenades(water, plain, c.bounds!.widthM, c.bounds!.heightM, isEuro(ctx.params) ? undefined : c.density!.centres[0]) : [];
       const shore = c.density!.resort;
       if (shore) {
         if (allows(ctx.params, "promenade")) promenades.push(...seafrontWalks(ctx.scratch.streets!, shore, water.map((w) => w.map((r) => [...r, r[0]]))));
@@ -338,8 +345,10 @@ export const STAGES: readonly Stage[] = [
       // Inside old walls, narrow medieval plots.
       const ot = c.oldTown;
       const euro = isEuro(ctx.params) ? withinWalls(ot!) : null;
+      const lots = americanLots(ctx.params.sprawl);
       const ruleAt = euro ? euroLotRule(c.density!, ot!, ctx.params.population, ctx.params.areaKm2, ctx.params.med) : (zone: number, x: number, y: number) =>
-        ot && (zone === ZONE.mixed || zone === ZONE.cbd) && insideOldTown(ot, x, y) ? OLD_TOWN_LOT : PARCEL_RULES[zone];
+        ot && (zone === ZONE.mixed || zone === ZONE.cbd) && insideOldTown(ot, x, y) ? OLD_TOWN_LOT : zone === ZONE.cbd || zone === ZONE.mixed ? downtownLots(zone === ZONE.cbd, x, y, ctx.params.seed)
+          : zone === ZONE.industrial && spotHash(x, y, 420, ctx.params.seed) < 0.45 ? BIG_INDUSTRIAL_LOT : lots[zone];
       c.parcels = buildParcels(c.blocks, zoneAt, ctx.rng("parcels"), ruleAt, (x, y) => t.water[cellIndex(t, x, y)] !== WATER.land).filter((p) => !(c.blocks![p.block].edge && outside.has(p.zone)) && !(euro && (p.zone === ZONE.rural || (p.zone === ZONE.park && !mostlyPark(p, plain)))));
       // The middles of old-town blocks are shared gardens.
       const closedBlock = new Set<number>([ZONE.mixed, ZONE.resHigh, ZONE.resLow]);
@@ -365,7 +374,7 @@ export const STAGES: readonly Stage[] = [
         let dR = Infinity;
         for (let k = 0; k + 1 < rail.length; k++) dR = Math.min(dR, distToSegment(p, [rail[k].x, rail[k].y], [rail[k + 1].x, rail[k + 1].y]));
         const out = M.hypot(p[0] - centre.x, p[1] - centre.y);
-        return { score: Math.min(dW, dR) - 0.15 * out, water: dW < 350, rail: dR < 250 };
+        return { score: Math.min(dW, dR) - 0.15 * out, water: dW < 350, rail: dR < 250, edgeM: Math.min(p[0], p[1], c.bounds!.widthM - p[0], c.bounds!.heightM - p[1]) };
       };
       // Schools by catchment, on blocks the big landmarks left free.
       const cellM2 = t.cellM * t.cellM;
@@ -388,8 +397,10 @@ export const STAGES: readonly Stage[] = [
         const api = isMed(ctx.params) ? { ...site, lotFree: (i: number) => { const p = ringCentroid(c.parcels![i].outer); return site.lotFree(i) && shoreAt(c.density!.resort, p[0], p[1]) === SHORE.none; } } : site;
         if (euroSites) siteCastleAndMall(api, ctx.params, euroSites, ctx.rng("euro-castle"));
         if (euroSites && isMed(ctx.params)) siteRuins(api, ctx.params.population, euroSites.ot, ctx.rng("med-ruins"));
+        if (!euro && allows(ctx.params, "civic") && ctx.params.population / ctx.params.areaKm2 < CROWDED_PER_KM2) siteCivic(api, c.parcels!, ctx.params, { centre: [centre.x, centre.y], onArterial }, ctx.rng("civic"));
         siteSchools(api, c.parcels!, ctx.params, peopleAt, ctx.rng("schools"));
         siteServices(api, c.parcels!, ctx.params, { onArterial, heightAt: (p) => heightAt(t, p[0], p[1]), centre: [centre.x, centre.y], bounds: c.bounds! }, ctx.rng("services"));
+        if (!euro && allows(ctx.params, "bigStores") && ctx.params.population / ctx.params.areaKm2 < CROWDED_PER_KM2) siteBigStores(api, ctx.params, { centre: [centre.x, centre.y], onArterial }, ctx.rng("big-stores"));
         siteCemeteries(api, c.parcels!, ctx.params, [centre.x, centre.y], ctx.rng("cemeteries"));
         if (euroSites) siteShops(api, c.parcels!, ctx.params, euroSites);
       };
@@ -397,7 +408,7 @@ export const STAGES: readonly Stage[] = [
       c.parcels = sites.parcels;
       c.landmarks = sites.landmarks;
       ctx.scratch.landmarkBuildings = sites.buildings;
-      if (isMed(ctx.params)) takeBack(ctx, fillStubs(ctx.scratch.streets!, c.parcels, c.blocks, c.landmarks));
+      if (!euro || isMed(ctx.params)) takeBack(ctx, fillStubs(ctx.scratch.streets!, c.parcels, c.blocks, c.landmarks, euro ? undefined : held));
       if (euro) {
         const used = heldTest([...held, ...c.parcels.map((p) => p.outer)]);
         const farms = siteFarms(ctx.scratch.streets!, c.bounds!, (x, y) => farOut(c.density!, x, y) > 1.06 && !isWater(t, x, y) && !used(x, y), c.blocks, ctx.rng("euro-farms"));
@@ -432,16 +443,22 @@ export const STAGES: readonly Stage[] = [
       addGarages(houses, c.parcels!, c.terrain!, c.density!, ctx.params, ctx.rng("garages"));
       if (euro && allows(ctx.params, "churches")) houses = addVillageChurches(houses, c.parcels!, c.density!, held);
       if (!ot || euro) houses = addChurches(houses, c.parcels!, ctx.params, ctx.rng("churches"));
-      if (allows(ctx.params, "factories")) houses = addFactories(houses, c.parcels!, ctx.rng("factories"));
+      if (allows(ctx.params, "factories")) houses = addFactories(houses, c.parcels!, ctx.rng("factories"), euro ? undefined : ctx.params.population < 25_000 ? 1 : 2);
+      if (!euro) houses = dressShops(houses, c.parcels!, ctx.params.population, onMainRoad(ctx.scratch.streets!), ctx.rng("us-shops"));
       if (isMed(ctx.params)) {
         openOffices(houses, ot!, c.roads!, ctx.params.population, ctx.rng("med-offices"));
         openVenues(houses, ot!, c.squares ?? [], c.roads!, ctx.params.population, ctx.rng("med-venues"));
       }
-      if (isMed(ctx.params)) {
+      if (!euro || isMed(ctx.params)) {
         // A street that lost its last house may leave the one before it with none.
         const keep: P2[] = [...c.transport!.gates.map((p): P2 => [p.x, p.y]), ...(c.campus?.drive ?? []), ...(c.tracks ?? []).flat(), ...(c.oldTown ? c.oldTown.outline : [])];
         const all = [...houses, ...(ctx.scratch.landmarkBuildings ?? []), ...transportBuildings(c.transport!)];
-        for (let pass = 0; pass < 3; pass++) takeBack(ctx, idleStreets(ctx.scratch.streets!, all, keep));
+        for (let pass = 0; pass < 3; pass++) {
+          const drop = idleStreets(ctx.scratch.streets!, all, keep, euro ? undefined : AMERICAN_NEAR_M, !euro);
+          const lots = americanLots(ctx.params.sprawl);
+          if (!euro && drop.size) closeGaps(ctx.scratch.streets!, drop, c.parcels!, c.blocks!, c.landmarks!, [...c.transport!.reserved, ...(ot ? [ot.square] : []), ...(c.campus ? [c.campus.site] : []), ...(c.golf ? [c.golf.site] : [])], (ctx.scratch.water ?? []).map((w) => w.rings), (zone) => (lots[zone] ? VACANT_FACTOR * lots[zone]!.maxAreaM2 : Infinity));
+          takeBack(ctx, drop);
+        }
       }
       // Everyone whose home made way for a church or a car park finds another; students in the
       // residence halls are part of the population, so the rest of the town holds that many fewer.
@@ -453,6 +470,29 @@ export const STAGES: readonly Stage[] = [
         c.buildings = southernLook(c.buildings, c.parcels!, ctx.params.med, ctx.params.seed);
         c.seafront = { sunbeds: [], terraces: [] };
         c.pools = layPools(c.parcels!, c.buildings, ctx.rng("med-pools"), c.seafront.sunbeds);
+      }
+      if (!euro) {
+        const g = ctx.scratch.streets!, t = c.terrain!, z = c.zoning!.zone, middle = c.density!.centres[0];
+        rankStreets(g, ctx.params.population, middle, (x, y) => BUSY[z[cellIndex(t, x, y)]] ?? 0);
+        const kerb = (p: P2): number | null => {
+          let best: number | null = null, near = 24;
+          for (const k of g.edgesNear(p[0] - 24, p[1] - 24, p[0] + 24, p[1] + 24)) {
+            const e = g.edges[k], A = g.nodes[e.a], B = g.nodes[e.b], d = distToSegment(p, [A.x, A.y], [B.x, B.y]);
+            if (d < near && (e.cls === "local" || e.cls === "arterial")) { near = d; best = Math.max(0, d - pavedM(e, false) / 2); }
+          }
+          return best;
+        };
+        // About half the towns have alleys, in the blocks laid out before the car.
+        const past = 700 + 5 * Math.sqrt(ctx.params.population), full = new Set([...held].map((p) => c.parcels![p]?.block)), lane = ctx.rng("alleys").next() < 0.55;
+        const byLane = new Set<number>([ZONE.cbd, ZONE.mixed, ZONE.resHigh, ZONE.resLow]);
+        const alleys = lane ? layAlleys(c.blocks!, c.buildings, (b) => c.parcels![b.parcel]?.block, (b, k) => {
+          const [x, y] = ringCentroid(b.outer);
+          return !full.has(k) && byLane.has(z[cellIndex(t, x, y)]) && M.hypot(x - middle.x, y - middle.y) < past && !(ot && insideOldTown(ot, x, y));
+        }, kerb) : [];
+        const home = layOutYards(c.parcels!, houses, held, kerb, ctx.rng("yards"), alleys.map((a) => strip(a.line[0], a.line[1], ALLEY_M / 2)));
+        c.yards = home.yards;
+        c.pools = home.pools;
+        c.buildings.push(...home.outbuildings);
       }
       // A village the streets never reached is no village.
       const v = c.density!.villages;
@@ -469,12 +509,13 @@ export const STAGES: readonly Stage[] = [
       const { trees, ...parks } = buildParks(c.parcels!, ctx.rng("parks"), new Set((c.landmarks ?? []).map((l) => l.parcel)), {
         playgrounds: allows(ctx.params, "playgrounds"), ponds: allows(ctx.params, "ponds"), beds: allows(ctx.params, "flowerBeds"),
         shore: allows(ctx.params, "riversidePaths") ? (x, y) => t0.water[cellIndex(t0, x, y)] !== WATER.land : undefined,
+        lakes: !isEuro(ctx.params),
       });
       c.parks = parks;
       const t = c.terrain!, z = c.zoning!;
       const zoneAt = (x: number, y: number) => z.zone[cellIndex(t, x, y)];
       const all = [...trees, ...buildCityTrees(c.roads!, c.parcels!, c.buildings!, zoneAt, ctx.rng("trees")), ...plazaTrees(c.landmarks ?? [], c.buildings!, ctx.rng("plaza-trees")), ...campusTrees(c.campus ?? null, ctx.scratch.streets!),
-        ...cemeteryTrees(c.landmarks ?? [], c.buildings!, ctx.rng("cemetery-trees")), ...treesClearOfStreets(c.golf?.trees ?? [], ctx.scratch.streets!),
+        ...cemeteryTrees(c.landmarks ?? [], c.buildings!, ctx.rng("cemetery-trees")), ...treesClearOfStreets(isEuro(ctx.params) ? c.golf?.trees ?? [] : golfTrees(c.golf ?? null), ctx.scratch.streets!),
       ].filter((tr) => !isWater(t, tr.x, tr.y));
       // (A promenade follows the smooth shore, so its trees may stand on a cell of the terrain
       // that counts as water.)
@@ -495,7 +536,8 @@ export const STAGES: readonly Stage[] = [
         all.push(...hotelPalms(c.parcels!, c.buildings!, c.pools ?? [], ctx.rng("med-palms")));
       }
       const inHouse = isMed(ctx.params) ? againstHouse(c.buildings!) : () => false;
-      c.trees = all.filter((tr) => !inHouse(tr.x, tr.y) && !held(tr.x, tr.y) && !inChurch(tr.x, tr.y) && !onWall(tr.x, tr.y) && !byTomb(tr.x, tr.y));
+      const onDrive = c.yards ? nearAny([...c.yards.drives, ...c.yards.aprons, ...(c.pools ?? []), ...c.buildings!.filter((b) => b.kind === "annex").map((b) => b.outer)], 0.8) : () => false;
+      c.trees = all.filter((tr) => !inHouse(tr.x, tr.y) && !onDrive(tr.x, tr.y) && !held(tr.x, tr.y) && !inChurch(tr.x, tr.y) && !onWall(tr.x, tr.y) && !byTomb(tr.x, tr.y));
       if (isEuro(ctx.params)) c.trees.push(...treesClearOfStreets(stationTrees(c.transport!.rail?.station ?? null), ctx.scratch.streets!));
     },
   },
@@ -605,7 +647,23 @@ export const STAGES: readonly Stage[] = [
         c.forest = withFieldTrees(growForest(land.noWood, cols, rows, w, h, ctx.rng("forest"), isMed(ctx.params)), land.trees);
         return;
       }
-      c.forest = growForest(taken, cols, rows, w, h, ctx.rng("forest"));
+      // American country begins where the last lots and roads of the town end.
+      const t = c.terrain!, steep = slopes(t), rng = ctx.rng("us-country"), { woods, ...america } = regionOf(ctx.params.terrainRoughness, rng);
+      const town = new Uint8Array(cols * rows);
+      for (const p of c.parcels!) markPolygon(town, [p.outer], cols, rows);
+      const away = distanceTransform((k) => town[k] === 1, cols, rows, FOREST_CELL_M);
+      const land = layCountryside({
+        taken, cols, rows, w, h, roads: ctx.scratch.streets!, water: (ctx.scratch.water ?? []).map((v) => v.rings), woods, america,
+        used: [
+          ...builtLand(c.blocks!, c.parcels!, true), ...c.transport!.reserved, ...roadStrips(ctx.scratch.streets!, true),
+          ...(c.interchanges ?? []).flatMap((ic) => ic.infields), ...[c.campus?.site, c.golf?.site].filter((r): r is Ring => !!r).map((r) => grownSite(r, 4)),
+          ...(c.oldTown ? [grownSite(c.oldTown.outline, 30)] : []), ...c.waterfront!.promenades.map((p) => p.ring), ...c.waterfront!.beaches.map((b) => b.ring), ...c.buildings!.filter((b) => b.parcel < 0).map((b) => b.outer),
+        ],
+        farOut: (x, y) => 1 + away[Math.min(rows - 1, Math.floor(y / FOREST_CELL_M)) * cols + Math.min(cols - 1, Math.floor(x / FOREST_CELL_M))] / 1000,
+        slope: (x, y) => steep[cellIndex(t, x, y)], toVillage: () => Infinity,
+      }, rng);
+      c.fields = land.fields;
+      c.forest = withFieldTrees(growForest(land.noWood, cols, rows, w, h, ctx.rng("forest")), land.trees);
     },
   },
   {
@@ -636,6 +694,21 @@ export const STAGES: readonly Stage[] = [
     },
   },
 ];
+
+/** How much traffic each district draws, 0 to 1 (`rankStreets`). */
+const BUSY: Partial<Record<number, number>> = { [ZONE.cbd]: 1, [ZONE.mixed]: 0.9, [ZONE.commercial]: 1, [ZONE.industrial]: 0.7, [ZONE.resHigh]: 0.6, [ZONE.resLow]: 0.35, [ZONE.suburban]: 0.25 };
+
+/** Whether a place lies beside a main road. */
+function onMainRoad(g: RoadGraph): (p: P2) => boolean {
+  return (p) => g.edgesNear(p[0] - 30, p[1] - 30, p[0] + 30, p[1] + 30).some((k) => {
+    const e = g.edges[k], a = g.nodes[e.a], b = g.nodes[e.b];
+    return e.cls === "arterial" && distToSegment(p, [a.x, a.y], [b.x, b.y]) < specsOf(g).arterial.rightOfWayM / 2 + 3;
+  });
+}
+
+/** How near a building stands to an American street it is on, m: behind a front garden, or the car park
+ * of a shop. */
+const AMERICAN_NEAR_M = 45;
 
 /** Takes streets out of the city again. */
 function takeBack(ctx: StageContext, drop: ReadonlySet<number>): void {

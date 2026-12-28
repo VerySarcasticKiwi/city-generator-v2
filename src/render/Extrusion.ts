@@ -195,10 +195,10 @@ export function buildExtrusionGeometry(buildings: Building[], bases?: { z: Float
     }
   };
 
-  buildings.forEach((b, i) => {
+  const body = (b: Building, i: number) => {
     seed = (Math.imul(i + 1, 0x9e3779b1) >>> 0) / 4294967296;
     floor = bases ? bases.z[i] : 0;
-    const facade = (b.wallHex !== undefined && SOUTHERN_FACADE[b.kind]) || FACADE_OF[b.kind];
+    const facade = b.facade ?? ((b.wallHex !== undefined && SOUTHERN_FACADE[b.kind]) || FACADE_OF[b.kind]);
     const [fw, fh] = TILE[facade];
     const wallHex = b.wallHex ?? pick(WALL[b.kind], i);
     const ring = ccw(b.outer);
@@ -303,7 +303,7 @@ export function buildExtrusionGeometry(buildings: Building[], bases?: { z: Float
         uv: [((p[0] - e0[0]) * ux + (p[1] - e0[1]) * uy) / sw, Math.hypot(-(p[0] - e0[0]) * uy + (p[1] - e0[1]) * ux, z - h) / sh],
       });
     };
-    c.setHex(((b.kind === "house" || b.kind === "farm" || b.wallHex !== undefined) && b.roofHex) || pick(b.kind === "church" ? SLATE_ROOF : b.kind === "townhouse" || b.kind === "tenement" || b.kind === "rowhouse" || b.kind === "townhall" || b.kind === "barn" || b.kind === "annex" || b.kind === "castle" || b.kind === "civic" ? TILE_ROOF : PITCHED_ROOF, i * 7 + 3), THREE.SRGBColorSpace);
+    c.setHex(((b.kind === "house" || b.kind === "farm" || b.wallHex !== undefined) && b.roofHex) || pick(b.kind === "church" ? SLATE_ROOF : b.kind === "townhouse" || b.kind === "tenement" || b.kind === "rowhouse" || b.kind === "townhall" || b.kind === "barn" || (b.kind === "annex" && !b.use) || b.kind === "castle" || b.kind === "civic" ? TILE_ROOF : PITCHED_ROOF, i * 7 + 3), THREE.SRGBColorSpace);
     const fAB = face(A, B), fCD = face(C, D);
     quad(roofMat, fAB(A, h), fAB(B, h), fAB(r1, top), fAB(r0, top), c);
     quad(roofMat, fCD(C, h), fCD(D, h), fCD(r0, top), fCD(r1, top), c);
@@ -318,6 +318,11 @@ export function buildExtrusionGeometry(buildings: Building[], bases?: { z: Float
       tri(facade, wv(B, sB, h), wv(C, sB + short, h), wv(r1, sB + short / 2, top), c);
       tri(facade, wv(D, sD, h), wv(A, sD + short, h), wv(r0, sD + short / 2, top), c);
     }
+  };
+  buildings.forEach((b, i) => {
+    if (!b.wings) return body(b, i);
+    // Each block of the house under its own roof, the lesser ones a little lower.
+    b.wings.forEach((outer, k) => body({ ...b, outer, heightM: b.heightM - 0.35 * k, wings: undefined }, i));
   });
 
   let n = 0;

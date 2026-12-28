@@ -7,7 +7,7 @@
  * member, so the layout can be recovered exactly. */
 
 import type { City } from "../gen/types";
-import type { P2, Ring } from "../gen/geom";
+import { ringArea, type P2, type Ring } from "../gen/geom";
 import { zoneLabel, type ZoneId } from "../gen/zoning";
 import { specsOf } from "../gen/roads/classes";
 import { PATH_WIDTH_M } from "../gen/special/parks";
@@ -23,6 +23,9 @@ const closed = (r: Ring): [number, number][] => {
   if (c.length && (c[0][0] !== c[c.length - 1][0] || c[0][1] !== c[c.length - 1][1])) c.push(c[0]);
   return c;
 };
+/** Slivers smaller than this are left out: rounded to the centimetre they can turn inside out, m². */
+const HOLE_MIN_M2 = 1;
+
 /** RFC 7946: outer rings counter-clockwise, holes clockwise. */
 const orient = (r: Ring, ccw: boolean): Ring => {
   let a = 0;
@@ -31,7 +34,7 @@ const orient = (r: Ring, ccw: boolean): Ring => {
 };
 const polygon = (outer: Ring, holes: Ring[] = []) => ({
   type: "Polygon" as const,
-  coordinates: [closed(orient(outer, true)), ...holes.map((h) => closed(orient(h, false)))],
+  coordinates: [closed(orient(outer, true)), ...holes.filter((h) => Math.abs(ringArea(h)) >= HOLE_MIN_M2).map((h) => closed(orient(h, false)))],
 });
 
 interface Feature {
@@ -50,6 +53,9 @@ export function cityGeoJSON(city: City): string {
   for (const v of city.fields ?? []) add("field", polygon(v.rings[0], v.rings.slice(1)), { crop: v.crop, area_m2: Math.round(v.areaM2) });
   for (const r of city.tracks ?? []) add("track", polygon(r));
   for (const r of city.pools ?? []) add("pool", polygon(r));
+  for (const r of city.yards?.alleys ?? []) add("alley", polygon(r));
+  for (const r of city.yards?.drives ?? []) add("driveway", polygon(r));
+  for (const [kind, lines] of [["fence", city.yards?.fences], ["hedge", city.yards?.hedges]] as const) for (const l of lines ?? []) add(kind, { type: "LineString", coordinates: l.map(ll) });
   for (const t of city.seafront?.terraces ?? []) add("restaurant terrace", polygon(t.ring), { name: t.name, tables: t.parasols.length });
   for (const s of city.seafront?.sunbeds ?? []) add("beach umbrella", { type: "Point", coordinates: ll([s.x, s.y]) });
   // Woods as areas with a tree count; the trees in them are too many to list one by one.

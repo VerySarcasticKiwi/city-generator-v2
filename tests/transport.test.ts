@@ -267,12 +267,11 @@ describe("port", () => {
     return w === WATER.sea || w === WATER.lake;
   };
 
-  it("is built on the coast and big lakes, not on rivers or inland", () => {
+  it("is built on the coast, not on lakes or rivers or inland", () => {
     for (const { p, c } of cities) {
-      const shore = p.water === "coast" || p.water === "lake";
-      if (!shore) expect(c.transport.port, tag(p)).toBeNull();
+      if (p.water !== "coast") expect(c.transport.port, tag(p)).toBeNull();
     }
-    expect(cities.filter(({ c }) => c.transport.port).length).toBeGreaterThanOrEqual(2);
+    expect(cities.filter(({ c }) => c.transport.port).length).toBeGreaterThanOrEqual(1);
   });
 
   it("faces open water with its cranes and piers, on mostly dry land, away from downtown", () => {

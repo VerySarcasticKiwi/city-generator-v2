@@ -48,7 +48,7 @@ const n1 = (v: number) => (Math.round(v * 10) / 10).toString();
 
 /** Fields by crop (European countryside). */
 const FIELD_FILL: Record<Crop, string> = {
-  wheat: "#dcc987", barley: "#cdcb91", rapeseed: "#e0d052", maize: "#82a14f", beet: "#85ab5d", ploughed: "#b0946f", meadow: "#b1cb84", pasture: "#a3bf77", orchard: "#a9c675", allotment: "#abb982",
+  wheat: "#dcc987", barley: "#cdcb91", rapeseed: "#e0d052", maize: "#82a14f", beet: "#85ab5d", soy: "#98b462", ploughed: "#b0946f", meadow: "#b1cb84", pasture: "#a3bf77", orchard: "#a9c675", allotment: "#abb982",
   olive: "#c2b487", vineyard: "#b9ad7c", citrus: "#bcb882", almond: "#cbb98d", stubble: "#dfcf9c", drygrass: "#cfc797", scrub: "#b3ad7d", greenhouse: "#d9d6c4",
 };
 
@@ -130,6 +130,7 @@ export function citySVG(city: City, opts: { labels?: boolean } = {}): string {
   if (grounds.length) g("grounds", grounds);
 
   if (city.tracks?.length) g("tracks", fill(city.tracks, "#e9dfc4"));
+  if (city.yards) g("yards", [...fill(city.yards.alleys ?? [], "#b9b6ae"), ...fill(city.yards.drives, "#d3d0c8"), ...stroke(city.yards.fences, "#b39b7b", 0.2), ...stroke(city.yards.hedges, "#5f8a45", 0.9)]);
   if (city.pools?.length) g("pools", fill(city.pools, "#55bfd3"));
   const sea = city.seafront;
   if (sea && sea.sunbeds.length + sea.terraces.length) {
