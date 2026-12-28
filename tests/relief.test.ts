@@ -116,6 +116,38 @@ describe("bridges", () => {
     expect(bridgeSpans(100, () => 0.2, (s) => s > 40 && s < 60)).toHaveLength(1);
   });
 
+  it("ends a bridge only where both sides of the road are down", () => {
+    const middle = (s: number) => (s > 90 && s < 110 ? 6 : 0), left = (s: number) => (s > 70 && s < 110 ? 6 : 0);
+    const [span] = bridgeSpans(200, middle, () => false, left);
+    expect(span.from).toBeLessThanOrEqual(70);
+    expect(span.to).toBeLessThan(130);
+    // One side alone, as beside any street on a hill, makes no bridge.
+    expect(bridgeSpans(200, () => 0, () => false, left)).toEqual([]);
+  });
+
+  it("lets neither carriageway of a highway sink into the cutting of a road that passes under at an angle", () => {
+    let looked = 0, sunk = 0;
+    for (const w of geo.ways) {
+      if (w.cls !== "highway") continue;
+      const spans = levels.options.spans!(w);
+      let d = 0;
+      for (let k = 1; k < w.pts.length; k++) {
+        const a = w.pts[k - 1], b = w.pts[k], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        for (let q = 1; q < l; q += 4) {
+          if (spans.some((s) => d + q >= s.from && d + q <= s.to)) continue;
+          looked++;
+          for (const off of [-16, -10, 10, 16]) {
+            const x = a[0] + ((b[0] - a[0]) * q - (b[1] - a[1]) * off) / l, y = a[1] + ((b[1] - a[1]) * q + (b[0] - a[0]) * off) / l;
+            if (levels.height(w, d + q) - surface.at(x, y) > 1.6) { sunk++; break; }
+          }
+        }
+        d += l;
+      }
+    }
+    expect(looked).toBeGreaterThan(500);
+    expect(sunk).toBe(0);
+  });
+
   it("carries roads over water and under highways on decks clear of what is below", () => {
     let overWater = 0;
     for (const w of geo.ways) for (const s of levels.options.spans!(w)) {

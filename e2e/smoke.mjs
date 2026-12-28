@@ -1,6 +1,6 @@
 // End-to-end smoke test: builds nothing itself (run `npm run e2e`, which builds first), serves
 // dist/ with Vite's preview server, and drives the app in headless Chromium:
-// generate a city, switch to 2.5D and back, turn and tilt, and check nothing regenerates and no
+// generate a city, switch to 3D and back, turn and tilt, and check nothing regenerates and no
 // errors are logged; then set up a small town, open its share link in a fresh page and check the city
 // and view match, and export PNGs at 1x and 4x. Screenshots and PNGs go to e2e/out/.
 import { preview } from "vite";
@@ -65,8 +65,8 @@ try {
   await page.waitForTimeout(800);
   const b = await shot("3d");
   let v = await view();
-  if (v.tilt !== 45) fail(`2.5D tilt is ${v.tilt}, expected 45`); else ok("2.5D view tilts to 45°");
-  if (Buffer.compare(a, b) === 0) fail("2.5D view looks identical to 2D"); else ok("2.5D view renders differently");
+  if (v.tilt !== 45) fail(`3D tilt is ${v.tilt}, expected 45`); else ok("3D view tilts to 45°");
+  if (Buffer.compare(a, b) === 0) fail("3D view looks identical to 2D"); else ok("3D view renders differently");
   if ((await label()) !== before) fail("switching view regenerated the city"); else ok("switching view did not regenerate");
 
   const bearing0 = v.bearing;
@@ -95,14 +95,14 @@ try {
   await page.mouse.move(box.x + 500, box.y + 400, { steps: 5 });
   await page.mouse.up();
   const c1 = await view();
-  if (c0.cx === c1.cx && c0.cy === c1.cy) fail("drag did not pan"); else ok("drag pans in 2.5D");
+  if (c0.cx === c1.cx && c0.cy === c1.cy) fail("drag did not pan"); else ok("drag pans in 3D");
 
   await page.click("#view-2d");
   v = await view();
   if (v.tilt !== 0 || v.bearing !== 0) fail(`2D view not reset (tilt ${v.tilt}, bearing ${v.bearing})`); else ok("2D view looks straight down, north up");
   if ((await label()) !== before) fail("switching back regenerated the city"); else ok("switching back did not regenerate");
 
-  // Share link round trip: a small prairie grid town, in 2.5D, opened in a fresh page.
+  // Share link round trip: a small prairie grid town, in 3D, opened in a fresh page.
   const generated = () => page.waitForFunction(() => /Generated/.test(document.querySelector("#progress-label")?.textContent ?? "") && !document.querySelector("#generate").disabled, null, { timeout: 120_000 });
   const fingerprint = (pg) => pg.evaluate(() => ({ buildings: window.__map["city"].buildings.length, hash: window.__fingerprint().all }));
   const setParam = (id, v) => page.locator(id).evaluate((el, v) => { el.value = v; el.dispatchEvent(new Event("input")); el.dispatchEvent(new Event("change")); }, String(v));
@@ -127,10 +127,10 @@ try {
   if (JSON.stringify(fp1) !== JSON.stringify(fp2)) fail(`shared city differs: ${JSON.stringify(fp1)} vs ${JSON.stringify(fp2)}`);
   else ok(`share link rebuilds the identical city (${fp2.buildings} buildings, hash ${fp2.hash})`);
   if (v2b.mode !== "3d" || Math.abs(v2b.bearing - v1.bearing) > 1 || Math.abs(v2b.mpp - v1.mpp) / v1.mpp > 0.01) fail(`shared view differs: ${JSON.stringify(v2b)} vs ${JSON.stringify(v1)}`);
-  else ok("share link restores the 2.5D view");
+  else ok("share link restores the 3D view");
   await page2.close();
 
-  // PNG export at 1x and 4x, in 2.5D and 2D.
+  // PNG export at 1x and 4x, in 3D and 2D.
   const mapBox = await page.locator("#map").boundingBox();
   const pngSize = (path) => { const b = readFileSync(path); return [b.readUInt32BE(16), b.readUInt32BE(20)]; };
   for (const [scale, mode] of [[4, "3d"], [1, "2d"]]) {
@@ -228,7 +228,7 @@ try {
   await page.waitForTimeout(1500);
   const night3d = await light();
   await shot("night-3d");
-  if (night3d.bright < 200) fail(`2.5D night view has only ${night3d.bright} lit px`); else ok(`2.5D night view has lit windows and street lights (${night3d.bright} px)`);
+  if (night3d.bright < 200) fail(`3D night view has only ${night3d.bright} lit px`); else ok(`3D night view has lit windows and street lights (${night3d.bright} px)`);
   await page.click("#night");
   await page.click("#view-2d");
   await page.evaluate(() => { const m = window.__map; const c = m["city"].density.centres[0]; m.setView({ ...m.view, cx: c.x, cy: c.y, mpp: 1.5 }); });
@@ -286,7 +286,7 @@ try {
   await page.waitForTimeout(1200);
   const on3d = await roadPx();
   await shot("road-overlay-3d");
-  if (on3d.arterial < 1000 || on3d.local < 2000) fail(`2.5D road overlay hidden: ${JSON.stringify(on3d)}`); else ok(`road overlay shows in 2.5D (${on3d.arterial} arterial px)`);
+  if (on3d.arterial < 1000 || on3d.local < 2000) fail(`3D road overlay hidden: ${JSON.stringify(on3d)}`); else ok(`road overlay shows in 3D (${on3d.arterial} arterial px)`);
   await page.click("#view-2d");
   await page.selectOption("#overlay", "none");
   await page.waitForTimeout(800);
@@ -342,7 +342,7 @@ try {
   await lookAt(spots.field, 1);
   await clickCentre();
   if ((await panel()).open) fail("clicking empty ground left the details open"); else ok("clicking empty ground closes the details");
-  // A tap on a touch screen in 2.5D picks the building under the finger, not the ground behind it.
+  // A tap on a touch screen in 3D picks the building under the finger, not the ground behind it.
   const touch = await browser.newPage({ viewport: { width: 900, height: 700 }, hasTouch: true });
   touch.on("pageerror", (e) => errors.push(e.message));
   await touch.goto("http://localhost:4180/");
@@ -363,7 +363,7 @@ try {
   });
   await touch.touchscreen.tap(roof.px, roof.py);
   const tp = await touch.evaluate(() => { const el = document.querySelector("#inspect"); return { open: !!el && !el.hidden, kind: el?.dataset.kind ?? "", title: el?.querySelector(".title")?.textContent ?? "" }; });
-  if (!tp.open || tp.kind !== "building") fail(`tapping a roof in 2.5D shows ${JSON.stringify(tp)}`); else ok(`tapping a roof in 2.5D opens its details (${tp.title})`);
+  if (!tp.open || tp.kind !== "building") fail(`tapping a roof in 3D shows ${JSON.stringify(tp)}`); else ok(`tapping a roof in 3D opens its details (${tp.title})`);
   await touch.close();
 
   // Landmark checklist: greyed out below the threshold; unchecked landmarks are left out and kept in share links.
