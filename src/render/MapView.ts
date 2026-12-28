@@ -596,6 +596,7 @@ export class MapView {
   setOverlay(kind: OverlayKind): OverlayImage | null {
     const legend = this.buildOverlay(kind);
     this.overlayKind = kind;
+    for (const m of this.markers) m.hidden = kind === "none";
     this.applyMode();
     return legend;
   }
@@ -673,7 +674,8 @@ export class MapView {
     return img;
   }
 
-  /** HTML markers for city centres, kept at a fixed screen size. */
+  /** HTML markers for city centres, kept at a fixed screen size. They show only with a map overlay:
+   * on the plain map they would cover the city's name. */
   private buildMarkers(): void {
     for (const m of this.markers) m.remove();
     this.markers = [];
@@ -684,6 +686,7 @@ export class MapView {
       el.title = c.kind === "main" ? "Main centre" : "Sub-centre";
       el.setAttribute("role", "img");
       el.setAttribute("aria-label", el.title);
+      el.hidden = this.overlayKind === "none";
       this.container.append(el);
       this.markers.push(el);
     }

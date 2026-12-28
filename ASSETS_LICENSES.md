@@ -30,7 +30,12 @@ here with its source URL and licence.
 | Library | Use | Licence |
 |---|---|---|
 | [three](https://github.com/mrdoob/three.js) | WebGL rendering | MIT |
-| [polygon-clipping](https://github.com/mfogel/polygon-clipping) | Boolean operations for blocks and lots | MIT |
+| [earcut](https://github.com/mapbox/earcut) (inside three) | Splitting polygons into triangles | ISC |
+| [clipper2-ts](https://www.npmjs.com/package/clipper2-ts) | Boolean operations for blocks and lots | BSL-1.0 |
+| [fdlibm](https://www.netlib.org/fdlibm/) | Algorithms and coefficients behind `src/gen/dmath.ts` | Sun's permissive notice |
+
+Their notices are published with the site in `public/licenses.txt`, linked from the About panel. A
+test fails when that file no longer matches the installed three.js or clipper2-ts.
 
 ## Data
 
