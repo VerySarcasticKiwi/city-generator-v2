@@ -1,4 +1,4 @@
-/** 2D / 2.5D switch, zoom, turn and tilt buttons over the map. Switching never regenerates. */
+/** 2D / 3D switch, zoom, turn and tilt buttons over the map. Switching never regenerates. */
 
 import { ZOOM_STEP, type MapView, type ViewMode } from "../render/MapView";
 

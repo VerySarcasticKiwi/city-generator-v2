@@ -1,6 +1,6 @@
 /** Share links: the seed and every parameter in the URL query, so opening the link rebuilds the
  * identical city (the generator is deterministic). Short keys keep links readable. An optional
- * view (2D/2.5D, centre, zoom, tilt, turn) brings the recipient to the same spot. */
+ * view (2D/3D, centre, zoom, tilt, turn) brings the recipient to the same spot. */
 
 import { normalizeParams, type CityParams, type EuroParams, type LandmarkId, type MedParams } from "./params";
 

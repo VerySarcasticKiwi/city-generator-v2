@@ -16,7 +16,13 @@ import type { Surface } from "./surface";
 const OFF_GROUND_M = 1.2;
 /** A deck runs on past that until it is this close to the ground, or for this long, m. */
 const ABUTMENT_M = 0.3, ABUTMENT_REACH_M = 15;
+/** A deck reaches this much farther, m, where the road below passes under it at an angle. */
+const SKEW_REACH_M = 60;
+/** Until neither side of the road above sags more than this, m. */
+const SAG_M = 0.5;
 const SAMPLE_M = 5;
+/** Where across a road its height above the ground is taken, in half widths from the middle. */
+const ACROSS = [-0.95, -0.6, -0.3, 0, 0.3, 0.6, 0.95];
 /** Bridges closer together than this are one, m. */
 const JOIN_M = 12;
 /** Pier spacing, and the height from which piers show, m. */
@@ -26,8 +32,9 @@ const HASH_M = 40;
 /** Where one highway bridges another it climbs over this distance either side, m. */
 const CLIMB_M = 130;
 
-/** The stretches where `height` (above the ground, at distance s) shows a bridge is needed. */
-export function bridgeSpans(length: number, height: (s: number) => number, bridge: (s: number) => boolean): Span[] {
+/** The stretches where `height` (above the ground, at distance s) shows a bridge is needed. `edge` is the
+ * height at whichever side of the road is highest above the ground: a bridge ends only where both are down. */
+export function bridgeSpans(length: number, height: (s: number) => number, bridge: (s: number) => boolean, edge = height): Span[] {
   const n = Math.max(1, Math.ceil(length / SAMPLE_M)), at = (k: number) => (k / n) * length;
   const out: Span[] = [];
   for (let k = 0; k <= n; k++) {
@@ -35,9 +42,11 @@ export function bridgeSpans(length: number, height: (s: number) => number, bridg
     let a = k;
     while (k < n && (bridge(at(k + 1)) || height(at(k + 1)) >= OFF_GROUND_M)) k++;
     let b = k;
-    const reach = Math.ceil(ABUTMENT_REACH_M / SAMPLE_M);
-    for (let q = 0; q < reach && a > 0 && height(at(a)) > ABUTMENT_M; q++) a--;
-    for (let q = 0; q < reach && b < n && height(at(b)) > ABUTMENT_M; q++) b++;
+    const reach = Math.ceil(ABUTMENT_REACH_M / SAMPLE_M), skew = Math.ceil(SKEW_REACH_M / SAMPLE_M);
+    for (let q = 0; q < skew && a > 0 && edge(at(a)) > SAG_M; q++) a--;
+    for (let q = 0; q < skew && b < n && edge(at(b)) > SAG_M; q++) b++;
+    for (let q = 0; q < reach && a > 0 && edge(at(a)) > ABUTMENT_M; q++) a--;
+    for (let q = 0; q < reach && b < n && edge(at(b)) > ABUTMENT_M; q++) b++;
     if (a === b) { a = Math.max(0, a - 1); b = Math.min(n, b + 1); }
     const last = out[out.length - 1];
     if (last && at(a) - last.to < JOIN_M) last.to = Math.max(last.to, at(b));
@@ -74,6 +83,20 @@ export class RoadLevels {
     return p.z[k] + u * (p.z[k + 1] - p.z[k]);
   }
 
+  /** Height of the roadway above the ground, m: the most over the points `across` its width (in half
+   * widths). A road that passes under at an angle cuts the ground away under one side first. */
+  private clearance(w: Way, d: number, across: number[]): number {
+    const { s } = this.profile(w);
+    let k = 0;
+    while (k + 2 < s.length && s[k + 1] < d) k++;
+    const L = s[k + 1] - s[k] || 1, u = (d - s[k]) / L, a = w.pts[k], b = w.pts[k + 1];
+    const c: P2 = [a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1])], n: P2 = [-(b[1] - a[1]) / L, (b[0] - a[0]) / L];
+    const half = sectionOf(w, !!this.net.euro).halfOuter, z = this.height(w, d);
+    let most = -Infinity;
+    for (const f of across) most = Math.max(most, z - this.ground.at(c[0] + n[0] * half * f, c[1] + n[1] * half * f));
+    return most;
+  }
+
   private profile(w: Way): Profile {
     let p = this.profiles.get(w);
     if (p) return p;
@@ -96,7 +119,9 @@ export class RoadLevels {
       const k = seg(d), u = (d - s[k]) / (s[k + 1] - s[k] || 1), a = w.pts[k], b = w.pts[k + 1];
       return [a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1])];
     };
-    p.spans = bridgeSpans(w.lengthM, (d) => { const q = point(d); return this.height(w, d) - this.ground.at(q[0], q[1]); }, (d) => w.bridge[seg(d)] && this.wet(...point(d)));
+    // (Beside a hill street the ground often drops away towards the next street. That is no bridge.)
+    const edge = (d: number) => this.clearance(w, d, ACROSS), middle = (d: number) => this.clearance(w, d, [0]);
+    p.spans = bridgeSpans(w.lengthM, w.cls === "highway" ? edge : middle, (d) => w.bridge[seg(d)] && this.wet(...point(d)), edge);
     return p;
   }
 

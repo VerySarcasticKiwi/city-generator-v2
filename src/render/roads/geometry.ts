@@ -382,13 +382,16 @@ const isTram = (a: { variant?: RoadVariant }): boolean => a.variant === "tram" |
 /** What turns into the bridge's edge beam on a flat map. */
 const KERBSIDE = new Set<Surface>(["verge", "sidewalk"]);
 
+/** The road on the ground runs this far in under the end of a bridge deck, so that no seam shows, m. */
+const DECK_LAP_M = 1;
+
 /** The parts of a way between s0 and s1 that lie on the ground. */
 function groundRuns(w: Way, s0: number, s1: number, opts: RoadOptions): Run[] {
   const out: Run[] = [];
   let from = s0;
   for (const span of opts.spans?.(w) ?? []) {
-    out.push(cut(w, from, Math.min(s1, span.from)));
-    from = Math.max(from, span.to);
+    out.push(cut(w, from, Math.min(s1, span.from + DECK_LAP_M)));
+    from = Math.max(from, span.to - DECK_LAP_M);
   }
   out.push(cut(w, from, s1));
   return out.filter((r) => r.pts.length >= 2);
