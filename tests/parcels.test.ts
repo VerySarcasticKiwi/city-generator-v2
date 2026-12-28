@@ -121,7 +121,8 @@ describe("blocks and parcels", () => {
         const xs = q.outer.map((v) => v[0]), ys = q.outer.map((v) => v[1]);
         let n = 0, w = 0;
         for (let x = Math.min(...xs) + 1; x < Math.max(...xs); x += 2) for (let y = Math.min(...ys) + 1; y < Math.max(...ys); y += 2) {
-          if (!pointInRing([x, y], q.outer)) continue;
+          // (A park may lie all round a lake: the lake is a hole in it.)
+          if (!pointInRing([x, y], q.outer) || q.holes.some((h) => pointInRing([x, y], h))) continue;
           n++;
           if (t.water[cellIndex(t, x, y)] !== WATER.land) w++;
         }

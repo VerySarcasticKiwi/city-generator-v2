@@ -18,7 +18,7 @@ import { M } from "../dmath";
 export type DowntownLot = "park" | "row" | "free" | "house";
 
 /** Share of the lots left as car parks near the centre and 600 m out, and of the others that are part of a row. */
-const PARK_NEAR = 0.07, PARK_FAR = 0.24, ROW_CBD = 0.86, ROW_MIXED = 0.6;
+const PARK_NEAR = 0.1, PARK_FAR = 0.24, ROW_CBD = 0.86, ROW_MIXED = 0.6;
 
 /** A number from 0 to 1 for a spot, the same for the whole square of `cellM` metres it lies in. */
 export function spotHash(x: number, y: number, cellM: number, salt: number): number {

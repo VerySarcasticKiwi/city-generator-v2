@@ -211,7 +211,7 @@ export function alignHighway(ctx: Ctx, from: Pt, to: Pt, via: Pt): Pt[] {
     // Easing may steepen the ground under the road up to half again its limit, and may cross
     // rough ground no worse than it already does: how far the ground strays from a straight grade
     // along each leg approximates the cutting or embankment the elevation pass will need.
-    const easeGrade = 1.5 * hg;
+    const us = !ctx.g.euro, easeGrade = (us ? 2.2 : 1.5) * hg;
     const relief = (a: Pt, b: Pt) => {
       const ha = heightAt(ctx.t, a.x, a.y), hb = heightAt(ctx.t, b.x, b.y);
       const n = Math.max(2, Math.ceil(M.hypot(b.x - a.x, b.y - a.y) / 25));
@@ -227,12 +227,12 @@ export function alignHighway(ctx: Ctx, from: Pt, to: Pt, via: Pt): Pt[] {
       q.x > 0 && q.y > 0 && q.x < W && q.y < H && !keepOff?.(q.x, q.y) &&
       grade(q, cur[k - 1]) <= Math.max(easeGrade, grade(cur[k], cur[k - 1])) &&
       grade(q, cur[k + 1]) <= Math.max(easeGrade, grade(cur[k], cur[k + 1])) &&
-      legs(q, k, cur) <= Math.max(HIGHWAY_EASE_RELIEF_M, legs(cur[k], k, cur));
+      legs(q, k, cur) <= Math.max(us ? US_EASE_RELIEF_M : HIGHWAY_EASE_RELIEF_M, legs(cur[k], k, cur));
     // Respacing eases bends fully but is not checked move by move, so keep its result only if the
     // road can still follow the ground within freeway cut and fill depths.
     const need = (p: Pt[]) => cutNeeded(p, (x, y) => (isWater(ctx.t, x, y) ? null : heightAt(ctx.t, x, y)), hg);
     const full = easeBends(smoothPath, HIGHWAY_MIN_RADIUS_M, okEase, true);
-    const eased = need(full) <= Math.max(HIGHWAY_EASE_CUT_M, need(smoothPath) + 3) ? full : easeBends(smoothPath, HIGHWAY_MIN_RADIUS_M, okEase, false);
+    const eased = need(full) <= Math.max(ctx.g.euro ? HIGHWAY_EASE_CUT_M : US_EASE_CUT_M, need(smoothPath) + 3) ? full : easeBends(smoothPath, HIGHWAY_MIN_RADIUS_M, okEase, false);
     return resample(chaikin(eased, 2), STEP_M);
 }
 
@@ -760,6 +760,8 @@ export const HIGHWAY_MIN_RADIUS_M = 500;
 const HIGHWAY_EASE_RELIEF_M = 8;
 /** Deepest cutting or embankment (m) an eased alignment may need. */
 const HIGHWAY_EASE_CUT_M = 15;
+/** The same through the livelier ground of American towns. */
+const US_EASE_CUT_M = 28, US_EASE_RELIEF_M = 16;
 
 /** The smallest worst-case cut or fill (m) for a profile along `p` that keeps within `maxGrade`:
  * half the largest amount by which the ground between two points climbs faster than the grade

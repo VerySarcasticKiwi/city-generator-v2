@@ -49,7 +49,10 @@ export function siteCemeteries(api: SiteApi, parcels: Parcel[], params: CityPara
   const want = params.population >= TWO_CEMETERIES_POPULATION ? [0.55, 0.9] : [0.75];
   const placed: P2[] = [];
   for (const f of want) {
-    const cands = api.blocksFor(target * 0.6, target * 2.2, ZONES, 0.6)
+    let found = api.blocksFor(target * 0.6, target * 2.2, ZONES, 0.6);
+    // A small American town takes what block there is.
+    if (!params.euro && found.length < 3) found = api.blocksFor(target * 0.6, target * 4.5, ZONES, 0.45);
+    const cands = found
       .map((b) => {
         const c = ringCentroid(b.outer), d = M.hypot(c[0] - centre[0], c[1] - centre[1]);
         return { b, c, score: Math.abs(d - f * R) / R + 0.6 * Math.abs(b.areaM2 / target - 1) + rng.range(0, 0.1) };

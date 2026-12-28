@@ -524,16 +524,20 @@ export function addGarages(buildings: Building[], parcels: Parcel[], t: Terrain,
  * but most meet in plain buildings), spread through the neighbourhoods at least 450 m apart. */
 const PEOPLE_PER_CHURCH = 4_000;
 const CHURCH_SPACING_M = 450;
+/** American towns: every congregation with a building of its own, some 1,150 people each, often two or
+ * three of them within a few blocks. */
+const US_PEOPLE_PER_CHURCH = 1_150, US_CHURCH_SPACING_M = 160;
 
 /** Replaces some houses on roomy residential lots with a church: a gabled nave set end-on to the
  * street behind a square tower with a spire. The house's residents are housed elsewhere (homes.ts). */
 export function addChurches(buildings: Building[], parcels: Parcel[], params: CityParams, rng: Rng): Building[] {
   if (!allows(params, "churches")) return buildings;
-  const want = Math.max(1, Math.round(params.population / PEOPLE_PER_CHURCH));
+  const us = !params.euro, spacing = us ? US_CHURCH_SPACING_M : CHURCH_SPACING_M;
+  const want = Math.max(1, Math.round(params.population / (us ? US_PEOPLE_PER_CHURCH : PEOPLE_PER_CHURCH)));
   const homes = new Set<number>([ZONE.resLow, ZONE.suburban, ZONE.resHigh]);
   const cand = buildings
     .map((b, i) => ({ b, i, r: rng.next() }))
-    .filter(({ b }) => (b.kind === "house" || b.kind === "apartment") && homes.has(b.zone) && parcels[b.parcel].areaM2 >= 800)
+    .filter(({ b }) => (b.kind === "house" || b.kind === "apartment") && homes.has(b.zone) && parcels[b.parcel].areaM2 >= (us ? 560 : 800))
     .sort((p, q) => p.r - q.r);
   const placed: P2[] = [];
   const drop = new Set<number>();
@@ -542,8 +546,8 @@ export function addChurches(buildings: Building[], parcels: Parcel[], params: Ci
     if (placed.length >= want) break;
     const lot = parcels[b.parcel];
     const c = ringCentroid(lot.outer);
-    if (placed.some((q) => M.hypot(q[0] - c[0], q[1] - c[1]) < CHURCH_SPACING_M)) continue;
-    const plan = churchOn(lot);
+    if (placed.some((q) => M.hypot(q[0] - c[0], q[1] - c[1]) < spacing)) continue;
+    const plan = churchOn(lot) ?? (us ? villageChurchOn(lot) : null);
     if (!plan) continue;
     placed.push(c);
     drop.add(i);
@@ -706,9 +710,10 @@ function layOutPlant(b: Block, kind: "gas" | "coal", cooling: boolean, rng: Rng)
 /* ---------------- Factories ---------------- */
 
 /** Gives some of the industrial sheds a sawtooth (north-light) roof, as on older factories and
- * workshops, and puts a chimney beside some of the bigger ones. */
-export function addFactories(buildings: Building[], parcels: Parcel[], rng: Rng): Building[] {
+ * workshops, and puts a chimney beside some of the bigger ones, `most` at the most. */
+export function addFactories(buildings: Building[], parcels: Parcel[], rng: Rng, most = Infinity): Building[] {
   const out: Building[] = [];
+  let chimneys = 0;
   for (const b of buildings) {
     out.push(b);
     if (b.kind !== "industrial" || b.outer.length !== 4 || b.footprintM2 < 1200) continue;
@@ -716,7 +721,7 @@ export function addFactories(buildings: Building[], parcels: Parcel[], rng: Rng)
     if (Math.min(...sides) < 20) continue;
     const r = rng.next();
     if (r < 0.4) b.roof = "sawtooth";
-    if (b.footprintM2 < 2000 || rng.next() > 0.3) continue;
+    if (b.footprintM2 < 2000 || rng.next() > 0.3 || chimneys >= most) continue;
     // A round chimney a few metres off one corner, inside the lot.
     const lot = parcels[b.parcel];
     const c = ringCentroid(b.outer);
@@ -731,6 +736,7 @@ export function addFactories(buildings: Building[], parcels: Parcel[], rng: Rng)
       });
       if (!insideWithMargin(ring, lot.outer, 1.5) || ring.some((q) => pointInRing(q, b.outer))) continue;
       const h = rng.range(25, 45);
+      chimneys++;
       out.push({ outer: ring, kind: "chimney", roof: "flat", floors: 1, heightM: h, residents: 0, parcel: b.parcel, zone: b.zone, footprintM2: Math.abs(ringArea(ring)), topScale: 0.7 });
       break;
     }

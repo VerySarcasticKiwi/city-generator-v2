@@ -6,7 +6,7 @@
  * a garage or a shed. */
 
 import { frontEdges, insideWithMargin, pointInRing, type Building } from "../buildings";
-import { nearerThan, ringArea, type P2, type Ring } from "../geom";
+import { nearerThan, ringArea, ringCentroid, type P2, type Ring } from "../geom";
 import type { Parcel } from "../parcels";
 import type { Rng } from "../rng";
 import { ZONE } from "../zoning";
@@ -16,6 +16,8 @@ export interface Yards {
   /** Concrete, from the pavement of the street to the garage; `aprons` is the part on the verge. */
   drives: Ring[];
   aprons: Ring[];
+  /** Back lanes through the middle of older blocks (alleys.ts). */
+  alleys?: Ring[];
   /** Lines along the back gardens. */
   fences: P2[][];
   hedges: P2[][];
@@ -57,8 +59,9 @@ export function houseShape(r: Ring, rng: Rng): { outer: Ring; wings: Ring[] } | 
 
 /** Lays out the gardens. Adds the garages and sheds to the list it returns. `kerb` gives the metres
  * from the lot to the pavement of the street in front, or null where no driveway may cross. */
-export function layOutYards(parcels: Parcel[], buildings: Building[], taken: ReadonlySet<number>, kerb: (p: P2) => number | null, rng: Rng): { yards: Yards; pools: Ring[]; outbuildings: Building[] } {
-  const yards: Yards = { drives: [], aprons: [], fences: [], hedges: [] }, pools: Ring[] = [], outbuildings: Building[] = [];
+export function layOutYards(parcels: Parcel[], buildings: Building[], taken: ReadonlySet<number>, kerb: (p: P2) => number | null, rng: Rng, alleys: Ring[] = []): { yards: Yards; pools: Ring[]; outbuildings: Building[] } {
+  const inAlley = nearAny(alleys, 0.3);
+  const yards: Yards = { ...(alleys.length ? { alleys } : {}), drives: [], aprons: [], fences: [], hedges: [] }, pools: Ring[] = [], outbuildings: Building[] = [];
   // Hot towns have pools behind many houses, others hardly any.
   const poolShare = 0.01 + 0.07 * rng.next() * rng.next();
   for (const b of buildings) {
@@ -75,7 +78,7 @@ export function layOutYards(parcels: Parcel[], buildings: Building[], taken: Rea
     const t0 = Math.min(...ht), t1 = Math.max(...ht);
     const back = Math.max(...lot.outer.map(T)), suburb = lot.zone === ZONE.suburban;
     /** Stands clear of the fence, and of the house by `gap`. */
-    const free = (r: Ring, gap: number, margin = 0.6) => insideWithMargin(r, lot.outer, margin)
+    const free = (r: Ring, gap: number, margin = 0.6) => insideWithMargin(r, lot.outer, margin) && ![...r, ringCentroid(r)].some((p) => inAlley(p[0], p[1]))
       && (Math.min(...r.map(T)) > t1 + gap || Math.min(...r.map(S)) > h1 + gap || Math.max(...r.map(S)) < h0 - gap);
 
     // The garage: part of the house, or behind it with the driveway running past.
@@ -88,7 +91,7 @@ export function layOutYards(parcels: Parcel[], buildings: Building[], taken: Rea
         const beside = side > 0 ? Math.max(...lot.outer.map(S)) - h1 : h0 - Math.min(...lot.outer.map(S)), by = Math.min(3.2 - beside, 2.4) * -side;
         if (!garage && ++tries > 2 && beside < 3.2 && slide(b, [d[0] * by, d[1] * by], lot)) { h0 += by; h1 += by; }
         const edge = side > 0 ? h1 : h0;
-        for (const out of [2.9, 2.6]) for (const down of [Math.min(back - long - 1, t1 + 9), t1 + 2.5]) {
+        for (const out of [2.9, 2.6]) for (const down of [Math.min(back - long - 1, t1 + 9), ...(alleys.length ? [Math.min(back - long - 4, t1 + 9)] : []), t1 + 2.5]) {
           const lane = box(Math.min(edge + side * 0.2, edge + side * out), Math.max(edge + side * 0.2, edge + side * out), 0, Math.max(t1, down));
           const g1 = edge + side * out, g = box(Math.min(g1, g1 - side * w), Math.max(g1, g1 - side * w), down, down + long);
           if (garage || down < t1 + 2 || !free(g, 2, 0.4) || !lane.slice(2).every((p) => insideWithMargin([p], lot.outer, 0.1))) continue;
@@ -132,6 +135,7 @@ export function layOutYards(parcels: Parcel[], buildings: Building[], taken: Rea
     const line = u[8];
     if (line < 0.62) (line < 0.5 ? yards.fences : yards.hedges).push(...behind(lot.outer, T, t0 + 0.55 * (t1 - t0)));
   }
+  if (alleys.length) for (const key of ["fences", "hedges"] as const) yards[key] = yards[key].flatMap((l) => cutAt(l, inAlley));
   return { yards, pools, outbuildings };
 }
 
@@ -189,4 +193,23 @@ export function nearAny(rings: Ring[], by: number): (x: number, y: number) => bo
       }
   }
   return (x, y) => (cells.get(`${Math.floor(x / CELL)},${Math.floor(y / CELL)}`) ?? []).some((r) => pointInRing([x, y], r) || nearerThan([x, y], r, by));
+}
+
+/** What is left of a line without the pieces inside `gone`. */
+function cutAt(line: P2[], gone: (x: number, y: number) => boolean): P2[][] {
+  const out: P2[][] = [];
+  let run: P2[] = [];
+  const end = () => { if (run.length > 1) out.push(run); run = []; };
+  for (let k = 0; k + 1 < line.length; k++) {
+    const [a, b] = [line[k], line[k + 1]], n = Math.max(1, Math.ceil(M.hypot(b[0] - a[0], b[1] - a[1]) / 0.8));
+    for (let i = 0; i <= n; i++) {
+      const p: P2 = [a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n];
+      if (gone(p[0], p[1])) { end(); continue; }
+      // Only corners and ends are kept.
+      if (run.length > 1 && i > 1) run[run.length - 1] = p;
+      else if (i > 0 || !run.length) run.push(p);
+    }
+  }
+  end();
+  return out;
 }

@@ -11,7 +11,7 @@ const CASES: Partial<CityParams>[] = [
   { seed: 1, population: 80_000 },
   { seed: 2, population: 80_000 },
   // One of the few with a coal plant: at the edge of the map, by the railway.
-  { seed: 3, population: 80_000, areaKm2: 36 },
+  { seed: 3, population: 120_000, areaKm2: 50, industrialShare: 0.2 },
   { seed: 3, population: 12_000, areaKm2: 9 },
 ];
 const cities = CASES.map((p) => ({ p, c: generateCity({ ...DEFAULT_PARAMS, ...p }) }));

@@ -6,7 +6,7 @@ import type { Yards } from "../gen/us/homes";
 
 /** Driveways lie on the lots (0.05), and where they cross the verge just above it (roads/geometry.ts). */
 const Z_DRIVE = 0.068, Z_APRON = 0.401, Z_LINE = 0.075;
-const CONCRETE = 0xd3d0c8, FENCE = 0xb39b7b, HEDGE = 0x5f8a45;
+const CONCRETE = 0xd3d0c8, ALLEY = 0xb9b6ae, FENCE = 0xb39b7b, HEDGE = 0x5f8a45;
 const FENCE_M = 1.7, HEDGE_M = 1.3, HEDGE_WIDE_M = 0.9;
 
 function mesh(pos: number[], hex: number, lit = false): THREE.Mesh {
@@ -32,6 +32,7 @@ export function buildYardLayer(y: Yards): THREE.Group {
   };
   const strips = (lines: P2[][], half: number) => lines.flatMap((l) => l.slice(1).map((q, k): Ring => sides(l[k], q, half)));
   group.add(
+    mesh(fan(y.alleys ?? [], Z_APRON - 0.0005), ALLEY),
     mesh(fan(y.drives, Z_DRIVE), CONCRETE), mesh(fan(y.aprons, Z_APRON), CONCRETE),
     mesh(fan(strips(y.fences, 0.1), Z_LINE), FENCE), mesh(fan(strips(y.hedges, HEDGE_WIDE_M / 2), Z_LINE), HEDGE),
   );

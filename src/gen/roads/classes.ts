@@ -2,7 +2,7 @@
  * Sources: AASHTO "Green Book" lane and shoulder widths and maximum grades for rolling terrain;
  * typical US cross-sections for a 4-lane interstate and a 4-lane arterial with a centre turn lane. */
 
-import type { RoadVariant } from "./graph";
+import type { EuroVariant, RoadVariant } from "./graph";
 
 export type RoadClass = "highway" | "ramp" | "arterial" | "local" | "lane";
 
@@ -43,7 +43,10 @@ export const EURO_SPECS: Record<RoadClass, RoadSpec> = {
 };
 
 /** Paved width of a European main road by its layout, m. */
-export const EURO_MAIN_PAVED_M: Record<RoadVariant | "plain", number> = { plain: 7, bike: 7, ped: 7, tram: 13.2, "tram-bike": 12.8, wide: 13.2 };
+export const EURO_MAIN_PAVED_M: Record<EuroVariant | "plain", number> = { plain: 7, bike: 7, ped: 7, tram: 13.2, "tram-bike": 12.8, wide: 13.2 };
+
+/** Paved width of an American main road with three lanes (one each way and a turn lane) or two, m. */
+export const US_MAIN_PAVED_M: Partial<Record<RoadVariant, number>> = { three: 13.4, two: 11 };
 
 /** The dimensions of a street network's roads. */
 export const specsOf = (roads: { euro?: boolean }): Record<RoadClass, RoadSpec> => (roads.euro ? EURO_SPECS : ROAD_SPECS);
@@ -54,8 +57,8 @@ export const rowOf = (roads: { euro?: boolean }, e: { cls: RoadClass; rowM?: num
 /** Paved width of one street, kerb to kerb, m. */
 export function pavedM(e: { cls: RoadClass; variant?: RoadVariant; rowM?: number }, euro: boolean): number {
   if (e.rowM) return e.variant === "ped" ? e.rowM - 0.4 : Math.min(EURO_SPECS[e.cls].pavementM, Math.max(2.8, e.rowM - 1.4));
-  if (!euro) return ROAD_SPECS[e.cls].pavementM;
-  return e.cls === "arterial" ? EURO_MAIN_PAVED_M[e.variant ?? "plain"] : EURO_SPECS[e.cls].pavementM;
+  if (!euro) return (e.cls === "arterial" && e.variant && US_MAIN_PAVED_M[e.variant]) || ROAD_SPECS[e.cls].pavementM;
+  return e.cls === "arterial" ? EURO_MAIN_PAVED_M[(e.variant as EuroVariant | undefined) ?? "plain"] : EURO_SPECS[e.cls].pavementM;
 }
 
 /** The widest a street of a class is ever paved, m: before the trams are planned, a main road may still

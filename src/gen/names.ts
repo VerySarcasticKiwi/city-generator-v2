@@ -66,6 +66,21 @@ export interface WaterfrontNames {
 /* ---------------- Name pools ---------------- */
 
 const TREES = ["Oak", "Maple", "Elm", "Cedar", "Pine", "Birch", "Walnut", "Cherry", "Willow", "Aspen", "Spruce", "Hickory", "Magnolia", "Juniper", "Sycamore", "Poplar", "Laurel", "Chestnut", "Cottonwood", "Dogwood", "Hawthorn", "Linden", "Alder", "Locust", "Redwood", "Cypress", "Hemlock", "Larch", "Mulberry", "Pecan", "Beech", "Ash", "Holly", "Tamarack", "Catalpa", "Boxelder"];
+/** What else American streets and towns are called. */
+const MORE_TREES = ["Sassafras", "Buckeye", "Tupelo", "Sumac", "Persimmon", "Hackberry", "Basswood", "Sweetgum", "Tulip", "Crabapple", "Redbud", "Cherrywood", "Oakwood", "Pinewood", "Elmwood", "Maplewood", "Cedarwood", "Beechwood", "Briarwood", "Applewood", "Driftwood", "Rosewood", "Wisteria", "Lilac", "Azalea", "Primrose", "Honeysuckle", "Heather", "Ivy", "Jasmine"];
+const MORE_SURNAMES = ["Allen", "Anderson", "Armstrong", "Bailey", "Barnes", "Bell", "Boone", "Brewster", "Brooks", "Bryant", "Burke", "Burnett", "Calhoun", "Cameron", "Campbell", "Carlson", "Clark", "Clinton", "Cole", "Cooper", "Custer", "Davis", "Decatur", "Douglas", "Duncan", "Dunn", "Edwards", "Elliott", "Evans", "Ferguson", "Fisher", "Garner", "Greene", "Griffin", "Hansen", "Hardin", "Harper", "Hayes", "Henderson", "Henry", "Hill", "Hoffman", "Houston", "Howard", "Jensen", "Kelley", "Kirkland", "Knox", "Lafayette", "Larson", "Lewis", "Livingston", "Lloyd", "Madden", "McDonald", "Meyer", "Mitchell", "Morris", "Olson", "Owens", "Patterson", "Payne", "Perry", "Peterson", "Phillips", "Reynolds", "Richmond", "Robinson", "Rogers", "Schultz", "Scott", "Simpson", "Stevens", "Stewart", "Sullivan", "Swanson", "Tate", "Thomas", "Thompson", "Wagner", "Wallace", "Watson", "Weaver", "Wells", "Winslow", "Woodruff", "Wright"];
+const MORE_CHURCHES = ["Second Baptist Church", "Mount Zion Missionary Baptist Church", "New Hope Baptist Church", "Bethany Baptist Church", "Emmanuel Baptist Church", "Zion Lutheran Church", "Our Savior's Lutheran Church", "St. Mark's Lutheran Church",
+  "Redeemer Lutheran Church", "Wesley United Methodist Church", "Asbury United Methodist Church", "Trinity United Methodist Church", "Bethel AME Church", "Westminster Presbyterian Church", "Covenant Presbyterian Church", "St. Andrew's Episcopal Church",
+  "Christ Episcopal Church", "Church of the Good Shepherd", "Sacred Heart Catholic Church", "Holy Family Catholic Church", "St. Patrick's Church", "Immaculate Conception Church", "St. Anthony of Padua", "Church of the Nazarene", "First Church of God", "Church of Christ",
+  "First Assembly of God", "Faith Community Church", "Cornerstone Church", "Living Water Fellowship", "New Life Church", "Harvest Bible Chapel", "Grace Bible Church", "Seventh-day Adventist Church", "Unitarian Universalist Church", "United Church of Christ",
+  "First Christian Church", "Evangelical Free Church", "Christian Science Church", "Kingdom Hall", "Greek Orthodox Church of the Annunciation", "Friends Meeting House", "Mennonite Church", "Iglesia Vida Nueva"];
+/** Built-up ground with less between its low and high places is flat, and with more it has mountains near, m. */
+const FLAT_M = 22, MOUNTAINS_M = 70;
+const HILLY = /\b(Hills?|Heights|Ridge|Valley|Hollow|Glen|Canyon|Mesa|Bluff|Summit|Vista|Highland|Crest|Hillcrest|Hillside|Hilltop|Skyline|Overlook|Foothill|Mount|Mountain|Seacliff|Falls)\b/;
+const MOUNTAINOUS = /\b(Canyon|Mesa|Foothill|Mountain|Skyline)\b/;
+/** "Lake Creek", "Spring Brook River" and the like. */
+const TWO_WATERS = /\b(Lakes?|Creek|Brook|Springs?|River|Bay)\b.*\b(Lake|Creek|Brook|River|Bay|Sound|Springs)$|^Lake (Creek|Brook|Springs?|Canyon|Prairie|Hollow|Valley)$/;
+const TWICE = /\b(\w{3,})\b.*\b\1\b|(Meadow|Field) (Meadow|Field)|(Grove|Wood|Timber) (Grove|Wood)|(Valley|Glen|Hollow|Canyon) (Valley|Glen|Hollow)|(Ridge|Summit|Bluff|Mesa|Hill) (Ridge|Crest|Hill)/;
 /** Alphabetical, as many towns name a run of parallel streets. */
 const TREES_ABC = ["Alder", "Birch", "Cedar", "Dogwood", "Elm", "Fir", "Grove", "Hawthorn", "Ironwood", "Juniper", "Kingswood", "Linden", "Maple", "Nutwood", "Oak", "Pine", "Quince", "Redwood", "Spruce", "Tamarack", "Umber", "Vine", "Walnut", "Yew"];
 /** Presidents in order: a classic run of parallel streets. */
@@ -98,16 +113,31 @@ export function ordinal(n: number): string {
 
 class Namer {
   used = new Set<string>();
-  constructor(private rng: Rng) {}
+  readonly trees: readonly string[];
+  readonly surnames: readonly string[];
+  /** `reliefM` of an American town's ground: no Hillcrest on the plain, no Canyon without mountains. */
+  constructor(private rng: Rng, private reliefM?: number) {
+    this.trees = reliefM === undefined ? TREES : [...TREES, ...MORE_TREES];
+    this.surnames = reliefM === undefined ? SURNAMES : [...SURNAMES, ...MORE_SURNAMES];
+  }
+  /** Whether an American name suits the place and says nothing twice. */
+  private fits(name: string): boolean {
+    const m = this.reliefM;
+    return m === undefined || !((m < FLAT_M && HILLY.test(name)) || (m < MOUNTAINS_M && MOUNTAINOUS.test(name)) || TWO_WATERS.test(name) || TWICE.test(name));
+  }
   /** First unused name from `make`, tried a few times; null if every try was taken. */
   take(make: () => string, tries = 12): string | null {
     for (let k = 0; k < tries; k++) {
       const n = make();
-      if (!this.used.has(n)) { this.used.add(n); return n; }
+      if (!this.used.has(n) && this.fits(n)) { this.used.add(n); return n; }
     }
     return null;
   }
-  pick<T>(xs: readonly T[]): T { return this.rng.pick(xs); }
+  pick<T>(xs: readonly T[]): T {
+    if (this.reliefM === undefined || typeof xs[0] !== "string") return this.rng.pick(xs);
+    const good = xs.filter((x) => this.fits(x as string));
+    return this.rng.pick(good.length ? good : xs);
+  }
   chance(p: number): boolean { return this.rng.next() < p; }
 }
 
@@ -243,8 +273,8 @@ function gridAngle(net: City["roads"]): number {
 /* ---------------- Naming ---------------- */
 
 export function nameCity(city: City, rng: Rng): CityNames {
-  const nm = new Namer(rng);
   const t = city.terrain;
+  const nm = new Namer(rng, city.params.euro ? undefined : builtRelief(city));
   const z = city.zoning.zone;
   const zoneAt = (p: P2) => z[cellIndex(t, p[0], p[1])];
   const centre = city.density.centres[0];
@@ -254,7 +284,7 @@ export function nameCity(city: City, rng: Rng): CityNames {
 
   // The city.
   const cityName = nm.chance(0.25)
-    ? `${nm.pick(hasSea ? ["Port", "Fort"] : ["Fort", "Mount"])} ${nm.pick(SURNAMES)}`
+    ? `${nm.pick(hasSea ? ["Port", "Fort"] : ["Fort", "Mount"])} ${nm.pick(nm.surnames)}`
     : nm.pick(CITY_A) + nm.pick(hasRiver ? [...CITY_B, " Rapids", "ford"] : hasLake ? [...CITY_B, " Lake"] : hasSea ? [...CITY_B, " Harbor", " Bay"] : CITY_B);
 
   const chains = streetChains(city.roads);
@@ -352,8 +382,8 @@ export function nameCity(city: City, rng: Rng): CityNames {
     }
     if (!name && (zone === ZONE.rural || zone === ZONE.none) && c.lengthM > 300) name = `County Road ${county++}`;
     name ??= nm.take(() => nm.pick(ARTERIALS), 6)
-      ?? nm.take(() => `${nm.pick([...SURNAMES, ...TREES])} ${nm.pick(ARTERIAL_SUFFIX)}`, 40)
-      ?? `${nm.pick(SURNAMES)} ${nm.pick(ARTERIAL_SUFFIX)}`;
+      ?? nm.take(() => `${nm.pick([...nm.surnames, ...nm.trees])} ${nm.pick(ARTERIAL_SUFFIX)}`, 40)
+      ?? `${nm.pick(nm.surnames)} ${nm.pick(ARTERIAL_SUFFIX)}`;
     nm.used.add(name);
     push(c, name);
   }
@@ -461,7 +491,7 @@ export function nameCity(city: City, rng: Rng): CityNames {
       if (!name) {
         const base = theme[pos[i]];
         name = (base && !nm.used.has(`${base} ${suffix}`) ? `${base} ${suffix}` : null)
-          ?? nm.take(() => `${nm.pick(SURNAMES)} ${suffix}`, 40);
+          ?? nm.take(() => `${nm.pick(nm.surnames)} ${suffix}`, 40);
         if (!name) return;
         nm.used.add(name);
         byPos.set(pos[i], name);
@@ -518,11 +548,11 @@ export function nameCity(city: City, rng: Rng): CityNames {
       name = nm.take(() => `${nm.pick(["Summit", "Ridge", "Vista", "Hilltop", "Skyline", "Overlook", "Crest", "Highland"])} ${suffix}`);
     }
     if (!name && (zone === ZONE.suburban || zone === ZONE.resLow) && nm.chance(0.5)) {
-      name = nm.take(() => `${nm.pick([...TREES, ...NATURE])} ${nm.pick(TAILS)} ${suffix}`);
+      name = nm.take(() => `${nm.pick([...nm.trees, ...NATURE])} ${nm.pick(TAILS)} ${suffix}`);
     }
-    name ??= nm.take(() => `${nm.pick([...TREES, ...SURNAMES, ...NATURE])} ${suffix}`, 30)
-      ?? nm.take(() => `${nm.pick([...TREES, ...NATURE, ...SURNAMES])} ${nm.pick(TAILS)} ${suffix}`, 60)
-      ?? `${nm.pick(SURNAMES)} ${nm.pick(TAILS)} ${suffix}`;
+    name ??= nm.take(() => `${nm.pick([...nm.trees, ...nm.surnames, ...NATURE])} ${suffix}`, 30)
+      ?? nm.take(() => `${nm.pick([...nm.trees, ...NATURE, ...nm.surnames])} ${nm.pick(TAILS)} ${suffix}`, 60)
+      ?? `${nm.pick(nm.surnames)} ${nm.pick(TAILS)} ${suffix}`;
     push(c, name);
   }
 
@@ -535,7 +565,7 @@ export function nameCity(city: City, rng: Rng): CityNames {
   if (st) places.push({ name: nm.pick(["Union Station", `${cityName} Station`, `${cityName} Depot`]), kind: "landmark", x: st.centre[0], y: st.centre[1], sizeM: 200 });
   if (airport) {
     const [a, b] = city.transport.airport!.axis;
-    places.push({ name: nm.pick([`${cityName} Municipal Airport`, `${cityName} Regional Airport`, `${nm.pick(SURNAMES)} Field`]), kind: "landmark", x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, sizeM: city.transport.airport!.lengthM });
+    places.push({ name: nm.pick([`${cityName} Municipal Airport`, `${cityName} Regional Airport`, `${nm.pick(nm.surnames)} Field`]), kind: "landmark", x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, sizeM: city.transport.airport!.lengthM });
   }
   if (port) {
     const [a, b] = city.transport.port!.quay;
@@ -552,28 +582,29 @@ export function nameCity(city: City, rng: Rng): CityNames {
       ]);
       places.push({ name, kind: "landmark", x: l.x, y: l.y, sizeM: 400 });
     } else if (l.kind === "stadium") {
-      const name = nm.pick([`${cityName} Memorial Stadium`, `${nm.pick(SURNAMES)} Field`, `${nm.pick(SURNAMES)} Stadium`, `${cityName} Stadium`]);
+      const name = nm.pick([`${cityName} Memorial Stadium`, `${nm.pick(nm.surnames)} Field`, `${nm.pick(nm.surnames)} Stadium`, `${cityName} Stadium`]);
       places.push({ name, kind: "landmark", x: l.x, y: l.y, sizeM: 300 });
     } else if (l.kind === "arena") {
-      const name = nm.pick([`${cityName} Arena`, `${cityName} Civic Center`, `${nm.pick(SURNAMES)} Center`, `${cityName} Events Center`]);
+      const name = nm.pick([`${cityName} Arena`, `${cityName} Civic Center`, `${nm.pick(nm.surnames)} Center`, `${cityName} Events Center`]);
       places.push({ name, kind: "landmark", x: l.x, y: l.y, sizeM: 200 });
     } else if (l.kind === "plant") {
-      const name = nm.pick([`${cityName} Generating Station`, `${nm.pick(SURNAMES)} Power Plant`, `${nm.pick(NATURE)} Energy Center`, `${cityName} Power Station`]);
+      const name = nm.pick([`${cityName} Generating Station`, `${nm.pick(nm.surnames)} Power Plant`, `${nm.pick(NATURE)} Energy Center`, `${cityName} Power Station`]);
       places.push({ name, kind: "landmark", x: l.x, y: l.y, sizeM: 250 });
     } else if (l.kind === "theatre") {
-      const name = nm.pick([`${cityName} Performing Arts Center`, "Orpheum Theatre", `${nm.pick(SURNAMES)} Hall`, `${cityName} Opera House`, "Paramount Theatre"]);
+      const name = nm.pick([`${cityName} Performing Arts Center`, "Orpheum Theatre", `${nm.pick(nm.surnames)} Hall`, `${cityName} Opera House`, "Paramount Theatre"]);
       places.push({ name, kind: "landmark", x: l.x, y: l.y, sizeM: 120 });
     }
   }
   if (city.campus) {
-    const s = nm.pick(SURNAMES);
+    const s = nm.pick(nm.surnames);
     const name = nm.pick([`${cityName} State University`, `University of ${cityName}`, `${s} University`, `${s} College`]);
     places.push({ name, kind: "landmark", x: city.campus.x, y: city.campus.y, sizeM: 500 });
   }
   // Churches: one label per building pair (nave + steeple), at the nave.
   const churchNames = ["First Baptist Church", "St. Mary's Church", "Grace Lutheran Church", "First Methodist Church",
     "St. Paul's Episcopal", "First Presbyterian Church", "Trinity Church", "St. Joseph Catholic Church", "Community Church",
-    "Calvary Chapel", "Bethel Church", "St. John's Church", "First Congregational Church", "Our Lady of Peace"];
+    "Calvary Chapel", "Bethel Church", "St. John's Church", "First Congregational Church", "Our Lady of Peace",
+    ...(city.params.euro ? [] : MORE_CHURCHES)];
   const usedChurch = new Set<string>();
   for (const b of city.buildings ?? []) {
     if (b.kind !== "church" || b.roof !== "gable") continue;
@@ -613,20 +644,20 @@ function nameWaterfront(city: City, nm: Namer, cityName: string, places: PlaceLa
   if (!wf || (!wf.promenades.length && !wf.beaches.length && !wf.marina)) return null;
   const out: WaterfrontNames = { promenades: [], beaches: [] };
   for (const p of wf.promenades) {
-    const name = nm.take(() => nm.pick(hasRiver ? ["Riverwalk", "River Walk", "Riverfront Park", `${nm.pick(SURNAMES)} Riverwalk`] : hasLake ? ["Lakeshore Promenade", "Lakefront Walk", `${nm.pick(SURNAMES)} Lakewalk`] : ["Harbor Walk", "Bayfront Promenade", "Waterfront Park", `${nm.pick(SURNAMES)} Boardwalk`])) ?? "Waterfront Park";
+    const name = nm.take(() => nm.pick(hasRiver ? ["Riverwalk", "River Walk", "Riverfront Park", `${nm.pick(nm.surnames)} Riverwalk`] : hasLake ? ["Lakeshore Promenade", "Lakefront Walk", `${nm.pick(nm.surnames)} Lakewalk`] : ["Harbor Walk", "Bayfront Promenade", "Waterfront Park", `${nm.pick(nm.surnames)} Boardwalk`])) ?? "Waterfront Park";
     out.promenades.push(name);
     const m = p.shore[Math.floor(p.shore.length / 2)];
     if (!m) continue;
     places.push({ name, kind: "park", x: m[0], y: m[1], sizeM: Math.sqrt(p.areaM2) * 2 });
   }
   wf.beaches.forEach((b, i) => {
-    const name = nm.take(() => (i === 0 ? nm.pick([`${cityName} Beach`, `${cityName} City Beach`, `${nm.pick(SURNAMES)} Beach`]) : `${nm.pick([...SURNAMES, ...NATURE])} Beach`)) ?? "Public Beach";
+    const name = nm.take(() => (i === 0 ? nm.pick([`${cityName} Beach`, `${cityName} City Beach`, `${nm.pick(nm.surnames)} Beach`]) : `${nm.pick([...nm.surnames, ...NATURE])} Beach`)) ?? "Public Beach";
     out.beaches.push(name);
     const c = insidePoint(b.ring);
     places.push({ name, kind: "park", x: c[0], y: c[1], sizeM: b.lengthM });
   });
   if (wf.marina) {
-    out.marina = nm.take(() => nm.pick([`${cityName} Marina`, `${cityName} Yacht Club`, `${nm.pick(SURNAMES)} Harbor Marina`, hasLake ? "Lakeside Marina" : "Bayside Marina"])) ?? `${cityName} Marina`;
+    out.marina = nm.take(() => nm.pick([`${cityName} Marina`, `${cityName} Yacht Club`, `${nm.pick(nm.surnames)} Harbor Marina`, hasLake ? "Lakeside Marina" : "Bayside Marina"])) ?? `${cityName} Marina`;
     places.push({ name: out.marina, kind: "landmark", x: wf.marina.x, y: wf.marina.y, sizeM: 200 });
   }
   return out;
@@ -662,13 +693,13 @@ function nameSchools(city: City, nm: Namer, cityName: string, places: PlaceLabel
   for (const l of city.landmarks ?? []) {
     let name: string;
     if (l.kind === "elementary") {
-      name = unique(() => nm.pick([`${nm.pick(NAMESAKES)} Elementary`, `${nm.pick(SURNAMES)} Elementary`, `${nm.pick(NATURE)} Elementary`, `${nm.pick(NAMESAKES)} Elementary School`]));
+      name = unique(() => nm.pick([`${nm.pick(NAMESAKES)} Elementary`, `${nm.pick(nm.surnames)} Elementary`, `${nm.pick(NATURE)} Elementary`, `${nm.pick(NAMESAKES)} Elementary School`]));
     } else if (l.kind === "middle") {
-      name = unique(() => nm.pick([`${nm.pick(NAMESAKES)} Middle School`, `${nm.pick(SURNAMES)} Middle School`, `${nm.pick(NATURE)} Middle School`]));
+      name = unique(() => nm.pick([`${nm.pick(NAMESAKES)} Middle School`, `${nm.pick(nm.surnames)} Middle School`, `${nm.pick(NATURE)} Middle School`]));
     } else if (l.kind === "high") {
       const dx = l.x - centre.x, dy = l.y - centre.y;
       const side = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "East" : "West") : dy > 0 ? "North" : "South";
-      name = unique(() => (highs === 0 ? `${cityName} High School` : nm.pick([`${cityName} ${side} High School`, `${nm.pick(NAMESAKES)} High School`, `${nm.pick(SURNAMES)} High School`])));
+      name = unique(() => (highs === 0 ? `${cityName} High School` : nm.pick([`${cityName} ${side} High School`, `${nm.pick(NAMESAKES)} High School`, `${nm.pick(nm.surnames)} High School`])));
       highs++;
     } else continue;
     places.push({ name, kind: "landmark", x: l.x, y: l.y, sizeM: l.kind === "elementary" ? 90 : l.kind === "middle" ? 120 : 160 });
@@ -681,7 +712,7 @@ function nameServices(city: City, nm: Namer, cityName: string, places: PlaceLabe
   const centre = city.density.centres[0];
   const ls = city.landmarks ?? [];
   for (const l of ls.filter((q) => q.kind === "hospital")) {
-    const name = nm.pick([`${cityName} Regional Medical Center`, `St. ${nm.pick(["Mary's", "Joseph's", "Luke's", "Francis", "Vincent's", "Anthony's"])} Hospital`, `${nm.pick(SURNAMES)} Memorial Hospital`, `${cityName} General Hospital`]);
+    const name = nm.pick([`${cityName} Regional Medical Center`, `St. ${nm.pick(["Mary's", "Joseph's", "Luke's", "Francis", "Vincent's", "Anthony's"])} Hospital`, `${nm.pick(nm.surnames)} Memorial Hospital`, `${cityName} General Hospital`]);
     places.push({ name, kind: "landmark", x: l.x, y: l.y, sizeM: 200 });
   }
   const fire = ls.filter((q) => q.kind === "fire").sort((a, b) => M.hypot(a.x - centre.x, a.y - centre.y) - M.hypot(b.x - centre.x, b.y - centre.y));
@@ -707,7 +738,7 @@ function nameGreenSpaces(city: City, nm: Namer, cityName: string, places: PlaceL
     for (let tries = 0; tries < 6 && (!name || used.has(name)); tries++) {
       name = k === 0
         ? nm.pick([`${cityName} Cemetery`, "Evergreen Cemetery", "Oak Hill Cemetery", "Mount Hope Cemetery", "Greenwood Cemetery", "Fairview Cemetery", "Riverside Cemetery", "Pioneer Cemetery", "Calvary Cemetery"])
-        : nm.pick([`${nm.pick(NATURE)} Memorial Park`, `${cityName} Memorial Gardens`, "Sunset Memorial Park", "Resthaven Memorial Gardens", "Lakeview Cemetery", `${nm.pick(TREES)} Lawn Cemetery`]);
+        : nm.pick([`${nm.pick(NATURE)} Memorial Park`, `${cityName} Memorial Gardens`, "Sunset Memorial Park", "Resthaven Memorial Gardens", "Lakeview Cemetery", `${nm.pick(nm.trees)} Lawn Cemetery`]);
     }
     used.add(name);
     places.push({ name, kind: "landmark", x: l.x, y: l.y, sizeM: 250 });
@@ -715,17 +746,25 @@ function nameGreenSpaces(city: City, nm: Namer, cityName: string, places: PlaceL
   const g = city.golf;
   if (g) {
     const name = g.holes.length >= 18
-      ? nm.pick([`${cityName} Country Club`, `${nm.pick(NATURE)} Golf Club`, `${nm.pick(TREES)} Hills Country Club`, `${nm.pick(SURNAMES)} Park Golf Course`, `${nm.pick(TREES)} Creek Golf Club`])
-      : nm.pick([`${cityName} Municipal Golf Course`, `${nm.pick(SURNAMES)} Park Golf Course`, `${nm.pick(TREES)} Golf Course`]);
+      ? nm.pick([`${cityName} Country Club`, `${nm.pick(NATURE)} Golf Club`, `${nm.pick(nm.trees)} Hills Country Club`, `${nm.pick(nm.surnames)} Park Golf Course`, `${nm.pick(nm.trees)} Creek Golf Club`])
+      : nm.pick([`${cityName} Municipal Golf Course`, `${nm.pick(nm.surnames)} Park Golf Course`, `${nm.pick(nm.trees)} Golf Course`]);
     places.push({ name, kind: "landmark", x: g.x, y: g.y, sizeM: 600 });
   }
+}
+
+/** Height between the low and the high places of the built-up ground (the middle nine tenths of it), m. */
+function builtRelief(city: City): number {
+  const t = city.terrain, h: number[] = [];
+  for (let k = 0; k < t.heights.length; k += 7) if (t.water[k] === WATER.land && city.zoning.zone[k] !== ZONE.none && city.zoning.zone[k] !== ZONE.rural) h.push(t.heights[k]);
+  h.sort((a, b) => a - b);
+  return h.length ? h[Math.floor(h.length * 0.95)] - h[Math.floor(h.length * 0.05)] : 0;
 }
 
 /** Rivers along their course; lakes and the sea at their widest point. */
 function nameWater(city: City, nm: Namer, places: PlaceLabel[], lines: WaterLine[]): void {
   const t = city.terrain;
   for (const r of t.rivers) {
-    const name = nm.take(() => `${nm.pick([...TREES, ...NATURE, ...SURNAMES])} ${r.widthM >= 30 ? "River" : "Creek"}`);
+    const name = nm.take(() => `${nm.pick([...nm.trees, ...NATURE, ...nm.surnames])} ${r.widthM >= 30 ? "River" : "Creek"}`);
     if (name) lines.push({ name, path: r.points.map((p): P2 => [p.x, p.y]) });
   }
   // Distance (cells) from each water cell to the nearest land, by a breadth-first sweep.
@@ -747,7 +786,7 @@ function nameWater(city: City, nm: Namer, places: PlaceLabel[], lines: WaterLine
     for (let i = 0; i < dist.length; i++) if (t.water[i] === kind && dist[i] > bd) { bd = dist[i]; best = i; }
     if (best < 0 || bd < 3) continue;
     const x = ((best % cols) + 0.5) * t.cellM, y = (Math.floor(best / cols) + 0.5) * t.cellM;
-    const base = nm.pick([...NATURE, ...SURNAMES, ...TREES]);
+    const base = nm.pick([...NATURE, ...nm.surnames, ...nm.trees]);
     const name = kind === WATER.lake ? nm.take(() => nm.pick([`${base} Lake`, `Lake ${base}`])) : nm.take(() => nm.pick([`${base} Bay`, `${base} Sound`]));
     if (name) places.push({ name, kind: "water", x, y, sizeM: 2 * bd * t.cellM });
   }
@@ -814,7 +853,7 @@ function nameDistricts(city: City, nm: Namer, places: PlaceLabel[], highGround: 
       }
       return false;
     }).length / pts.length;
-    const base = () => nm.pick([...TREES, ...SURNAMES, ...NATURE]);
+    const base = () => nm.pick([...nm.trees, ...nm.surnames, ...NATURE]);
     let name: string | null = null;
     let kind: PlaceKind = "district";
     const coreName = city.oldTown ? "Old Town" : "Downtown";
@@ -854,7 +893,7 @@ function nameParks(city: City, nm: Namer, places: PlaceLabel[]): void {
     x /= p.outer.length; y /= p.outer.length;
     if (!pointInRing([x, y], p.outer)) [x, y] = p.outer[0];
     const big = p.areaM2 > 200_000;
-    const name = nm.take(() => `${nm.pick([...SURNAMES, ...TREES, ...NATURE])} ${big ? nm.pick(["Park", "Regional Park", "Open Space"]) : nm.pick(["Park", "Park", "Park", "Playground", "Commons", "Green"])}`, 30);
+    const name = nm.take(() => `${nm.pick([...nm.surnames, ...nm.trees, ...NATURE])} ${big ? nm.pick(["Park", "Regional Park", "Open Space"]) : nm.pick(["Park", "Park", "Park", "Playground", "Commons", "Green"])}`, 30);
     if (name) places.push({ name, kind: "park", x, y, sizeM: Math.sqrt(p.areaM2) });
   }
 }

@@ -41,6 +41,8 @@ import { canvasMeasure, drawLabels, layoutLabels } from "./labels";
 import { distToSegment, ringCentroid, type P2 } from "../gen/geom";
 import { insideOldTown } from "../gen/oldtown";
 import { ZONE } from "../gen/zoning";
+import { cellIndex } from "../gen/roads/field";
+import type { RoadOptions } from "./roads/geometry";
 
 /** Parking stalls (2.75 m apart) show below this many metres per pixel. */
 const PARKING_MARKS_MAX_MPP = 0.8;
@@ -1043,8 +1045,20 @@ function noVerge(city: City): (x: number, y: number) => boolean {
 }
 
 /** How a European city's streets are drawn; nothing for the others. */
-function euroRoads(city: City): { euro?: boolean; roundabouts?: City["roundabouts"] } {
-  return city.params.euro ? { euro: true, roundabouts: city.roundabouts } : {};
+function euroRoads(city: City): Pick<RoadOptions, "euro" | "roundabouts" | "crossings"> {
+  return city.params.euro ? { euro: true, roundabouts: city.roundabouts } : { crossings: marked(city) };
+}
+
+/** Most American street corners have no painted crosswalks. Downtown ones do, those by a school, and
+ * the big ones, where main roads meet or a collector street reaches one. */
+function marked(city: City): NonNullable<RoadOptions["crossings"]> {
+  const t = city.terrain, z = city.zoning.zone, schools = (city.landmarks ?? []).filter((l) => l.kind === "elementary" || l.kind === "middle" || l.kind === "high");
+  return ([x, y], arms) => {
+    const main = arms.filter((a) => a.cls === "arterial").length;
+    if (main >= 3 || (main && arms.some((a) => a.variant === "collector"))) return true;
+    const zone = z[cellIndex(t, x, y)];
+    return zone === ZONE.cbd || zone === ZONE.mixed || schools.some((s) => Math.hypot(s.x - x, s.y - y) < 150);
+  };
 }
 
 /** Ground of European lots: gardens behind closed blocks and terraces, lawns round the estates. */

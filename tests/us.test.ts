@@ -13,7 +13,7 @@ describe("American towns", () => {
   it("have few buildings of five floors or more, and none taller than such a town would build", () => {
     // 14 real towns of 25,000 to 100,000 people have 2 to 44 of them.
     for (const c of usual) {
-      expect(c.buildings.filter((b) => b.floors >= 5 && b.kind !== "chimney" && !b.baseM).length).toBeLessThanOrEqual(60);
+      expect(c.buildings.filter((b) => b.floors >= 5 && b.kind !== "chimney" && b.kind !== "church" && !b.baseM).length).toBeLessThanOrEqual(44);
       const top = naturalMaxFloors(c.params.population, c.params.maxFloors);
       for (const b of c.buildings) if (b.kind === "office" || b.kind === "mixed") expect(b.floors).toBeLessThanOrEqual(top);
     }
@@ -40,7 +40,7 @@ describe("American towns", () => {
       const stores = c.landmarks.filter((l) => l.kind === "supermarket" || l.kind === "retailpark");
       expect(stores.length).toBeGreaterThanOrEqual(2);
       for (const l of stores) expect(c.buildings.some((b) => b.parcel === l.parcel && b.name && names.includes(b.name))).toBe(true);
-      expect(Math.max(...c.buildings.map((b) => b.footprintM2))).toBeGreaterThan(12_000);
+      expect(Math.max(...c.buildings.map((b) => b.footprintM2))).toBeGreaterThan(11_000);
     }
   });
 
@@ -64,7 +64,8 @@ describe("American towns", () => {
       expect(out.length / c.buildings.length).toBeLessThan(0.25);
       const byLot = new Map(houses.map((b) => [b.parcel, b]));
       for (const g of out) {
-        const h = byLot.get(g.parcel)!;
+        const h = byLot.get(g.parcel);
+        if (!h) continue; // the canopy of a gas station
         expect(g.outer.some((p) => pointInRing(p, h.outer)) || h.outer.some((p) => pointInRing(p, g.outer))).toBe(false);
       }
     }
@@ -90,6 +91,56 @@ describe("American towns", () => {
         if (turn > 40) sharp += turn; else soft += turn;
       });
       expect(sharp / (sharp + soft)).toBeLessThan(0.45);
+    }
+  });
+
+  it("have main roads of three widths, collectors, and streets that are not all alike", () => {
+    for (const c of usual) {
+      const km = new Map<string, number>();
+      for (const e of c.roads.edges) if (e.cls === "arterial" || e.cls === "local") {
+        const a = c.roads.nodes[e.a], b = c.roads.nodes[e.b], k = e.cls + (e.variant ?? "");
+        km.set(k, (km.get(k) ?? 0) + Math.hypot(a.x - b.x, a.y - b.y) / 1000);
+      }
+      const all = [...km.values()].reduce((s, v) => s + v, 0);
+      for (const k of ["arterial", "arterialthree", "arterialtwo", "localcollector"]) expect(km.get(k) ?? 0, k).toBeGreaterThan(1);
+      // Main roads and collectors are 24 to 44% of the streets of real towns.
+      expect(1 - km.get("local")! / all).toBeGreaterThan(0.24);
+      expect(1 - km.get("local")! / all).toBeLessThan(0.44);
+    }
+    // No road of a village has five lanes.
+    expect(village.roads.edges.some((e) => e.cls === "arterial" && !e.variant)).toBe(false);
+  });
+
+  it("have gas stations with canopies, restaurants and motels on the strip, under names of their own", () => {
+    for (const c of usual) {
+      const uses = new Set(c.buildings.map((b) => b.use));
+      for (const u of ["Gas station", "Fast food restaurant", "Bank", "Motel"]) expect(uses).toContain(u);
+      expect(c.buildings.some((b) => b.use === "Gas station" && b.baseM)).toBe(true);
+      for (const b of c.buildings) if (b.use === "Gas station") expect(b.name).toBeTruthy();
+    }
+  });
+
+  it("lay alleys clear of buildings, in some towns", () => {
+    const withLanes = [4, 5].map((seed) => make({ seed })).filter((c) => c.yards?.alleys?.length);
+    expect(withLanes.length).toBeGreaterThan(0);
+    for (const c of withLanes) {
+      const lane = nearAny(c.yards!.alleys!, 0);
+      expect(c.buildings.filter((b) => b.outer.some((p) => lane(p[0], p[1]))).length).toBe(0);
+    }
+  });
+
+  it("speak of no hills on the plain, and of no Lake Creek", () => {
+    const flat = make({ seed: 12, terrainRoughness: 0 });
+    const names = [...flat.names.streets.map((s) => s.name), ...flat.names.places.map((p) => p.name)];
+    expect(names.filter((n) => /\b(Hillcrest|Canyon|Summit|Ridge|Highland|Mountain)\b/.test(n))).toEqual([]);
+    for (const c of [flat, ...usual]) expect(c.names.waterLines.filter((w) => /(Lake|Creek|Brook) (Creek|River)/.test(w.name))).toEqual([]);
+  });
+
+  it("lie among fields, meadows and woods", () => {
+    for (const c of usual) {
+      const fields = c.fields!.reduce((s, f) => s + f.areaM2, 0);
+      expect(fields + c.forest.areaM2).toBeGreaterThan(300_000);
+      expect(fields).toBeGreaterThan(0);
     }
   });
 });

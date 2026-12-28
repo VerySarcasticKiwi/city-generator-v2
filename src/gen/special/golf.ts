@@ -775,3 +775,11 @@ export function golfBarriers(golf: GolfCourse | null): [{ x: number; y: number }
     return [{ x: p[0], y: p[1] }, { x: q[0], y: q[1] }];
   });
 }
+
+/** The trees of a course that stand clear of tees, fairways and greens. */
+export function golfTrees(g: GolfCourse | null): GolfCourse["trees"] {
+  if (!g) return [];
+  const play = g.ground.filter((q) => PLAYED.has(q.kind)).map((q) => q.ring);
+  return g.trees.filter((t) => !play.some((r) => pointInRing([t.x, t.y], r)));
+}
+const PLAYED = new Set<string>(["fairway", "green", "fringe", "bunker", "water", "tee"]);

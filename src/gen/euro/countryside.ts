@@ -20,7 +20,7 @@ import type { Rng } from "../rng";
 import { FOREST_CELL_M, FOREST_SPECIES, markPolygon, type Forest, type ForestTrees } from "../special/forest";
 import { M } from "../dmath";
 
-export type Crop = "wheat" | "barley" | "rapeseed" | "maize" | "beet" | "ploughed" | "meadow" | "pasture" | "orchard" | "allotment"
+export type Crop = "wheat" | "barley" | "rapeseed" | "maize" | "beet" | "soy" | "ploughed" | "meadow" | "pasture" | "orchard" | "allotment"
   // Mediterranean country.
   | "olive" | "vineyard" | "citrus" | "almond" | "stubble" | "drygrass" | "scrub" | "greenhouse";
 
@@ -35,6 +35,8 @@ export interface Field {
 
 /** Mean spacing of the tracts, m. */
 const TRACT_M = 500;
+/** A piece of land smaller than this round an American town is no field, m². */
+const US_BIT_M2 = 12_000;
 /** Grass left between two fields, m on each side. */
 const BAULK_M = 1.1;
 /** Fields with less of their land open than this are left out (they are under the town). */
@@ -75,6 +77,8 @@ export interface CountryInput {
   woods: number;
   /** Vegetables are grown under glass and plastic here. */
   glass?: boolean;
+  /** Country round an American town (src/gen/us/country.ts). */
+  america?: { crops: [Crop, number][]; fieldM2: [number, number]; square: boolean; treeLines: number };
   /** Mediterranean country, with this share of the farmland under groves and vines. */
   groves?: number;
 }
@@ -94,8 +98,14 @@ const OPEN_BLOCK_M2 = 40_000;
 
 /** The land of the blocks that fields keep off: all of a block in town, but only the lots of a large
  * one, which may be a piece of country between the motorway and the main roads. */
-export function builtLand(blocks: Block[], parcels: Parcel[]): Ring[] {
+export function builtLand(blocks: Block[], parcels: Parcel[], fillMiddles = false): Ring[] {
   const large = blocks.map((b) => b.areaM2 > OPEN_BLOCK_M2);
+  if (fillMiddles) {
+    // Also those with land behind the lots that belongs to none of them.
+    const lots = new Float64Array(blocks.length);
+    for (const p of parcels) lots[p.block] += p.areaM2;
+    blocks.forEach((b, k) => { if (b.areaM2 - lots[k] > 250) large[k] = true; });
+  }
   return [...blocks.filter((_, k) => !large[k]).map((b) => b.outer), ...parcels.filter((p) => large[p.block]).map((p) => p.outer)];
 }
 
@@ -113,6 +123,7 @@ export function mostlyPark(p: Parcel, zoneAt: (x: number, y: number) => number):
 }
 
 export function layCountryside(o: CountryInput, rng: Rng): Countryside {
+  const us = o.america;
   const { taken, cols, rows, w, h } = o, cell = FOREST_CELL_M, south = o.groves !== undefined;
   const lie = new Noise2D(rng), wild = new Noise2D(rng);
   type Plot = { ring: Ring; angle: number; u: number; v: number; tract: number };
@@ -123,7 +134,7 @@ export function layCountryside(o: CountryInput, rng: Rng): Countryside {
   const seeds: P2[] = [];
   for (let j = -1; j <= ny; j++) for (let i = -1; i <= nx; i++) seeds.push([((i + rng.range(0.1, 0.9)) * w) / nx, ((j + rng.range(0.1, 0.9)) * h) / ny]);
   seeds.forEach((s, k) => {
-    const turn = rng.range(-0.35, 0.35), size = rng.range(9_000, 34_000) * (south ? 0.55 : 1), narrow = rng.range(2, 4.5) * (south ? 0.62 : 1);
+    const turn = rng.range(-0.35, 0.35), size = rng.range(...(us?.fieldM2 ?? [9_000, 34_000] as [number, number])) * (south ? 0.55 : 1), narrow = rng.range(us ? 1.2 : 2, us ? 2.4 : 4.5) * (south ? 0.62 : 1);
     let ring: Ring = [[0, 0], [w, 0], [w, h], [0, h]];
     for (let m = 0; m < seeds.length && ring.length > 2; m++) {
       const q = seeds[m];
@@ -131,7 +142,7 @@ export function layCountryside(o: CountryInput, rng: Rng): Countryside {
       ring = clipHalfPlane(ring, [(s[0] + q[0]) / 2, (s[1] + q[1]) / 2], [s[0] - q[0], s[1] - q[1]]);
     }
     if (ring.length < 3) return;
-    const angle = Math.PI * lie.noise(s[0] / 2200, s[1] / 2200) + turn;
+    const angle = us?.square ? 0 : Math.PI * lie.noise(s[0] / 2200, s[1] / 2200) + turn;
     const ax: P2 = [M.cos(angle), M.sin(angle)], ay: P2 = [-ax[1], ax[0]];
     const split = (r: Ring, target: number, depth: number): void => {
       const area = Math.abs(ringArea(r));
@@ -215,15 +226,24 @@ export function layCountryside(o: CountryInput, rng: Rng): Countryside {
     let got = 0;
     for (const rings of parts) {
       const areaM2 = Math.abs(ringArea(rings[0])) - rings.slice(1).reduce((s, r) => s + Math.abs(ringArea(r)), 0);
-      if (areaM2 < (crop === "allotment" ? GARDEN_MIN_M2 : FIELD_MIN_M2)) continue;
-      fields.push({ rings, crop, angle, areaM2 });
+      if (areaM2 < (us ? 120 : crop === "allotment" ? GARDEN_MIN_M2 : FIELD_MIN_M2)) continue;
+      // The odd bits of land an American town leaves over are rough grass with a few trees.
+      const at = ringCentroid(rings[0]), bit = us && (areaM2 < US_BIT_M2 || (areaM2 < 5 * US_BIT_M2 && o.farOut(at[0], at[1]) < 1.06));
+      fields.push({ rings, crop: bit ? "meadow" : crop, angle, areaM2 });
+      if (bit) {
+        const [bx, by, cx, cy] = boundsOf(rings[0]), n = Math.round(((cx - bx) * (cy - by)) / 420);
+        for (let k = 0; k < n; k++) {
+          const q: P2 = [rng.range(bx, cx), rng.range(by, cy)], big = rng.next(), kind = rng.next();
+          if (pointInRing(q, rings[0]) && !rings.slice(1).some((r) => pointInRing(q, r))) plant(q[0], q[1], 1.8 + 2.4 * big, 5 + 7 * big, kind < 0.4 ? "oak" : kind < 0.7 ? "maple" : "birch", 5);
+        }
+      }
       got += areaM2;
     }
     return got;
   };
   const waterBoxes = o.water.map((r) => ({ r, box: boundsOf(r[0]) }));
   plots.forEach((p, k) => {
-    if (isWood[k] || !whole[k] || open[k] / whole[k] < MIN_OPEN) return;
+    if (isWood[k] || !whole[k] || open[k] / whole[k] < (us ? 0 : MIN_OPEN)) return;
     const [x0, y0, x1, y1] = boundsOf(p.ring), [mx, my] = mid[k];
     const wet = waterBoxes.some(({ box: b }) => b[0] < x1 && b[2] > x0 && b[1] < y1 && b[3] > y0);
     const ring = inset(p.ring, BAULK_M);
@@ -238,6 +258,9 @@ export function layCountryside(o: CountryInput, rng: Rng): Countryside {
           : alike(p.tract, 3) * 0.45 + p.v * 0.55 < o.groves! ? from(GROVES, own < 0.6 ? alike(p.tract, 11) : p.u) : from(DRY_LAND, own < 0.5 ? alike(p.tract, 17) : p.u);
       // Level fields in the hands of a few growers, a tract at a time.
       if (o.glass && crop !== "allotment" && built < 0.02 && !wet && o.slope(mx, my) < 0.07 && alike(p.tract, 29) < GLASS_SHARE && p.u < 0.82) crop = "greenhouse";
+    } else if (us) {
+      let s = (alike(p.tract, 5) * 0.5 + p.v * 0.5) * us.crops.reduce((a, c) => a + c[1], 0);
+      crop = built > 0.45 ? "meadow" : us.crops.find((c) => (s -= c[1]) < 0)?.[0] ?? "pasture";
     } else if (homes < 330 && p.u < 0.13) crop = "allotment";
     else if (homes < 420 && p.u < 0.24) crop = "orchard";
     else if (built > 0.45 || (homes < 420 && p.u < 0.6)) crop = p.v < 0.6 ? "meadow" : "pasture";
@@ -282,10 +305,12 @@ export function layCountryside(o: CountryInput, rng: Rng): Countryside {
       for (let k = 0; k < n; k++) {
         const q: P2 = [rng.range(bx, cx), rng.range(by, cy)], kind = rng.next();
         if (!within(q, ring, 1.5)) continue;
-        if (kind < 0.9) plant(q[0], q[1], rng.range(0.9, 1.9), rng.range(1.2, 2.6), "shrub", 2);
+        if (us) { if (kind < 0.3) plant(q[0], q[1], rng.range(1.2, 2.2), rng.range(1.4, 3), "shrub", 2); }
+        else if (kind < 0.9) plant(q[0], q[1], rng.range(0.9, 1.9), rng.range(1.2, 2.6), "shrub", 2);
         else plant(q[0], q[1], rng.range(2.4, 3.8), rng.range(5, 8), kind < 0.95 ? "holm-oak" : "stone-pine", 5);
       }
     }
+    if (us && rng.next() > us.treeLines) return;
     if (south) {
       // Dry walls between the fields, with a line of cypresses against the wind along a few of them.
       if (p.u * 13.7 % 1 > 0.06) return;
@@ -307,7 +332,7 @@ export function layCountryside(o: CountryInput, rng: Rng): Countryside {
 
   // Rows of trees along the main roads in open country.
   for (const e of o.roads.edges) {
-    if (e.cls !== "arterial" || e.bridge) continue;
+    if (us || e.cls !== "arterial" || e.bridge) continue;
     const a = o.roads.nodes[e.a], b = o.roads.nodes[e.b], l = M.hypot(b.x - a.x, b.y - a.y) || 1;
     if (o.farOut((a.x + b.x) / 2, (a.y + b.y) / 2) < 1.03) continue;
     const n: P2 = [-(b.y - a.y) / l, (b.x - a.x) / l], off = EURO_SPECS.arterial.rightOfWayM / 2 + 6;

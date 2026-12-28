@@ -14,8 +14,8 @@
  * - Ramp (7.3 m): one 3.66 m lane between solid white edge lines, shoulders either side, grass
  *   beyond. */
 
-import { EURO_MAIN_PAVED_M, EURO_SPECS, ROAD_SPECS, type RoadClass } from "../../gen/roads/classes";
-import type { RoadVariant } from "../../gen/roads/graph";
+import { EURO_MAIN_PAVED_M, EURO_SPECS, ROAD_SPECS, US_MAIN_PAVED_M, type RoadClass } from "../../gen/roads/classes";
+import type { EuroVariant, RoadVariant } from "../../gen/roads/graph";
 
 export type Surface = "asphalt" | "sidewalk" | "verge" | "median" | "bike" | "tram" | "rail" | "paving";
 
@@ -112,6 +112,17 @@ export const CROSS_SECTIONS: Record<RoadClass, CrossSection> = {
   },
 };
 
+/** American main roads of three lanes and of two, and residential streets with a centre line. */
+const narrower = (half: number, markings: MarkingLine[]): CrossSection => ({
+  ...CROSS_SECTIONS.arterial, halfPavement: half, markings,
+  bands: [{ surface: "asphalt", from: 0, to: half }, { surface: "verge", from: half, to: 11.5 }, { surface: "sidewalk", from: 11.5, to: 14 }],
+});
+const AMERICAN: Partial<Record<RoadVariant, CrossSection>> = {
+  three: narrower(US_MAIN_PAVED_M.three! / 2, [...both(1.65, "yellow", true), ...both(1.95, "yellow", false)]),
+  two: narrower(US_MAIN_PAVED_M.two! / 2, both(0.15, "yellow", false)),
+  collector: { ...CROSS_SECTIONS.local, markings: [{ offset: 0, color: "yellow", dashed: true }] },
+};
+
 /** European streets. A main road is 22 m from front to front, laid out by its variant:
  *
  * - Plain: one 3.5 m lane each way, a verge with trees or parking bays, and a broad pavement.
@@ -128,7 +139,7 @@ const TRACKS: Band[] = [
   ...[1.7 - 0.7175, 1.7 + 0.7175].map((c): Band => ({ surface: "rail", from: c - 0.09, to: c + 0.09 })),
 ];
 /** A main road by variant: what lies in its middle, and what between the kerb and the fronts. */
-const main = (variant: RoadVariant | "plain", middle: Band[], from: number, side: [Surface, number][], markings: MarkingLine[]): CrossSection => {
+const main = (variant: EuroVariant | "plain", middle: Band[], from: number, side: [Surface, number][], markings: MarkingLine[]): CrossSection => {
   const half = EURO_MAIN_PAVED_M[variant] / 2;
   const bands: Band[] = [...middle, { surface: "asphalt", from, to: half }];
   let at = half;
@@ -136,7 +147,7 @@ const main = (variant: RoadVariant | "plain", middle: Band[], from: number, side
   return { halfPavement: half, halfOuter: EA, bands, markings };
 };
 const centre: MarkingLine = { offset: 0, color: "white", dashed: true };
-const EURO_ARTERIAL: Record<RoadVariant | "plain", CrossSection> = {
+const EURO_ARTERIAL: Record<EuroVariant | "plain", CrossSection> = {
   plain: main("plain", [], 0, [["verge", 6.2], ["sidewalk", EA]], [centre]),
   bike: main("bike", [], 0, [["verge", 5.4], ["bike", 7.2], ["sidewalk", EA]], [centre]),
   wide: main("wide", [], 0, [["verge", 7.4], ["sidewalk", EA]], [{ ...centre, dashed: false }, ...both(3.3, "white", true)]),
@@ -170,9 +181,9 @@ function narrow(rowM: number, onFoot: boolean): CrossSection {
 
 /** The cross-section of a street: American unless `euro`. */
 export function sectionOf(w: { cls: RoadClass; variant?: RoadVariant; rowM?: number }, euro: boolean): CrossSection {
-  if (!euro) return CROSS_SECTIONS[w.cls];
+  if (!euro) return (w.variant && AMERICAN[w.variant]) || CROSS_SECTIONS[w.cls];
   if (w.rowM) return narrow(w.rowM, w.variant === "ped");
-  if (w.cls === "arterial") return EURO_ARTERIAL[w.variant ?? "plain"];
+  if (w.cls === "arterial") return EURO_ARTERIAL[(w.variant as EuroVariant | undefined) ?? "plain"];
   return w.cls === "lane" && w.variant === "ped" ? PED_LANE : EURO[w.cls];
 }
 

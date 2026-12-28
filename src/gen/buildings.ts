@@ -114,9 +114,9 @@ export const BUILDING_RULES: Partial<Record<number, Rule>> = {
 /** The same without houses too narrow to live in. */
 const AMERICAN_RULES: typeof BUILDING_RULES = {
   ...BUILDING_RULES,
-  [ZONE.resLow]: { ...BUILDING_RULES[ZONE.resLow]!, width: [10.8, 15.8], depth: [12.9, 18], minWidthM: 6 },
+  [ZONE.resLow]: { ...BUILDING_RULES[ZONE.resLow]!, width: [9.4, 14.9], depth: [11.4, 16.7], minWidthM: 6 },
   [ZONE.suburban]: { ...BUILDING_RULES[ZONE.suburban]!, width: [13, 19], depth: [11.6, 16.6], minWidthM: 7 },
-  [ZONE.commercial]: { ...BUILDING_RULES[ZONE.commercial]!, width: [25, 105], depth: [24, 62] },
+  [ZONE.commercial]: { ...BUILDING_RULES[ZONE.commercial]!, width: [28, 110], depth: [26, 64] },
   [ZONE.industrial]: { ...BUILDING_RULES[ZONE.industrial]!, big: true },
 };
 /** Old-town houses: built to the street and to both side lot lines (party walls), so the

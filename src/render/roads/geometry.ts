@@ -82,6 +82,8 @@ export interface RoadOptions {
   deckZ?: (w: Way, s: number, p: P2) => number;
   /** Open water and railway tracks: a highway's grass verge stops there. */
   noVerge?: (x: number, y: number) => boolean;
+  /** Whether a junction with these arms has crosswalks (all of three arms or more if left out). */
+  crossings?: (at: P2, arms: Arm[]) => boolean;
   /** European streets: white markings, trams, bike lanes and closed lanes as the edges say. */
   euro?: boolean;
   /** Junctions drawn as roundabouts: outer edge of the carriageway and radius of the island. */
@@ -215,7 +217,7 @@ export function buildRoadGeometry(net: RoadNetwork, opts: RoadOptions = {}): Roa
     if (euro) for (const [i, a] of arms.entries()) for (const b of arms.slice(i + 1)) if (isTram(a) && isTram(b)) tracks([add(c, mul(a.dir, a.setback)), c, add(c, mul(b.dir, b.setback))], z);
     // Crosswalks and stop bars where three or more streets meet.
     // (On European side streets people cross where they like.)
-    if (m >= 3 && (!euro || arms.some((a) => a.cls === "arterial"))) {
+    if (m >= 3 && (euro ? arms.some((a) => a.cls === "arterial") : opts.crossings?.(c, arms) ?? true)) {
       for (const a of arms) {
         if (isLimitedAccess(a.cls) || a.variant === "ped" || ways[a.way].lengthM < 2 * a.setback + 12) continue;
         const h = hp(a), n = left(a.dir), zM = Z_CLASS[a.cls] + Z_SURFACE.mark;

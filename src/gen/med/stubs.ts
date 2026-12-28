@@ -82,6 +82,13 @@ export function fillStubs(g: RoadGraph, parcels: Parcel[], blocks: Block[], land
       filled.set(lot, [...(filled.get(lot) ?? []), [closeRing(strip(a, b, hw))], [closeRing(disc(a, hw + 9.5, 16))], [closeRing(disc(b, hw + 9.5, 16))]]);
     }
   }
+  fillIn(g, drop, filled, parcels, blocks, landmarks, held);
+  return drop;
+}
+
+/** Lots grow over the gaps that streets leave. */
+function fillIn(g: RoadGraph, drop: ReadonlySet<number>, filled: Map<number, clip.Polygon[]>, parcels: Parcel[], blocks: Block[], landmarks: Landmark[], held?: Ring[]): void {
+  const boxes = parcels.map((p) => boundsOf(p.outer));
   for (const [i, gaps] of filled) {
     const p = parcels[i], was = Math.abs(ringArea(p.outer)), [x0, y0, x1, y1] = boxes[i];
     const roads = g.edgesNear(x0 - 20, y0 - 20, x1 + 20, y1 + 20).filter((k) => !drop.has(k)).flatMap((k): clip.Polygon[] => {
@@ -113,7 +120,48 @@ export function fillStubs(g: RoadGraph, parcels: Parcel[], blocks: Block[], land
     p.street = p.street.filter(([s, e]) => !gaps.some((q) => pointInRing([(s[0] + e[0]) / 2, (s[1] + e[1]) / 2], q[0] as Ring)));
     p.frontageM = p.street.reduce((s, [a, b]) => s + M.hypot(b[0] - a[0], b[1] - a[1]), 0);
   }
-  return drop;
+}
+
+/** Closes the gaps of streets that were given up: the lot that lies along most of one takes its ground. */
+export function closeGaps(g: RoadGraph, drop: ReadonlySet<number>, parcels: Parcel[], blocks: Block[], landmarks: Landmark[], held: Ring[], water: Ring[][]): void {
+  const boxes = parcels.map((p) => boundsOf(p.outer)), seen = new Set<number>(), filled = new Map<number, clip.Polygon[]>();
+  for (const first of [...drop].sort((a, b) => a - b)) {
+    if (seen.has(first)) continue;
+    seen.add(first);
+    const street = [first];
+    for (let q = 0; q < street.length; q++) for (const n of [g.edges[street[q]].a, g.edges[street[q]].b]) for (const k of g.adj[n]) if (drop.has(k) && !seen.has(k)) { seen.add(k); street.push(k); }
+    const gaps = street.flatMap((k): clip.Polygon[] => {
+      const [a, b] = ends(g, k), hw = rowOf(g, g.edges[k]) / 2 + 1, end = (n: number) => (g.adj[n].length === 1 ? 9.5 : 0);
+      return [[closeRing(strip(a, b, hw))], [closeRing(disc(a, hw + end(g.edges[k].a), 16))], [closeRing(disc(b, hw + end(g.edges[k].b), 16))]];
+    });
+    const all = gaps.map((q) => boundsOf(q[0] as Ring));
+    const x0 = Math.min(...all.map((b) => b[0])) - 20, y0 = Math.min(...all.map((b) => b[1])) - 20, x1 = Math.max(...all.map((b) => b[2])) + 20, y1 = Math.max(...all.map((b) => b[3])) + 20;
+    const near = parcels.flatMap((_, j) => (boxes[j][0] < x1 && boxes[j][1] < y1 && boxes[j][2] > x0 && boxes[j][3] > y0 ? [j] : []));
+    const roads = g.edgesNear(x0, y0, x1, y1).filter((k) => !drop.has(k)).flatMap((k): clip.Polygon[] => {
+      const [a, b] = ends(g, k), hw = rowOf(g, g.edges[k]) / 2;
+      return [[closeRing(strip(a, b, hw))], [closeRing(disc(a, hw, 12))], [closeRing(disc(b, hw, 12))]];
+    });
+    const kept = held.flatMap((r): clip.Polygon[] => { const h = boundsOf(r); return h[0] < x1 && h[1] < y1 && h[2] > x0 && h[3] > y0 ? [[closeRing(r)]] : []; });
+    const wet = water.flatMap((w): clip.Polygon[] => { const h = boundsOf(w[0]); return h[0] < x1 && h[1] < y1 && h[2] > x0 && h[3] > y0 ? [w.map(closeRing)] : []; });
+    const land = clip.difference(clip.union(gaps[0], ...gaps.slice(1)), ...roads, ...kept, ...wet, ...near.map((j): clip.Polygon => [closeRing(parcels[j].outer)]));
+    for (const part of land) {
+      const ring = openRing(part[0] as Ring), areaM2 = Math.abs(ringArea(ring));
+      if (areaM2 < 30) continue;
+      // Whose land lies along it.
+      const beside = new Map<number, number>();
+      ring.forEach((a, i) => {
+        const b = ring[(i + 1) % ring.length], l = M.hypot(b[0] - a[0], b[1] - a[1]), n = Math.ceil(l / 4);
+        for (let s = 0; s < n; s++) for (const side of [1.2, -1.2]) {
+          const f = (s + 0.5) / n, q: P2 = [a[0] + (b[0] - a[0]) * f - (side * (b[1] - a[1])) / (l || 1), a[1] + (b[1] - a[1]) * f + (side * (b[0] - a[0])) / (l || 1)];
+          const j = near.find((k) => q[0] > boxes[k][0] && q[1] > boxes[k][1] && q[0] < boxes[k][2] && q[1] < boxes[k][3] && pointInRing(q, parcels[k].outer));
+          if (j !== undefined) beside.set(j, (beside.get(j) ?? 0) + l / n);
+        }
+      });
+      const lot = [...beside].filter(([k]) => !parcels[k].holes.length).sort((p, q) => q[1] - p[1] || p[0] - q[0])[0]?.[0];
+      if (lot !== undefined) filled.set(lot, [...(filled.get(lot) ?? []), [closeRing(ring)]]);
+    }
+  }
+  fillIn(g, drop, filled, parcels, blocks, landmarks, held);
 }
 
 const largest = (parts: clip.MultiPolygon): Ring => parts.reduce<Ring>((best, q) => (Math.abs(ringArea(q[0] as Ring)) > Math.abs(ringArea(best)) ? (q[0] as Ring) : best), []);
