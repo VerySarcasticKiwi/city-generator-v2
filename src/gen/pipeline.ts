@@ -314,7 +314,7 @@ export const STAGES: readonly Stage[] = [
       const outline = waterPolygons(t, c.bounds!.widthM, c.bounds!.heightM);
       const water = outline.map((w) => w.rings);
       // Downtown keeps its shore as a public promenade rather than back yards.
-      const promenades = allows(ctx.params, "promenade") ? sitePromenades(water, plain, c.bounds!.widthM, c.bounds!.heightM) : [];
+      const promenades = allows(ctx.params, "promenade") ? sitePromenades(water, plain, c.bounds!.widthM, c.bounds!.heightM, isEuro(ctx.params) ? undefined : c.density!.centres[0]) : [];
       const shore = c.density!.resort;
       if (shore) {
         if (allows(ctx.params, "promenade")) promenades.push(...seafrontWalks(ctx.scratch.streets!, shore, water.map((w) => w.map((r) => [...r, r[0]]))));

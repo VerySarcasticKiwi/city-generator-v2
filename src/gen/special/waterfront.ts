@@ -70,6 +70,9 @@ export const PROMENADE_M = 14;
 /** A promenade needs at least this much downtown shore in one run, m. */
 const PROMENADE_MIN_RUN_M = 150;
 const PROMENADE_ZONES = new Set<number>([ZONE.cbd, ZONE.mixed]);
+/** What else has a promenade within this distance of the centre of an American town, m. */
+const NEAR_CENTRE_M = 620;
+const NEAR_ZONES = new Set<number>([ZONE.resHigh, ZONE.resLow, ZONE.commercial, ZONE.park]);
 /** Beach width from the waterline varies between these, m. */
 const BEACH_MIN_M = 16, BEACH_MAX_M = 38;
 const BEACH_MIN_AREA_M2 = 2_500, ROCKS_MIN_AREA_M2 = 500;
@@ -147,12 +150,17 @@ function pieces(g: MultiPolygon, minArea: number): { ring: Ring; holes: Ring[]; 
 }
 
 /** Promenades along downtown shores, worked out before the blocks so the blocks leave room for
- * them. `water` is the outline (outer ring then islands) of every river, lake and sea. */
-export function sitePromenades(water: Polygon[], zoneAt: (x: number, y: number) => number, w: number, h: number): Promenade[] {
+ * them. `water` is the outline (outer ring then islands) of every river, lake and sea. `centre` is
+ * the middle of an American town, whose shore nearby has one too, whatever is built behind it. */
+export function sitePromenades(water: Polygon[], zoneAt: (x: number, y: number) => number, w: number, h: number, centre?: { x: number; y: number }): Promenade[] {
+  const walk = (p: P2): boolean => {
+    const z = zoneAt(p[0], p[1]);
+    return PROMENADE_ZONES.has(z) || (!!centre && NEAR_ZONES.has(z) && M.hypot(p[0] - centre.x, p[1] - centre.y) < NEAR_CENTRE_M);
+  };
   const out: Promenade[] = [];
   for (const poly of water) {
     for (const segs of shoreRuns(poly, w, h)) {
-      for (const run of runsWhere(segs, (s) => PROMENADE_ZONES.has(zoneAt(...along(s, 8))))) {
+      for (const run of runsWhere(segs, (s) => walk(along(s, 8)))) {
         const len = run.reduce((t, s) => t + s.len, 0);
         if (len < PROMENADE_MIN_RUN_M) continue;
         const land = clip.difference(clip.union(...band(run, () => PROMENADE_M)), ...water.map((p) => p.map(closeRing)));
