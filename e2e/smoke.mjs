@@ -137,7 +137,7 @@ try {
   const link = page.url();
   const fp1 = await fingerprint(page);
   const v1 = await view();
-  if (!/[?&]seed=21\b/.test(link) || !/view=3d/.test(link)) fail(`share link missing seed or view: ${link}`); else ok(`share link: ${link.slice(link.indexOf("?"))}`);
+  if (!/\?seed=21-[0-9A-Za-z]{1,20}$/.test(link)) fail(`share link is not one short seed value: ${link}`); else ok(`share link: ${link.slice(link.indexOf("?"))}`);
   const page2 = await browser.newPage({ viewport: { width: 1200, height: 800 } });
   page2.on("pageerror", (e) => errors.push(e.message));
   await page2.goto(link);
@@ -146,8 +146,36 @@ try {
   const v2b = await page2.evaluate(() => ({ ...window.__map.view, mode: window.__map.viewMode }));
   if (JSON.stringify(fp1) !== JSON.stringify(fp2)) fail(`shared city differs: ${JSON.stringify(fp1)} vs ${JSON.stringify(fp2)}`);
   else ok(`share link rebuilds the identical city (${fp2.buildings} buildings, hash ${fp2.hash})`);
-  if (v2b.mode !== "3d" || Math.abs(v2b.bearing - v1.bearing) > 1 || Math.abs(v2b.mpp - v1.mpp) / v1.mpp > 0.01) fail(`shared view differs: ${JSON.stringify(v2b)} vs ${JSON.stringify(v1)}`);
-  else ok("share link restores the 3D view");
+  if (v2b.mode !== "2d") fail(`a share link opens in ${v2b.mode}, not on the 2D map`); else ok("share link opens on the 2D map");
+  const built = () => page2.waitForFunction(() => /Generated/.test(document.querySelector("#progress-label")?.textContent ?? "") && !document.querySelector("#generate").disabled, null, { timeout: 120_000 });
+  const viewOf2 = () => page2.evaluate(() => ({ ...window.__map.view, mode: window.__map.viewMode, night: window.__map.night, search: location.search }));
+  const sameView = (a, b) => a.mode === b.mode && Math.abs(a.bearing - b.bearing) <= 1 && Math.abs(a.mpp - b.mpp) / b.mpp < 0.01 && Math.abs(a.cx - b.cx) <= 1 && Math.abs(a.cy - b.cy) <= 1;
+  // A reload comes back to the same view, though the address does not hold it.
+  await page2.click("#view-3d");
+  await page2.click("#rot-left");
+  await page2.click("#night");
+  await page2.waitForTimeout(1000);
+  const left = await viewOf2();
+  await page2.reload();
+  await built();
+  const reloaded = await viewOf2();
+  if (!sameView(reloaded, left) || !reloaded.night || reloaded.search !== new URL(link).search) fail(`view after a reload: ${JSON.stringify(reloaded)} vs ${JSON.stringify(left)}`);
+  else ok("a reload keeps the 3D night view");
+  // The long links used before still open the same city and view, and turn into the short one.
+  await page2.goto(`http://localhost:4180/?v=3&seed=21&pop=8000&area=6&falloff=0.6&centres=1&rough=0.05&water=none&grid=0.95&sprawl=0.3&green=0.12&ind=0.08&floors=6&view=3d&at=${Math.round(v1.cx)}%2C${Math.round(v1.cy)}&mpp=${v1.mpp.toPrecision(3)}&tb=${Math.round(v1.tilt)}%2C${Math.round(v1.bearing)}`);
+  await built();
+  const old = await viewOf2(), fp3 = await fingerprint(page2);
+  if (fp3.hash !== fp1.hash || !sameView(old, { ...v1, mode: "3d" }) || old.search !== new URL(link).search) fail(`old long link: ${JSON.stringify({ fp3, old })} vs ${JSON.stringify({ fp1, v1, link })}`);
+  else ok("an old long link opens the same city and view");
+  // A link pasted into the Seed box sets the seed and the settings.
+  await page2.goto("http://localhost:4180/?seed=1");
+  await built();
+  await page2.fill("#param-seed", link);
+  await page2.press("#param-seed", "Enter");
+  await page2.waitForTimeout(200);
+  await built();
+  const fp4 = await fingerprint(page2), boxed = await page2.inputValue("#param-seed");
+  if (fp4.hash !== fp1.hash || boxed !== "21") fail(`link pasted into the Seed box: ${JSON.stringify(fp4)}, box shows ${boxed}`); else ok("a link pasted into the Seed box loads its city");
   await page2.close();
 
   // PNG export at 1x and 4x, in 3D and 2D.
@@ -241,8 +269,6 @@ try {
   await shot("night-2d");
   if (!(night.mean < day.mean * 0.5) || night.bright < 500) fail(`night view: mean ${night.mean.toFixed(0)} (day ${day.mean.toFixed(0)}), ${night.bright} lit px`);
   else ok(`night view darkens the map (mean ${day.mean.toFixed(0)} to ${night.mean.toFixed(0)}) with ${night.bright} px of street light`);
-  if (!/night=1/.test(await page.evaluate(() => { document.querySelector("#copy-link").click(); return location.search; }))) fail("share link does not keep the night view");
-  else ok("share link keeps the night view");
   await page.click("#view-3d");
   await page.evaluate(() => { const m = window.__map; const c = m["city"].density.centres[0]; m.setView({ ...m.view, cx: c.x, cy: c.y, mpp: 0.4 }); });
   await page.waitForTimeout(1500);
@@ -399,8 +425,6 @@ try {
   const lmAfter = await page.evaluate(() => ({ cemeteries: window.__map.city.landmarks.filter((l) => l.kind === "cemetery").length, churches: window.__map.city.buildings.filter((b) => b.kind === "church").length }));
   if (lmBefore.cemeteries + lmBefore.churches === 0 || lmAfter.cemeteries + lmAfter.churches !== 0) fail(`unchecking cemeteries and churches: before ${JSON.stringify(lmBefore)}, after ${JSON.stringify(lmAfter)}`);
   else ok(`unchecked landmarks are left out (${lmBefore.cemeteries} cemeteries and ${lmBefore.churches} churches before, none after)`);
-  const noLink = await page.evaluate(() => { document.querySelector("#copy-link").click(); return location.search; });
-  if (!/[?&]no=cemeteries%2Cchurches\b/.test(noLink)) fail(`share link misses the unchecked landmarks: ${noLink}`); else ok("share link keeps the unchecked landmarks");
   await page.click("#landmarks .bulk button");
 
   // European style: own sliders and overlay, gone again with the other styles.

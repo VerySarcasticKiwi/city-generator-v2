@@ -26,11 +26,9 @@ describe("landmark checklist", () => {
     expect(at(1_000)("schools").ok).toBe(true);
   });
 
-  it("keeps the choices in share links, and adds nothing when everything is in", () => {
-    expect(encodeShare(DEFAULT_PARAMS)).not.toMatch(/(^|&)no=/);
+  it("keeps the choices in share links", () => {
     const p = normalizeParams({ ...DEFAULT_PARAMS, skip: ["golf", "airport", "playgrounds"] });
     const q = encodeShare(p);
-    expect(q).toMatch(/no=airport%2Cgolf%2Cplaygrounds/);
     expect(decodeShare(q)!.params.skip).toEqual(["airport", "golf", "playgrounds"]);
     expect(decodeShare("seed=1&no=bogus,golf")!.params.skip).toEqual(["golf"]);
   });
