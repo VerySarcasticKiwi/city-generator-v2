@@ -1,5 +1,6 @@
 import { EURO_PARAMS, MED_PARAMS, NUMERIC_PARAMS, STYLE_OPTIONS, WATER_OPTIONS, MAX_SEED, naturalMaxFloors, normalizeParams, withStyle, type CityParams, type CityStyle, type EuroParams, type LandmarkId, type MedParams } from "../params";
 import { LANDMARKS, landmarkFits } from "../landmarkList";
+import { decodePasted } from "../share";
 import { infoButton } from "./InfoTip";
 
 /** Builds the parameter form with native, keyboard-operable controls. */
@@ -46,25 +47,32 @@ export function buildParamForm(form: HTMLFormElement, initial: CityParams, onCha
 
   // Seed
   const seed = document.createElement("input");
-  seed.type = "number";
-  seed.min = "0";
-  seed.max = String(MAX_SEED);
-  seed.step = "1";
+  seed.type = "text"; // (a number box would refuse a pasted link)
+  seed.inputMode = "numeric";
+  seed.autocomplete = "off";
+  seed.spellcheck = false;
   const seedRow = document.createElement("div");
   seedRow.className = "seed-row";
   const shuffle = document.createElement("button");
   shuffle.type = "button";
   shuffle.className = "btn";
-  shuffle.title = "Pick a random seed";
-  shuffle.innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="14" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="7" cy="7" r="1.3" fill="currentColor"/><circle cx="13" cy="13" r="1.3" fill="currentColor"/><circle cx="10" cy="10" r="1.3" fill="currentColor"/></svg>Random`;
+  shuffle.title = "Pick another seed and keep the settings";
+  shuffle.innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="14" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="7" cy="7" r="1.3" fill="currentColor"/><circle cx="13" cy="13" r="1.3" fill="currentColor"/><circle cx="10" cy="10" r="1.3" fill="currentColor"/></svg>New seed`;
   shuffle.addEventListener("click", () => {
     seed.value = String(Math.floor(Math.random() * MAX_SEED));
     update();
   });
-  field("param-seed", "Seed", seed);
+  field("param-seed", "Seed", seed, undefined, () => "The number the city grows from. The same seed with the same settings always gives the same city. Paste a city link here to load its seed and settings.");
   seed.replaceWith(seedRow);
   seedRow.append(seed, shuffle);
-  seed.addEventListener("change", update);
+  seed.addEventListener("change", () => {
+    const pasted = decodePasted(seed.value);
+    if (pasted) {
+      current = pasted;
+      render();
+      onChange(current);
+    } else update();
+  });
 
   // Town style
   const style = document.createElement("select");
@@ -243,7 +251,7 @@ export function buildParamForm(form: HTMLFormElement, initial: CityParams, onCha
   }
 
   function update() {
-    const raw: Partial<CityParams> = { ...current, seed: Number(seed.value), water: water.value as CityParams["water"], style: style.value as CityParams["style"] };
+    const raw: Partial<CityParams> = { ...current, seed: /^\s*\d+\s*$/.test(seed.value) ? Number(seed.value) : current.seed, water: water.value as CityParams["water"], style: style.value as CityParams["style"] };
     for (const [key, s] of sliders) (raw[key] as number) = Number(s.input.value);
     if (current.euro) {
       const euro = { ...current.euro };
