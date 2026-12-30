@@ -73,6 +73,23 @@ try {
   const aboutOpen = await page.locator("#about").isVisible();
   await page.keyboard.press("Escape");
   if (!aboutOpen || (await page.locator("#about").isVisible())) fail("the About panel does not open and close"); else ok("the About panel opens, and Escape closes it");
+  // The feedback form. Nothing is really sent: the request is answered here.
+  if (await page.evaluate(() => !document.querySelector("#feedback").hidden)) {
+    let sent = null;
+    await page.route("https://api.web3forms.com/**", (route) => { sent = route.request().postDataJSON(); return route.fulfill({ json: { success: true } }); });
+    await page.click(".brand .open-about");
+    await page.fill("#feedback-message", "End-to-end test");
+    await page.click("#feedback button[type=submit]");
+    await page.waitForFunction(() => /Thank you/.test(document.querySelector("#feedback .status").textContent), null, { timeout: 10_000 }).catch(() => {});
+    if (sent?.message !== "End-to-end test" || !/[?&]seed=/.test(sent?.city) || !sent?.access_key) fail(`feedback form sent ${JSON.stringify(sent)}`); else ok("the feedback form sends the message and the city's link");
+    await page.keyboard.press("Escape");
+  } else if (!(await page.evaluate(() => !document.querySelector("#feedback-link").hidden))) fail("no way to send feedback"); else ok("the About panel links to the GitHub issues (no feedback key set)");
+  // One press on Random city: other settings, a new city, and Cancel only while it is built.
+  await page.click("#random-city");
+  if (!(await page.locator("#cancel").isVisible()) || (await page.locator("#random-city").isVisible())) fail("Cancel does not take the Random city button's place while building");
+  await page.waitForFunction(() => /Generated/.test(document.querySelector("#progress-label").textContent) && !document.querySelector("#generate").disabled, null, { timeout: 120_000 });
+  const rand = await page.evaluate(() => ({ seed: window.__map["city"].params.seed, box: Number(document.querySelector("#param-seed").value), link: location.search, idle: !document.querySelector("#random-city").hidden && document.querySelector("#cancel").hidden }));
+  if (rand.seed === 1685610646 || rand.seed !== rand.box || !rand.link.includes(`seed=${rand.seed}`) || !rand.idle) fail(`random city: ${JSON.stringify(rand)}`); else ok(`Random city builds another city in one press (${rand.link})`);
   const preview = await page.getAttribute('meta[property="og:image"]', "content");
   const served = await page.evaluate(async () => Promise.all(["preview.jpg", "licenses.txt"].map(async (f) => (await fetch(f)).headers.get("content-type"))));
   if (!/^https:\/\/.+\/preview\.jpg$/.test(preview) || !/jpeg/.test(served[0]) || !/plain/.test(served[1])) fail(`link preview ${preview}, files ${served}`); else ok(`link preview picture: ${preview}`);

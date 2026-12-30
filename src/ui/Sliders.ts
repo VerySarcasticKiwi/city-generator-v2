@@ -56,8 +56,8 @@ export function buildParamForm(form: HTMLFormElement, initial: CityParams, onCha
   const shuffle = document.createElement("button");
   shuffle.type = "button";
   shuffle.className = "btn";
-  shuffle.title = "Pick a random seed";
-  shuffle.innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="14" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="7" cy="7" r="1.3" fill="currentColor"/><circle cx="13" cy="13" r="1.3" fill="currentColor"/><circle cx="10" cy="10" r="1.3" fill="currentColor"/></svg>Random`;
+  shuffle.title = "Pick another seed and keep the settings";
+  shuffle.innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="14" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="7" cy="7" r="1.3" fill="currentColor"/><circle cx="13" cy="13" r="1.3" fill="currentColor"/><circle cx="10" cy="10" r="1.3" fill="currentColor"/></svg>New seed`;
   shuffle.addEventListener("click", () => {
     seed.value = String(Math.floor(Math.random() * MAX_SEED));
     update();
