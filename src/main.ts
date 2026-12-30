@@ -12,6 +12,8 @@ import { RAMP_CSS, type OverlayImage, type OverlayKind } from "./render/overlays
 import { decodeShare, encodeShare, SHARE_VERSION, type SharedView } from "./share";
 import { bindInfoPanel } from "./ui/InfoPanel";
 import { bindAbout } from "./ui/About";
+import { bindFeedback } from "./ui/Feedback";
+import { randomCity } from "./randomCity";
 import { annotate, download, drawLegend, fileName, saveBlob } from "./export/png";
 import { citySVG } from "./export/svg";
 import { cityGeoJSON } from "./export/geojson";
@@ -57,6 +59,7 @@ map.onInspect(bindInfoPanel($("map"), () => map.clearInspect()));
 const derived = $<HTMLParagraphElement>("derived");
 const generateBtn = $<HTMLButtonElement>("generate");
 const cancelBtn = $<HTMLButtonElement>("cancel");
+const randomBtn = $<HTMLButtonElement>("random-city");
 const progress = $<HTMLDivElement>("progress");
 const progressBar = $<HTMLProgressElement>("progress-bar");
 const progressLabel = $<HTMLSpanElement>("progress-label");
@@ -130,7 +133,8 @@ const slowMs = Number(new URLSearchParams(location.search).get("slow")) || undef
 
 function setBusy(busy: boolean) {
   generateBtn.disabled = busy;
-  cancelBtn.disabled = !busy;
+  cancelBtn.disabled = cancelBtn.hidden = !busy;
+  randomBtn.disabled = randomBtn.hidden = busy;
   progress.hidden = !busy && progressLabel.textContent === "";
   progressBar.hidden = !busy; // only the status line stays once the city is done
 }
@@ -208,6 +212,13 @@ async function generate() {
 }
 
 generateBtn.addEventListener("click", generate);
+randomBtn.addEventListener("click", async () => {
+  form.set(randomCity());
+  await generate();
+  // The button was hidden meanwhile, which takes the keyboard focus from it.
+  if (document.activeElement === document.body) randomBtn.focus({ preventScroll: true });
+});
+bindFeedback(shareUrl);
 // Enter in the Seed box generates (instead of submitting the form, which would reload the page).
 $<HTMLFormElement>("params").addEventListener("submit", (e) => {
   e.preventDefault();

@@ -88,7 +88,9 @@
         <div class="actions">
           <button id="settings" type="button" class="btn" aria-expanded="false" aria-controls="settings-sheet">Settings</button>
           <button id="generate" type="button" class="btn primary">Generate city</button>
-          <button id="cancel" type="button" class="btn" disabled>Cancel</button>
+          <!-- These two share a place: Cancel shows only while a city is being built. -->
+          <button id="random-city" type="button" class="btn" title="A new city with a random style, size, landscape and seed"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="14" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="7" cy="7" r="1.3" fill="currentColor"/><circle cx="13" cy="13" r="1.3" fill="currentColor"/><circle cx="10" cy="10" r="1.3" fill="currentColor"/></svg>Random city</button>
+          <button id="cancel" type="button" class="btn" disabled hidden>Cancel</button>
         </div>
         <div id="progress" role="status" aria-live="polite" hidden>
           <progress id="progress-bar" max="1" value="0"></progress>
@@ -145,14 +147,25 @@
         <h2 id="about-title">About City Generator</h2>
         <button type="button" class="close" aria-label="Close" title="Close (Esc)">×</button>
       </header>
-      <p>City Generator builds realistic towns and cities from the settings you choose. Pick a style, move the sliders and press <b>Generate city</b>. Streets, lots and buildings are all drawn to scale.</p>
+      <p>City Generator builds realistic towns and cities from the settings you choose. Pick a style, move the sliders and press <b>Generate city</b>, or press <b>Random city</b> for a surprise. Streets, lots and buildings are all drawn to scale.</p>
       <ul>
         <li>Switch between 2D and 3D, or see the city at night.</li>
         <li>Click or tap a building or street to see its details.</li>
         <li>Copy a link to share the exact city you made, or save it as a picture or map file.</li>
       </ul>
       <p>Every city, street and place name is invented. Any likeness to a real place is a coincidence.</p>
-      <p>Found a problem or have an idea? <a href="https://github.com/VerySarcasticKiwi/city-generator-v2/issues" target="_blank" rel="noopener">Send feedback on GitHub</a>.</p>
+      <p id="feedback-link">Found a problem or have an idea? <a href="https://github.com/VerySarcasticKiwi/city-generator-v2/issues" target="_blank" rel="noopener">Send feedback on GitHub</a>.</p>
+      <!-- Takes the place of the link above once VITE_FEEDBACK_KEY is set in .env. -->
+      <form id="feedback" hidden>
+        <label for="feedback-message">Found a problem or have an idea?</label>
+        <textarea id="feedback-message" name="message" rows="4" maxlength="4000" required></textarea>
+        <label for="feedback-email">Your email, only if you want a reply</label>
+        <input id="feedback-email" name="email" type="email" autocomplete="email" />
+        <input type="checkbox" name="botcheck" class="trap" tabindex="-1" autocomplete="off" aria-hidden="true" />
+        <button type="submit" class="btn">Send feedback</button>
+        <p class="status" role="status" aria-live="polite"></p>
+        <p class="note">A link to the city on screen is sent with it. Messages are delivered and stored by <a href="https://web3forms.com/privacy" target="_blank" rel="noopener">Web3Forms</a>.</p>
+      </form>
       <p class="credits"><a href="./licenses.txt" target="_blank">Read the licences</a></p>
     </dialog>
     <script type="module" src="/src/main.ts"></script>
