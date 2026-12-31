@@ -12,7 +12,6 @@ import { RAMP_CSS, type OverlayImage, type OverlayKind } from "./render/overlays
 import { decodeShare, encodeShare, SHARE_VERSION, type SharedView } from "./share";
 import { bindInfoPanel } from "./ui/InfoPanel";
 import { bindAbout } from "./ui/About";
-import { bindFeedback } from "./ui/Feedback";
 import { randomCity } from "./randomCity";
 import { annotate, download, drawLegend, fileName, saveBlob } from "./export/png";
 import { citySVG } from "./export/svg";
@@ -218,7 +217,6 @@ randomBtn.addEventListener("click", async () => {
   // The button was hidden meanwhile, which takes the keyboard focus from it.
   if (document.activeElement === document.body) randomBtn.focus({ preventScroll: true });
 });
-bindFeedback(shareUrl);
 // Enter in the Seed box generates (instead of submitting the form, which would reload the page).
 $<HTMLFormElement>("params").addEventListener("submit", (e) => {
   e.preventDefault();

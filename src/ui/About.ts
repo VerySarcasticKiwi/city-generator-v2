@@ -1,4 +1,4 @@
-/** The About panel: what the app is, where to send feedback, and the licences. Escape closes it
+/** The About panel: what the app is, and the licences. Escape closes it
  * (the browser does that for a modal dialog), and so do its button and a click beside it. */
 export function bindAbout(): void {
   const dialog = document.getElementById("about") as HTMLDialogElement;

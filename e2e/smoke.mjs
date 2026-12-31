@@ -73,17 +73,8 @@ try {
   const aboutOpen = await page.locator("#about").isVisible();
   await page.keyboard.press("Escape");
   if (!aboutOpen || (await page.locator("#about").isVisible())) fail("the About panel does not open and close"); else ok("the About panel opens, and Escape closes it");
-  // The feedback form. Nothing is really sent: the request is answered here.
-  if (await page.evaluate(() => !document.querySelector("#feedback").hidden)) {
-    let sent = null;
-    await page.route("https://api.web3forms.com/**", (route) => { sent = route.request().postDataJSON(); return route.fulfill({ json: { success: true } }); });
-    await page.click(".brand .open-about");
-    await page.fill("#feedback-message", "End-to-end test");
-    await page.click("#feedback button[type=submit]");
-    await page.waitForFunction(() => /Thank you/.test(document.querySelector("#feedback .status").textContent), null, { timeout: 10_000 }).catch(() => {});
-    if (sent?.message !== "End-to-end test" || !/[?&]seed=/.test(sent?.city) || !sent?.access_key) fail(`feedback form sent ${JSON.stringify(sent)}`); else ok("the feedback form sends the message and the city's link");
-    await page.keyboard.press("Escape");
-  } else if (!(await page.evaluate(() => !document.querySelector("#feedback-link").hidden))) fail("no way to send feedback"); else ok("the About panel links to the GitHub issues (no feedback key set)");
+  const outside = await page.evaluate(() => [...document.querySelectorAll("a[href], form[action]")].map((e) => e.href ?? e.action).filter((u) => new URL(u, location.href).origin !== location.origin));
+  if (outside.length) fail(`the page links to other sites: ${outside}`); else ok("the page has no links to other sites");
   // One press on Random city: other settings, a new city, and Cancel only while it is built.
   await page.click("#random-city");
   if (!(await page.locator("#cancel").isVisible()) || (await page.locator("#random-city").isVisible())) fail("Cancel does not take the Random city button's place while building");
