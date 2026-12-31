@@ -27,7 +27,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ==============================================================================
-earcut (https://github.com/mapbox/earcut), included in three.js
+earcut, included in three.js
 ==============================================================================
 
 ISC License
