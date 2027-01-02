@@ -74,10 +74,10 @@ export function buildParamForm(form: HTMLFormElement, initial: CityParams, onCha
     } else update();
   });
 
-  // Town style
+  // City style
   const style = document.createElement("select");
   for (const o of STYLE_OPTIONS) style.add(new Option(o.label, o.value));
-  field("param-style", "Town style", style);
+  field("param-style", "City style", style);
   // A style brings its own typical settings for whatever the user has not changed.
   style.addEventListener("change", () => {
     current = withStyle(current, style.value as CityStyle);
