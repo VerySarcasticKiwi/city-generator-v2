@@ -26,7 +26,14 @@ const ok = (msg) => console.log(`ok: ${msg}`);
 const server = await preview({ preview: { port: 4180, strictPort: true } });
 const { chromium } = await loadPlaywright();
 const browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
-const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+// The visit counter is answered here, so that tests are never counted and need no network.
+let counterLoads = 0;
+const newPage = async (options) => {
+  const p = await browser.newPage(options);
+  await p.route("https://static.cloudflareinsights.com/**", (route) => { counterLoads++; return route.fulfill({ contentType: "text/javascript", headers: { "access-control-allow-origin": "*" }, body: "" }); });
+  return p;
+};
+const page = await newPage({ viewport: { width: 1200, height: 800 } });
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
@@ -73,6 +80,8 @@ try {
   const aboutOpen = await page.locator("#about").isVisible();
   await page.keyboard.press("Escape");
   if (!aboutOpen || (await page.locator("#about").isVisible())) fail("the About panel does not open and close"); else ok("the About panel opens, and Escape closes it");
+  const counter = await page.evaluate(() => JSON.parse(document.querySelector("script[data-cf-beacon]")?.dataset.cfBeacon ?? "{}"));
+  if (counterLoads !== 1 || !counter.token || counter.spa !== false) fail(`visit counter loaded ${counterLoads} times with ${JSON.stringify(counter)}`); else ok("the visit counter loads once, and does not count address changes");
   const outside = await page.evaluate(() => [...document.querySelectorAll("a[href], form[action]")].map((e) => e.href ?? e.action).filter((u) => new URL(u, location.href).origin !== location.origin));
   if (outside.length) fail(`the page links to other sites: ${outside}`); else ok("the page has no links to other sites");
   // One press on Random city: other settings, a new city, and Cancel only while it is built.
@@ -146,7 +155,7 @@ try {
   const fp1 = await fingerprint(page);
   const v1 = await view();
   if (!/\?seed=21-[0-9A-Za-z]{1,20}$/.test(link)) fail(`share link is not one short seed value: ${link}`); else ok(`share link: ${link.slice(link.indexOf("?"))}`);
-  const page2 = await browser.newPage({ viewport: { width: 1200, height: 800 } });
+  const page2 = await newPage({ viewport: { width: 1200, height: 800 } });
   page2.on("pageerror", (e) => errors.push(e.message));
   await page2.goto(link);
   await page2.waitForFunction(() => /Generated/.test(document.querySelector("#progress-label")?.textContent ?? ""), null, { timeout: 120_000 });
@@ -397,7 +406,7 @@ try {
   await clickCentre();
   if ((await panel()).open) fail("clicking empty ground left the details open"); else ok("clicking empty ground closes the details");
   // A tap on a touch screen in 3D picks the building under the finger, not the ground behind it.
-  const touch = await browser.newPage({ viewport: { width: 900, height: 700 }, hasTouch: true });
+  const touch = await newPage({ viewport: { width: 900, height: 700 }, hasTouch: true });
   touch.on("pageerror", (e) => errors.push(e.message));
   await touch.goto("http://localhost:4180/?seed=1");
   await touch.click("#generate");
